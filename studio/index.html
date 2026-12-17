@@ -120,6 +120,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 <div id="issuelist"></div>
 <div id="login"><div><b>GitHub key</b><div class="note">The same key your wall uses (it's shared on this site). Paste it once.</div><input id="tok" type="password" placeholder="github_pat_…"><button id="tokok" class="big">Use key</button></div></div>
 <script src="../lib/mp4-muxer.js"></script>
-<script src="studio.js"></script>
+<!-- always the newest editor code: GitHub Pages lets browsers keep files for 10 minutes, so a plain reload could run an old copy -->
+<script>document.write('<script src="studio.js?v=' + Date.now() + '"><\/script>');</script>
 </body>
 </html>
