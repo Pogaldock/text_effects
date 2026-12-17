@@ -136,21 +136,30 @@ FX.register({ id: "flip-echo", name: "Flip echo rows", from: "GIF #12", duration
 // #3 DECAY / GHOST: drip the sharp word (columns stretched down), then blur + threshold (goo) so drips come out round like wax
 FX.register({ id: "drip-melt", name: "Drip melt morph", from: "GIF #3", duration: 4.4, perLine: true,
   desc: "Thin letters swell and drip like hot wax, the word melts into the next line through a gooey merge, then dries back thin. Stepped at 10fps like the GIF.",
-  look: { bg: "#000000", ink: "#ffffff", font: "Space Grotesk", weight: 300, upper: true, text: "DECAY\nGHOST", size: 0.2 },
-  phases: [{ id: "hold", label: "word rests", dur: 0.7, ease: "linear" }, { id: "melt", label: "swells + drips", dur: 0.7, ease: "smooth" }, { id: "swap", label: "melts into next", dur: 0.35, ease: "smooth" }, { id: "dry", label: "dries back", dur: 0.45, ease: "smooth" }],
-  params: { drip: [0, 0.6, 0.28, 0.005, "how long the drips get"], columns: [4, 120, 38, 1, "how many separate drips"], goo: [0, 60, 14, 1, "how gooey/rounded everything melts"], swell: [0, 1, 0.65, 0.01, "how bold the letters swell"], stepFps: [0, 30, 10, 1, "0 = smooth, low = choppy like the GIF"] },
+  look: { bg: "#000000", ink: "#ffffff", font: "Space Grotesk", weight: 500, upper: true, text: "DECAY\nGHOST", size: 0.16 },
+  phases: [{ id: "hold", label: "word rests", dur: 0.9, ease: "linear" }, { id: "melt", label: "stretches + drips across", dur: 0.6, ease: "slow start" }, { id: "swap", label: "melts into next", dur: 0.25, ease: "smooth" }, { id: "dry", label: "snaps back thin", dur: 0.45, ease: "overshoot" }],
+  params: { travel: [0, 0.8, 0.6, 0.01, "how far apart the words sit (the melt stretches across)"], columns: [4, 120, 46, 1, "how many separate drips"],
+    goo: [0, 60, 12, 1, "how gooey/rounded everything melts"], swell: [0, 1, 0.7, 0.01, "how bold the letters swell"], ragged: [0, 1, 0.7, 0.01, "uneven drip lengths"],
+    stepFps: [0, 30, 10, 1, "0 = smooth, low = choppy like the GIF"] },
   render(E, P, t) {
     const tl = TL(this, P), N = Math.max(1, E.wordCount), D = tl.D * N, tt = A.time(t, D, P.stepFps);
-    const w = Math.min(N - 1, Math.floor(tt / tl.D)), u = tt - w * tl.D;
-    const melt = tl.p("melt", u) * (1 - tl.p("dry", u)), sw = tl.p("swap", u);
-    const mixed = E.run(`uniform float uMelt,uSw,uDrip,uCols,uA0,uB0;
+    const w = Math.min(N - 1, Math.floor(tt / tl.D)), u = tt - w * tl.D, nx = (w + 1) % N;
+    // each word gets its own height on screen; the melt stretches from one word's place to the next one's
+    const y = i => (N < 2 ? 0 : (i % 2 ? -0.5 : 0.5) * P.travel + ((((i * 0.618034 + E.seed * 0.137) % 1) + 1) % 1 - 0.5) * 0.25 * P.travel);
+    const melt = tl.p("melt", u), sw = tl.p("swap", u), dry = tl.p("dry", u);
+    const mixed = E.run(`uniform float uMelt,uSw,uDry,uCols,uA0,uB0,uYA,uYB,uRag;
       void main(){ float col=floor(vUv.x*uCols); float rnd=hash1(col*1.7+uSeed); float rnd2=hash1(col*3.1+7.);
-        float drip=uDrip*uMelt*(.15+.85*pow(rnd,1.5))*(.3+.7*rnd2);
-        float sa=0.,sb=0.; for(int i=0;i<40;i++){ float f=float(i)/39.; vec2 q=vUv+vec2(0.,drip*f); float k=1.-f*f*.35; sa=max(sa,word(q,uA0)*k); sb=max(sb,word(q,uB0)*k); }
-        o=vec4(mix(sa,sb,uSw)); }`, { uMelt: melt, uSw: sw, uDrip: P.drip, uCols: P.columns, uA0: w, uB0: (w + 1) % N });
-    const g = E.blur(mixed, P.goo * E.scale * (.35 + .65 * melt));
-    return F.out(E, E.run(`uniform float uMelt,uSwell; void main(){ float m=texture(uA,vUv).a; float th=.5-uSwell*.38*uMelt; float aa=max(fwidth(m)*1.2,.004);
-        float al=smoothstep(th-aa,th+aa,m); o=vec4(uInk*al,al); }`, { uA: g, uMelt: melt, uSwell: P.swell }));
+        float len=(.25+.75*mix(1.,pow(rnd,1.3),uRag))*(.55+.45*rnd2);
+        float span=abs(uYB-uYA)+.12, dir=uYB<uYA?1.:-1.;
+        float la=span*len*uMelt, lb=span*len*(1.-uDry)*step(.001,uSw);
+        float sa=0.,sb=0.; for(int i=0;i<48;i++){ float f=float(i)/47.; float k=1.-f*.25;
+          sa=max(sa,word(vUv-vec2(0.,uYA)+vec2(0.,dir*la*f),uA0)*k);
+          sb=max(sb,word(vUv-vec2(0.,uYB)-vec2(0.,dir*lb*f),uB0)*k); }
+        o=vec4(mix(sa,sb,uSw)); }`, { uMelt: melt * (1 - sw), uSw: sw, uDry: dry, uCols: P.columns, uA0: w, uB0: nx, uYA: y(w), uYB: y(nx), uRag: P.ragged });
+    const wet = Math.max(melt * (1 - sw), sw * (1 - dry));
+    const g = E.blur(mixed, P.goo * E.scale * (.3 + .7 * wet));
+    return F.out(E, E.run(`uniform float uWet,uSwell; void main(){ float m=texture(uA,vUv).a; float th=.5-uSwell*.4*uWet; float aa=max(fwidth(m)*1.2,.004);
+        float al=smoothstep(th-aa,th+aa,m); o=vec4(uInk*al,al); }`, { uA: g, uWet: wet, uSwell: P.swell }));
   } });
 
 // heat-map picks: thermal camera text
