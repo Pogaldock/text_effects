@@ -21,7 +21,8 @@ def serve():
         ".woff2": "font/woff2", ".woff": "font/woff", ".html": "text/html", ".mp4": "video/mp4", ".png": "image/png"})
     h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT)
     http.server.SimpleHTTPRequestHandler.log_message = lambda *a, **k: None
-    s = socketserver.TCPServer(("127.0.0.1", 0), h)
+    socketserver.ThreadingTCPServer.daemon_threads = True; socketserver.ThreadingTCPServer.request_queue_size = 128
+    s = socketserver.ThreadingTCPServer(("127.0.0.1", 0), h)   # threaded: Windows refuses connections when a single-threaded server falls behind
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s, s.server_address[1]
 
