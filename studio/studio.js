@@ -195,6 +195,18 @@ document.body.appendChild(fxrun); let RUN = null, RUNKEY = "", RUNTXT = null;
 const encState = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, "");
 function runnerWin() { return new Promise(res => { if (fxrun.dataset.ok) return res(fxrun.contentWindow); fxrun.src = "../index.html#view=1";
   const chk = () => { const w = fxrun.contentWindow; if (w && w.headless && w.FX && w.FX.list.length) { fxrun.dataset.ok = 1; res(w); } else setTimeout(chk, 100); }; fxrun.onload = chk; }); }
+// live takeovers (tk.fx = a Text Effects design incl. its text) get their own hidden copy of the effects site
+const tkrun = document.createElement("iframe"); tkrun.style.cssText = "position:fixed;left:-3000px;top:0;width:600px;height:1000px;border:0"; document.body.appendChild(tkrun);
+let TKRUN = { key: "", w: null, D: 1, loading: "" };
+function tkWin() { return new Promise(res => { if (tkrun.dataset.ok) return res(tkrun.contentWindow); tkrun.src = "../index.html#view=1";
+  const chk = () => { const w = tkrun.contentWindow; if (w && w.headless && w.FX && w.FX.list.length) { tkrun.dataset.ok = 1; res(w); } else setTimeout(chk, 100); }; tkrun.onload = chk; }); }
+function fxState(fx, res, transparent) { const st = { ...fx, exportRes: res, aspect: "9:16", transparent: !!transparent }; delete st.start; delete st.freeze; return st; }
+async function resolveFin(w, st) { if (st.fin && st.fin.preset) { const FP = w.eval("FINISH_PRESETS"); if (FP[st.fin.preset]) st.fin = { ...FP[st.fin.preset], ...st.fin, on: true }; } return st; }
+async function loadTk(tk) {
+  const key = JSON.stringify(tk.fx); if (TKRUN.key === key || TKRUN.loading === key) return; TKRUN.loading = key;
+  const w = await tkWin(); try { const info = await w.headless.load(await resolveFin(w, fxState(tk.fx, 540, false))); TKRUN = { key, w, D: info.duration || 1, loading: "" }; draw(); } catch (e) { TKRUN.loading = ""; msg("Takeover effect didn't load: " + e.message); }
+}
+const tkSpan = (tk, D) => tk.span ?? (tk.fx ? D : tk.dur);   // seconds of the clip/effect shown across the block: resizing the block stretches it
 async function loadRunner() {
   const fx = ED.look.capfx; if (!fx) { RUN = null; return; }
   const key = JSON.stringify(fx); if (key === RUNKEY && RUN) return; RUNKEY = key; RUN = null;
@@ -238,8 +250,9 @@ function draw() {
   if (!ED) return;
   const tk = activeTk(T);
   if (tk) {
-    const v = TKV[tk.clip]; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-    if (v && v.readyState >= 2) ctx.drawImage(v, 0, 0, W, H);
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    if (tk.fx) { if (TKRUN.key === JSON.stringify(tk.fx) && TKRUN.w) { TKRUN.w.headless.frame((T - tk.s) / tk.dur * tkSpan(tk, TKRUN.D) + (tk.offset || 0)); ctx.drawImage(TKRUN.w.E.cv, 0, 0, W, H); } else loadTk(tk); }
+    else { const v = TKV[tk.clip]; if (v && v.readyState >= 2) ctx.drawImage(v, 0, 0, W, H); }
     drawHim(.42, tk.him_x); finish(ED.look.takeover_filter); return;
   }
   const b = find(ED.bg, T), hm = find(ED.him, T) || { mode: "cutout", scale: .6, x: .5 };
@@ -257,9 +270,10 @@ async function syncAux() {
   if (Math.abs(vAlpha.currentTime - T) > (playing ? .12 : .02)) vAlpha.currentTime = T;
   if (playing && vAlpha.paused) vAlpha.play().catch(() => {}); if (!playing && !vAlpha.paused) vAlpha.pause();
   const tk = activeTk(T);
-  for (const [c, v] of Object.entries(TKV)) if (!tk || tk.clip !== c) { if (!v.paused) v.pause(); }
-  if (tk) {
-    const v = await tkVid(tk.clip), want = T - tk.s + (tk.offset ?? .15), hold = !playing;
+  for (const [c, v] of Object.entries(TKV)) if (!tk || tk.fx || tk.clip !== c) { if (!v.paused) v.pause(); }
+  if (tk && !tk.fx) {
+    const v = await tkVid(tk.clip), rate = tkSpan(tk) / tk.dur, want = (tk.offset ?? .15) + (T - tk.s) * rate, hold = !playing;
+    if (Math.abs(v.playbackRate - rate) > .01) v.playbackRate = Math.min(16, Math.max(.0625, rate));
     if (hold) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .03) v.currentTime = Math.max(0, want); }
     else { if (Math.abs(v.currentTime - want) > .2) v.currentTime = Math.max(0, want); if (v.paused) v.play().catch(() => {}); }
   }
@@ -533,7 +547,7 @@ function dragMove(e, k, i) {   // slide a takeover or a caption (keeps its lengt
 function dragDur(e, i) {   // takeover length, in seconds of talking (pauses don't count)
   e.preventDefault(); e.stopPropagation(); const x = ED.takeovers[i], r = $("content").getBoundingClientRect(); let started = false;
   const mv = ev => { const t = snapWord(TX(ev.clientX - r.left)); const d = +Math.max(.2, t - x.s).toFixed(2); if (d === x.dur) return;
-    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } x.dur = d; dirty = true; seek(Math.max(x.s, tkEnd(x) - .05)); renderTL(); msg(`Takeover lasts ${d}s`); };
+    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; if (x.span == null && !x.fx) x.span = x.dur; } x.dur = d; dirty = true; seek(Math.max(x.s, tkEnd(x) - .05)); renderTL(); msg(`Takeover lasts ${d}s`); };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
@@ -595,14 +609,27 @@ function renderInsp() {
       (it.mode !== "full" ? slider("size", it.scale, .2, 1.2, .01, v => it.scale = +v.toFixed(3)) + slider("left–right", it.x, 0, 1, .01, v => it.x = +v.toFixed(3)) + `<div class="note">Or drag yourself on the picture; scroll on yourself to resize.</div>` : "");
     $("mFull").onclick = () => change(() => { it.mode = "full"; }, "Full frame"); $("mCut").onclick = () => change(() => { it.mode = "cutout"; it.scale ??= .55; it.x ??= .5; }, "Cut out");
   } else {
-    const clips = [...new Set(ED.takeovers.map(x => x.clip))];
-    const link = it.effect ? `../index.html#view=1&fx=${encodeURIComponent(it.effect)}&t=${encodeURIComponent(it.text || "")}&a=9:16&fin=${encodeURIComponent("Rowan glow scatter (readable)")}&smooth=1` : "";
-    box.innerHTML = `<h3>Takeover · ${fmt(it.s)} ("${wordAt(it.s + .02)?.w || ""}")</h3>
-      <div class="row"><label>clip</label><select id="clip">${clips.map(c => `<option ${c === it.clip ? "selected" : ""}>${c}</option>`).join("")}</select></div>` +
-      slider("length (s)", it.dur, .3, 6, .05, v => it.dur = +v.toFixed(2)) + slider("start into clip", it.offset ?? .15, 0, 4, .05, v => it.offset = +v.toFixed(2)) + slider("you left–right", it.him_x, 0, 1, .01, v => it.him_x = +v.toFixed(3)) +
-      `<div class="note">Effect: ${it.effect || "?"} · text: ${(it.text || "").replace(/\n/g, " / ")}</div>` +
-      (link ? `<div class="note"><a href="${link}" target="_blank" style="color:var(--acc)">Open this effect on its own</a> (changing the effect itself still goes through Claude in v0)</div>` : "");
-    $("clip").onchange = e => change(() => { it.clip = e.target.value; const o = ED.takeovers.find(x => x.clip === it.clip && x !== it); if (o) { it.effect = o.effect; it.text = o.text; } }, "Clip changed");
+    const clips = [...new Set(ED.takeovers.map(x => x.clip).filter(Boolean))], live = !!it.fx;
+    const full = live ? TKRUN.D : (TKV[it.clip]?.duration || 0) - (it.offset ?? .15), span = tkSpan(it, TKRUN.D);
+    box.innerHTML = `<h3>Takeover · ${fmt(OUT(it.s))} ("${wordAt(it.s + .02)?.w || ""}")</h3>
+      <div class="row"><button id="tkEdit" class="big" style="flex:1">Edit this effect…</button></div>` +
+      (live ? `<div class="row"><label>text</label><textarea id="tkText" rows="2" style="flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:inherit;padding:4px 6px">${it.fx.text || ""}</textarea></div>
+        <div class="note">Live effect: <b>${it.fx.effect}</b>. <a href="#" id="tkClip" style="color:var(--dim)">use the rendered clip instead</a></div>`
+        : `<div class="row"><label>clip</label><select id="clip">${clips.map(c => `<option ${c === it.clip ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+        <div class="note">Rendered clip of <b>${it.effect || "?"}</b> "${(it.text || "").replace(/\n/g, " / ")}". Edit it to make it a live effect you can change here.</div>`) +
+      slider("length on screen (s)", it.dur, .2, 8, .05, v => { if (it.span == null && !it.fx) it.span = it.dur; it.dur = +v.toFixed(2); }) +
+      `<div class="note">Resizing stretches what's shown (now ${span.toFixed(2)} s of the ${live ? "effect" : "clip"}, ${(span / it.dur).toFixed(2)}× speed).</div>
+      <div class="row"><div class="seg"><button id="tkWhole">play the whole ${live ? "effect" : "clip"}</button><button id="tkReal">normal speed</button></div></div>` +
+      slider(`start into ${live ? "effect" : "clip"} (s)`, it.offset ?? (live ? 0 : .15), 0, 4, .05, v => it.offset = +v.toFixed(2)) + slider("you left–right", it.him_x, 0, 1, .01, v => it.him_x = +v.toFixed(3));
+    if ($("clip")) $("clip").onchange = e => change(() => { it.clip = e.target.value; const o = ED.takeovers.find(x => x.clip === it.clip && x !== it); if (o) { it.effect = o.effect; it.text = o.text; } }, "Clip changed");
+    if ($("tkText")) $("tkText").onchange = e => change(() => { it.fx = { ...it.fx, text: e.target.value }; }, "Takeover text changed");
+    if ($("tkClip")) $("tkClip").onclick = e => { e.preventDefault(); change(() => { delete it.fx; delete it.span; it.offset = .15; }, "Back to the rendered clip"); };
+    $("tkWhole").onclick = () => change(() => { if (live) delete it.span; else it.span = +Math.max(.1, full).toFixed(2); }, "Plays the whole thing across the block");
+    $("tkReal").onclick = () => change(() => { it.span = it.dur; }, "Normal speed");
+    $("tkEdit").onclick = () => {
+      const st = it.fx ? { ...it.fx } : { effect: it.effect || "stretch-echo", text: it.text || "TEXT", fin: { preset: "Rowan glow scatter (readable)" } };
+      designFx(st, "this takeover", d => change(() => { const was = it.fx; it.fx = d; if (!was) { delete it.span; it.offset = 0; } }, "Takeover effect: " + d.effect));
+    };
   }
 }
 
@@ -643,6 +670,14 @@ function wireCapStyle() {
   $("cout").onchange = e => change(() => { CS().outFx = e.target.value; }, "Captions leave: " + e.target.value);
 }
 
+function designFx(state, what, onUse) {   // the full Text Effects app over the studio; Use returns its design (text included)
+  const st = { ...state, aspect: "9:16" }; delete st.start; delete st.freeze;
+  const ov = document.createElement("div"); ov.id = "designov";
+  ov.innerHTML = `<div class="dbar"><b>Design ${what}</b><span>Change the effect, the words, any slider or the finish.</span><span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">Use</button></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
+  document.body.appendChild(ov); const fr = ov.querySelector("iframe");
+  $("dCancel").onclick = () => ov.remove();
+  $("dUse").onclick = () => { try { const d = fr.contentWindow.headless.state(); d.text = fr.contentWindow.eval("S.text"); delete d.preview; ov.remove(); onUse(d); } catch (e) { msg("Couldn't read the design: " + e.message); } };
+}
 function designCaption() {   // the full Text Effects app in a window over the studio; "Use for captions" takes its design
   const c = capAt(T) || ED.captions.find(x => keepAt(x.s + .01)) || { text: "WORD" }, fx = ED.look.capfx;
   const st = { ...fx, text: c.text.replace(/[,.?!:;“”"]/g, "") || "WORD", aspect: "9:16" }; delete st.start; delete st.freeze;
@@ -749,36 +784,43 @@ function libUsed() { const u = new Set(ED.bg.map(x => x.src)); document.querySel
 // ---------------------------------------------------------------- render: saves, then asks GitHub to render (reel-cloud.yml runs on render-request.json)
 // ---- caption layer drawn here by the real engine on Rowan's graphics chip (GitHub machines have none: ~7 s a frame there).
 // Packed video, 2160x1920: left = caption colour over black, right = its alpha as grey. reel.py lays it over the reel.
+// ---- the effects layer, drawn here by the real engine on Rowan's graphics chip (GitHub machines have none: ~7 s a frame there):
+// engine captions and live takeovers. Packed video 2160x1920: left = colour over black, right = its alpha as grey. reel.py lays it over the reel.
+const needsLayer = () => !!ED.look.capfx || ED.takeovers.some(x => x.fx);
 async function renderCaptionLayer() {
-  const fx = ED.look.capfx; if (!fx) return true;
-  const w = await runnerWin(), FPS = 30, NF = Math.floor(OUTLEN() * FPS), CW = 1080, CH = 1920, dy = (CS().y - .5) * CH;
-  const st = { ...fx, text: "WORD", transparent: true, exportRes: CW, aspect: "9:16" }; delete st.start; delete st.freeze;
-  if (st.fin && st.fin.preset) { const FP = w.eval("FINISH_PRESETS"); if (FP[st.fin.preset]) st.fin = { ...FP[st.fin.preset], ...st.fin, on: true }; }
-  await w.headless.load(st); let last = null; RUNKEY = ""; RUN = null;   // the preview reloads at its small size afterwards
+  if (!needsLayer()) return true;
+  const fx = ED.look.capfx, w = await runnerWin(), FPS = 30, NF = Math.floor(OUTLEN() * FPS), CW = 1080, CH = 1920, dy = (CS().y - .5) * CH;
+  let loaded = "", D = 1, last = null; RUNKEY = ""; RUN = null;   // the preview reloads at its small size afterwards
+  const use = async (key, st) => { if (loaded === key) return; const info = await w.headless.load(await resolveFin(w, st)); D = info.duration || 1; loaded = key; last = null; };
   const pk = document.createElement("canvas"); pk.width = CW * 2; pk.height = CH; const g = pk.getContext("2d");
   const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 2, height: CH }, fastStart: "in-memory" });
   let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 2.5e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
-  if (!codec) { msg("This browser can't encode the caption layer"); return false; }
-  const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg("Caption encode error: " + e.message) });
-  enc.configure({ codec, width: CW * 2, height: CH, bitrate: 2.5e6, framerate: FPS });
-  const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing the captions with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
+  if (!codec) { msg("This browser can't encode the effects layer"); return false; }
+  const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg("Layer encode error: " + e.message) });
+  enc.configure({ codec, width: CW * 2, height: CH, bitrate: 2.5e6, framerate: FPS, bitrateMode: "variable" });
+  const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing captions and live takeovers with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
   const bar = ov.querySelector("i"), lab = ov.querySelector("span"), t0 = performance.now();
+  const put = (y) => { g.drawImage(w.E.cv, 0, y, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(w.E.cv, CW, y, CW, CH); g.restore(); };
   for (let fi = 0; fi < NF; fi++) {
     const t = SRC(fi / FPS); g.fillStyle = "#000"; g.fillRect(0, 0, CW * 2, CH);
-    const c = ED.takeovers.some(x => x.s <= t && t < x.s + x.dur) ? null : capAt(t);
-    if (c) {
-      const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " "; if (txt !== last) { w.headless.setText(txt); last = txt; }
-      let age = t - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze); w.headless.frame(age + (fx.start || 0));
-      g.drawImage(w.E.cv, 0, dy, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(w.E.cv, CW, dy, CW, CH); g.restore();
+    const tk = activeTk(t);
+    if (tk && tk.fx) { await use("tk" + JSON.stringify(tk.fx), fxState(tk.fx, CW, false)); w.headless.frame((t - tk.s) / tk.dur * tkSpan(tk, D) + (tk.offset || 0)); put(0); }
+    else if (!tk && fx) {
+      const c = capAt(t);
+      if (c) {
+        await use("cap" + JSON.stringify(fx), { ...fxState(fx, CW, true), text: "WORD" });
+        const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " "; if (txt !== last) { w.headless.setText(txt); last = txt; }
+        let age = t - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze); w.headless.frame(age + (fx.start || 0)); put(dy);
+      }
     }
     const vf = new VideoFrame(pk, { timestamp: Math.round(fi * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: fi % 60 === 0 }); vf.close();
     if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5));
     if (fi % 15 === 0) { const el = (performance.now() - t0) / 1000, eta = el / (fi + 1) * (NF - fi - 1); bar.style.width = (fi / NF * 100) + "%"; lab.textContent = `frame ${fi} of ${NF} · about ${Math.ceil(eta)} s left`; await new Promise(r => setTimeout(r)); }
   }
   await enc.flush(); muxer.finalize(); const buf = muxer.target.buffer;
-  lab.textContent = `uploading the caption layer (${(buf.byteLength / 1e6).toFixed(1)} MB)…`; bar.style.width = "100%";
-  try { await uploadToBranch("captions", `${PROJ}/captions.mp4`, new Uint8Array(buf), "Reel Studio: caption layer " + PROJ); }
-  catch (e) { ov.remove(); msg("Caption upload failed: " + e.message); return false; }
+  lab.textContent = `uploading the effects layer (${(buf.byteLength / 1e6).toFixed(1)} MB)…`; bar.style.width = "100%";
+  try { await uploadToBranch("captions", `${PROJ}/captions.mp4`, new Uint8Array(buf), "Reel Studio: effects layer " + PROJ); }
+  catch (e) { ov.remove(); msg("Layer upload failed: " + e.message); return false; }
   ov.remove(); loadRunner(); return true;
 }
 async function uploadToBranch(branch, path, bytes, message) {   // git data API: one file onto its own branch (keeps main small)
@@ -797,10 +839,10 @@ async function render() {
   if (BASE) { msg("Render needs the real project (test mode)"); return; }
   if (ISSUES.some(x => x.m !== "image without a credit" && !x.m.startsWith("on screen only")) && !confirm(`${ISSUES.length} rule problems. Render anyway?`)) return;
   if (!(await save())) return;
-  if (ED.look.capfx && !(await renderCaptionLayer())) return;
+  if (needsLayer() && !(await renderCaptionLayer())) return;
   msg("Starting the render on GitHub…");
   let sha = null; const r0 = await gh(`contents/reels/${PROJ}/render-request.json?ref=main`); if (r0.ok) sha = (await r0.json()).sha;
-  try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio", captions: ED.look.capfx ? `captions:${PROJ}/captions.mp4` : null }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
+  try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio", captions: needsLayer() ? `captions:${PROJ}/captions.mp4` : null }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
   catch (e) { msg("Render request failed: " + e.message); return; }
   msg("Render started: about 6 min on 8 GitHub machines. Claude can send it to you when it's done."); pollRuns(Date.now());
 }
