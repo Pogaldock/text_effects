@@ -747,13 +747,60 @@ async function buildLib() {
 function libUsed() { const u = new Set(ED.bg.map(x => x.src)); document.querySelectorAll("#libgrid img").forEach(i => i.classList.toggle("used", u.has(i.dataset.n))); }
 
 // ---------------------------------------------------------------- render: saves, then asks GitHub to render (reel-cloud.yml runs on render-request.json)
+// ---- caption layer drawn here by the real engine on Rowan's graphics chip (GitHub machines have none: ~7 s a frame there).
+// Packed video, 2160x1920: left = caption colour over black, right = its alpha as grey. reel.py lays it over the reel.
+async function renderCaptionLayer() {
+  const fx = ED.look.capfx; if (!fx) return true;
+  const w = await runnerWin(), FPS = 30, NF = Math.floor(OUTLEN() * FPS), CW = 1080, CH = 1920, dy = (CS().y - .5) * CH;
+  const st = { ...fx, text: "WORD", transparent: true, exportRes: CW, aspect: "9:16" }; delete st.start; delete st.freeze;
+  if (st.fin && st.fin.preset) { const FP = w.eval("FINISH_PRESETS"); if (FP[st.fin.preset]) st.fin = { ...FP[st.fin.preset], ...st.fin, on: true }; }
+  await w.headless.load(st); let last = null; RUNKEY = ""; RUN = null;   // the preview reloads at its small size afterwards
+  const pk = document.createElement("canvas"); pk.width = CW * 2; pk.height = CH; const g = pk.getContext("2d");
+  const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 2, height: CH }, fastStart: "in-memory" });
+  let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 8e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
+  if (!codec) { msg("This browser can't encode the caption layer"); return false; }
+  const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg("Caption encode error: " + e.message) });
+  enc.configure({ codec, width: CW * 2, height: CH, bitrate: 8e6, framerate: FPS });
+  const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing the captions with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
+  const bar = ov.querySelector("i"), lab = ov.querySelector("span"), t0 = performance.now();
+  for (let fi = 0; fi < NF; fi++) {
+    const t = SRC(fi / FPS); g.fillStyle = "#000"; g.fillRect(0, 0, CW * 2, CH);
+    const c = ED.takeovers.some(x => x.s <= t && t < x.s + x.dur) ? null : capAt(t);
+    if (c) {
+      const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " "; if (txt !== last) { w.headless.setText(txt); last = txt; }
+      let age = t - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze); w.headless.frame(age + (fx.start || 0));
+      g.drawImage(w.E.cv, 0, dy, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(w.E.cv, CW, dy, CW, CH); g.restore();
+    }
+    const vf = new VideoFrame(pk, { timestamp: Math.round(fi * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: fi % 60 === 0 }); vf.close();
+    if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5));
+    if (fi % 15 === 0) { const el = (performance.now() - t0) / 1000, eta = el / (fi + 1) * (NF - fi - 1); bar.style.width = (fi / NF * 100) + "%"; lab.textContent = `frame ${fi} of ${NF} · about ${Math.ceil(eta)} s left`; await new Promise(r => setTimeout(r)); }
+  }
+  await enc.flush(); muxer.finalize(); const buf = muxer.target.buffer;
+  lab.textContent = `uploading the caption layer (${(buf.byteLength / 1e6).toFixed(1)} MB)…`; bar.style.width = "100%";
+  try { await uploadToBranch("captions", `${PROJ}/captions.mp4`, new Uint8Array(buf), "Reel Studio: caption layer " + PROJ); }
+  catch (e) { ov.remove(); msg("Caption upload failed: " + e.message); return false; }
+  ov.remove(); loadRunner(); return true;
+}
+async function uploadToBranch(branch, path, bytes, message) {   // git data API: one file onto its own branch (keeps main small)
+  let r = ""; for (let i = 0; i < bytes.length; i += 0x8000) r += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const j = async (u, o) => { const x = await gh(u, o); const d = await x.json(); if (!x.ok) throw new Error(d.message || x.status); return d; };
+  const blob = await j("git/blobs", { method: "POST", body: JSON.stringify({ content: btoa(r), encoding: "base64" }) });
+  let parent = null, base = null; const ref = await gh(`git/ref/heads/${branch}`);
+  if (ref.ok) { parent = (await ref.json()).object.sha; base = (await j(`git/commits/${parent}`)).tree.sha; }
+  const tree = await j("git/trees", { method: "POST", body: JSON.stringify({ ...(base ? { base_tree: base } : {}), tree: [{ path, mode: "100644", type: "blob", sha: blob.sha }] }) });
+  const cm = await j("git/commits", { method: "POST", body: JSON.stringify({ message, tree: tree.sha, parents: parent ? [parent] : [] }) });
+  if (parent) await j(`git/refs/heads/${branch}`, { method: "PATCH", body: JSON.stringify({ sha: cm.sha, force: true }) });
+  else await j("git/refs", { method: "POST", body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: cm.sha }) });
+  return cm.sha;
+}
 async function render() {
   if (BASE) { msg("Render needs the real project (test mode)"); return; }
   if (ISSUES.some(x => x.m !== "image without a credit" && !x.m.startsWith("on screen only")) && !confirm(`${ISSUES.length} rule problems. Render anyway?`)) return;
   if (!(await save())) return;
+  if (ED.look.capfx && !(await renderCaptionLayer())) return;
   msg("Starting the render on GitHub…");
   let sha = null; const r0 = await gh(`contents/reels/${PROJ}/render-request.json?ref=main`); if (r0.ok) sha = (await r0.json()).sha;
-  try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio" }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
+  try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio", captions: ED.look.capfx ? `captions:${PROJ}/captions.mp4` : null }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
   catch (e) { msg("Render request failed: " + e.message); return; }
   msg("Render started: about 6 min on 8 GitHub machines. Claude can send it to you when it's done."); pollRuns(Date.now());
 }
