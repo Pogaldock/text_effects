@@ -102,7 +102,7 @@ FX.register({ id: "ember-streak", name: "Ember streak title", from: "GIF #25", d
 // #26 W
 FX.register({ id: "ghost-accumulate", name: "Long exposure build", from: "GIF #26", duration: 3.76,
   desc: "The word builds up out of many jittered, blurred translucent copies, like a long exposure, darkening until it is solid but never quite sharp.",
-  look: { bg: "#ebeaec", ink: "#000000", font: "Archivo Black", weight: 400, upper: true, text: "W", size: 0.5 },
+  look: { bg: "#ebeaec", ink: "#000000", font: "Archivo Black", weight: 400, upper: true, text: "W", size: 0.62 },
   params: { copies: [4, 48, 28, 1], jitter: [0, 0.15, 0.06, 0.001], blur: [0, 40, 8, 1], spray: [0, 1, 0.5, 0.01], buildEnd: [0.2, 1, 0.6, 0.01], sharpness: [0, 1, 0.55, 0.01] },
   render(E, P) {
     const bl = E.blur(E.run(`void main(){o=vec4(txt(vUv));}`), P.blur * E.scale);
@@ -119,28 +119,22 @@ FX.register({ id: "ghost-accumulate", name: "Long exposure build", from: "GIF #2
         float al=1.-keep; o=outc(uInk,al); }`, { uA: bl, uN: P.copies, uJit: P.jitter, uSpray: P.spray, uEnd: P.buildEnd, uSharp: P.sharpness });
   } });
 
-// #12 LOUDER
+// #12 LOUDER: each row spins around its vertical axis (scaleX = cos, mirrored when facing away) + Echo for the long motion trails
 FX.register({ id: "flip-echo", name: "Flip echo rows", from: "GIF #12", duration: 4.5,
-  desc: "Every row spins around its vertical axis (mirrored when it faces away) dragging long motion-echo trails; rows run out of phase, greys get lighter down the stack.",
-  look: { bg: "#ffffff", ink: "#111111", font: "Inter", weight: 900, upper: true, text: "LOUDER\nLOUDER\nLOUDER\nLOUDER", size: 0.16, leading: 1.0 },
-  params: { turns: [0.5, 4, 1, 0.5], echoes: [1, 40, 22, 1], trail: [0, 1.2, 0.5, 0.01], stagger: [0, 0.5, 0.12, 0.01], perspective: [0, 1.5, 0.6, 0.01], fade: [0, 0.8, 0.55, 0.01], hold: [0, 0.6, 0.25, 0.01] },
-  render(E, P) {
-    return E.run(`uniform float uTurns,uEcho,uTrail,uStag,uPers,uFade,uHold;
-      void main(){ float rows=max(1.,uWordCount); float h=(uBox.w-uBox.y); float rh=h/rows;
-        float ri=floor((uBox.w-vUv.y)/rh); if(ri<0.||ri>=rows){o=outc(uInk,0.);return;}
-        float ph=clamp((uP-ri*uStag/rows*2.-uHold*.5)/(1.-uHold-uStag),0.,1.);
-        float ang=ease(ph)*uTurns*2.*PI;
-        float cx=(uBox.x+uBox.z)*.5; float acc=0.; float sum=0.;
-        for(int k=0;k<40;k++){ float fk=float(k); if(fk>=uEcho) break;
-          float a=ang-fk/uEcho*uTrail*(ph>0.&&ph<1.?1.:0.);
-          float c=cos(a), s=sin(a); float x=(vUv.x-cx)*aspect().x;
-          float z=1.+uPers*s*x; float u=x/(c)*z; // project
-          if(abs(c)<.02){continue;}
-          vec2 q=vec2(u/aspect().x+cx, vUv.y);
-          float w=(1.-fk/uEcho); acc=max(acc, txt(q)*w*(k==0?1.:.35)); sum+=txt(q)*w; }
-        float al=clamp(max(acc,sum*.06),0.,1.);
-        float tone=mix(0.,uFade,ri/max(1.,rows-1.));
-        o=outc(mix(uInk,vec3(1.),tone),al); }`, { uTurns: P.turns, uEcho: P.echoes, uTrail: P.trail, uStag: P.stagger, uPers: P.perspective, uFade: P.fade, uHold: P.hold });
+  desc: "Every row spins around its vertical axis, mirrored when it faces away, dragging long motion-echo trails; rows spin out of phase and settle back into a stack of greys.",
+  look: { bg: "#ffffff", ink: "#111111", font: "Inter", weight: 800, upper: true, text: "LOUDER\nLOUDER\nLOUDER\nLOUDER", size: 0.2, leading: 1.0 },
+  params: { turns: [1, 4, 2, 1, "full spins per loop"], stagger: [0, 0.5, 0.18, 0.01, "delay between rows"], echoes: [0, 40, 26, 1, "length of the motion trails (copies)"], echoGap: [0.002, 0.04, 0.012, 0.001, "spacing of trail copies"], echoDecay: [0.6, 0.99, 0.9, 0.01, "how fast trails fade"], hold: [0, 0.6, 0.18, 0.01, "rest time at the start/end of the loop"], fade: [0, 0.9, 0.6, 0.01, "rows get lighter downwards"], squash: [0, 1, 0.25, 0.01, "rows also squash vertically while spinning"] },
+  render(E, P, t) {
+    const D = 4.5, tt = A.time(t, D), rows = Math.max(1, E.wordCount);
+    const rowC = {}; E.glyphs.forEach(g => { (rowC[g.line] = rowC[g.line] || []).push(g.u); });
+    const cx = Object.fromEntries(Object.entries(rowC).map(([k, v]) => [k, (Math.min(...v) + Math.max(...v)) / 2]));
+    const ang = (g, tk) => { const s = ((tk % D) + D) % D / D; const d = g.line / Math.max(1, rows - 1) * P.stagger;
+      const p = seg(s, P.hold * .5 + d, 1 - P.hold * .5 - (P.stagger - d)); return Ease.inOutCubic(p) * P.turns * 2 * Math.PI; };
+    const anim = (g, tk) => { const a = ang(g, tk), c = Math.cos(a), spin = Math.abs(Math.sin(a));
+      const v = P.fade * g.line / Math.max(1, rows - 1); const col = mix3(E.ink, [1, 1, 1], v);
+      return { x: (g.u - cx[g.line]) * (c - 1), sx: c, sy: 1 - P.squash * spin, col }; };
+    const L = E.letters(anim, tt, P.echoes > 0 ? { n: P.echoes, dt: P.echoGap, decay: P.echoDecay } : null);
+    return F.out(E, L);
   } });
 
 // #3 DECAY / GHOST
@@ -227,8 +221,8 @@ FX.register({ id: "gaze-heatmap", name: "Eye-tracking heatmap", from: "heat map 
 // #14 red ellipse window
 FX.register({ id: "lens-window", name: "Lens window", from: "GIF #14", duration: 2.05,
   desc: "A flat red oval window; the word slides through it from left to right, bulging through an oval fisheye, two flat colours only.",
-  look: { bg: "#000000", ink: "#c7c995", font: "Rubik Mono One", weight: 400, upper: true, text: "TENET", size: 0.3 },
-  params: { window: "#e00000", width: [0.3, 1, 0.82, 0.01], height: [0.2, 1, 0.52, 0.01], bulge: [0, 3, 1.6, 0.01], zoom: [0.5, 4, 2.1, 0.01], rim: [0, 0.2, 0.06, 0.005], travel: [0.5, 3, 1.6, 0.01] },
+  look: { bg: "#000000", ink: "#c7c995", font: "Rubik Mono One", weight: 400, upper: true, text: "TENET", size: 0.36 },
+  params: { window: "#e00000", width: [0.3, 1, 0.82, 0.01], height: [0.2, 1, 0.52, 0.01], bulge: [0, 3, 1.6, 0.01], zoom: [0.5, 4, 1.35, 0.01], rim: [0, 0.2, 0.06, 0.005], travel: [0.5, 3, 1.6, 0.01] },
   render(E, P) {
     return E.run(`uniform vec3 uWin; uniform float uW,uH,uBulge,uZoom,uRim,uTrav;
       void main(){ vec2 ar=aspect(); vec2 e=(vUv-.5)*ar/vec2(uW*.5*ar.x,uH*.5); float r=length(e);
@@ -246,7 +240,7 @@ FX.register({ id: "lens-window", name: "Lens window", from: "GIF #14", duration:
 FX.register({ id: "vhs-tape", name: "VHS tape", from: "GIF #15", duration: 1.64,
   desc: "Grey tape-noise paper, tracking bars rolling through, vertical scan stripes, the letter weight flickering between light and bold, frame jitter.",
   look: { bg: "#c9cacd", ink: "#16161a", font: "DM Serif Display", weight: 400, upper: true, text: "FUTRO", size: 0.22 },
-  params: { flicker: [0, 1, 0.7, 0.01], weightRange: [0, 12, 5, 0.1], tracking: [0, 1, 0.6, 0.01], stripes: [0, 1, 0.5, 0.01], jitter: [0, 1, 0.4, 0.01], grain: [0, 1, 0.5, 0.01], fps: [6, 50, 25, 1] },
+  params: { flicker: [0, 1, 0.7, 0.01], weightRange: [0, 12, 9, 0.1], tracking: [0, 1, 0.6, 0.01], stripes: [0, 1, 0.5, 0.01], jitter: [0, 1, 0.8, 0.01], grain: [0, 1, 0.5, 0.01], fps: [6, 50, 25, 1] },
   render(E, P) {
     return E.run(`uniform float uFl,uWR,uTr,uSt,uJit,uGr,uFps;
       void main(){ float fr=floor(uTime*uFps); vec2 uv=vUv;
