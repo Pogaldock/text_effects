@@ -67,7 +67,8 @@ def main():
     with sync_playwright() as pw:
         gpu = os.environ.get("RENDER_GPU") == "1"     # on a machine with a real graphics card (Rowan's laptop): use it
         args = ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-webgl"] if gpu else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"]
-        b = pw.chromium.launch(executable_path=chrome(), args=args)
+        show = os.environ.get("RENDER_SHOW") == "1"   # open a visible window with the picture and a progress bar (Rowan's laptop)
+        b = pw.chromium.launch(executable_path=chrome(), args=args + (["--window-size=900,1000", "--app=about:blank"] if show else []), headless=not show)
         pg = b.new_page(viewport={"width": 1400, "height": 900})
         errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
         pg.goto(f"http://127.0.0.1:{port}/index.html")
@@ -101,9 +102,14 @@ def main():
         if a.part:
             k, N = map(int, a.part.split("/")); lo, hi = n * (k - 1) // N, n * k // N
             for j in range(max(0, lo - 24), lo): grab(j / a.fps)          # warm-up so trails/feedback effects match the full render
+        import time; t_start = time.time()
         for i in range(lo, hi):
             open(os.path.join(tmp, f"f{i:05d}.png"), "wb").write(grab(i / a.fps))
             if (i - lo) % 30 == 0: print(f"frame {i+1}/{n}", flush=True)
+            if (i - lo) % 3 == 0:
+                done = i - lo + 1; tot = hi - lo; el = time.time() - t_start; eta = el / done * (tot - done)
+                pg.evaluate("""([p,t])=>{const b=document.getElementById('busy'); if(b) b.innerHTML=`<div class="pbar"><i style="width:${p}%"></i></div>${t}`; const m=document.getElementById('msg'); if(m) m.textContent=t;}""",
+                            [round(done / tot * 100), f"Rendering for Claude: {round(done / tot * 100)}% · frame {done} of {tot} · about {int(eta)+1} s left"])
         if os.path.splitext(out)[1] == "": print("frames:", tmp); return
         ff = shutil.which("ffmpeg") or "ffmpeg"
         if out.endswith(".mov"):
