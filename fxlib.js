@@ -279,3 +279,40 @@ class Timeline {
   at(t) { return this.ph.find(p => t < p.end) || this.ph[this.ph.length - 1]; }
 }
 const TL = (fx, P) => new Timeline(fx, P);
+
+// ---------- point cloud: any layer becomes a cloud of 3D points (depth from brightness / thickness), rotatable ----------
+const PTS_VS = `#version 300 es
+precision highp float; uniform sampler2D uSrc, uDepthTex; uniform vec2 uGrid, uRes; uniform float uYaw,uPitch,uDepth,uPersp,uSize,uJit,uT,uScan;
+out vec4 vC; out float vScan;
+float h1(float n){return fract(sin(n)*43758.5453);}
+void main(){ float id=float(gl_VertexID); vec2 g=vec2(mod(id,uGrid.x),floor(id/uGrid.x)); vec2 uv=(g+.5+vec2(h1(id)-.5,h1(id+7.)-.5)*uJit)/uGrid;
+  vec4 c=texture(uSrc,uv); float a=c.a; float d=texture(uDepthTex,uv).a;
+  vec2 ar=vec2(uRes.x/uRes.y,1.); vec3 p=vec3((uv-.5)*ar*2., (d-.5)*uDepth*2.);
+  float cy=cos(uYaw), sy=sin(uYaw), cx=cos(uPitch), sx=sin(uPitch);
+  p=vec3(cy*p.x+sy*p.z, p.y, -sy*p.x+cy*p.z); p=vec3(p.x, cx*p.y-sx*p.z, sx*p.y+cx*p.z);
+  float w=1./(1.+p.z*uPersp); vec2 s=p.xy*w/ar;
+  gl_Position=vec4(s,0.,1.); gl_PointSize=uSize*w*(a>.02?1.:0.);
+  vScan=p.y; vC=vec4(c.rgb/max(c.a,1e-3),a); }`;
+const PTS_FS = `#version 300 es
+precision highp float; in vec4 vC; in float vScan; uniform vec3 uTint; uniform float uTintK,uBright,uScanLine,uT; out vec4 o;
+void main(){ vec2 q=gl_PointCoord-.5; float d=length(q); float a=smoothstep(.5,.15,d)*vC.a*uBright;
+  float scan=uScanLine>0.?(.35+.65*smoothstep(.06,0.,abs(fract(vScan*.5+uT*.35)-.5)-.0)):1.;
+  vec3 c=mix(vC.rgb,uTint,uTintK)*scan; o=vec4(c*a,a); }`;
+Engine.prototype.points = function (src, depthSrc, o) {
+  const gl = this.gl;
+  if (!this._pp) { const mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, PTS_VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, PTS_FS)); gl.linkProgram(p);
+    const u = {}; for (const n of ["uSrc", "uDepthTex", "uGrid", "uRes", "uYaw", "uPitch", "uDepth", "uPersp", "uSize", "uJit", "uT", "uTint", "uTintK", "uBright", "uScanLine"]) u[n] = gl.getUniformLocation(p, n);
+    this._pp = { p, u, vao: gl.createVertexArray() }; }
+  const P = this._pp, out = this.tmp(), gx = Math.round(o.density * this.w / this.h), gy = Math.round(o.density);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, out.w, out.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(P.p); gl.bindVertexArray(P.vao);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex || src); gl.uniform1i(P.u.uSrc, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, depthSrc.tex || depthSrc); gl.uniform1i(P.u.uDepthTex, 1);
+  gl.uniform2f(P.u.uGrid, gx, gy); gl.uniform2f(P.u.uRes, out.w, out.h);
+  gl.uniform1f(P.u.uYaw, o.yaw); gl.uniform1f(P.u.uPitch, o.pitch); gl.uniform1f(P.u.uDepth, o.depth); gl.uniform1f(P.u.uPersp, o.persp ?? .4);
+  gl.uniform1f(P.u.uSize, o.size * this.scale); gl.uniform1f(P.u.uJit, o.jitter ?? 1); gl.uniform1f(P.u.uT, o.t || 0);
+  gl.uniform3fv(P.u.uTint, o.tint || [1, 1, 1]); gl.uniform1f(P.u.uTintK, o.tintK ?? 0); gl.uniform1f(P.u.uBright, o.bright ?? 1); gl.uniform1f(P.u.uScanLine, o.scan ?? 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, gx * gy); gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
+  return out;
+};
