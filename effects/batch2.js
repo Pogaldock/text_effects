@@ -144,20 +144,26 @@ FX.register({ id: "stutter-spin", name: "Stutter spin", from: "GIF #6", duration
   } });
 
 // #5 giant crops: hard cuts every few frames into huge crops of single letters, with tiny text columns over the top
-FX.register({ id: "giant-crops", name: "Giant crop cuts", from: "GIF #5", duration: 1.83, atlasScale: 6,
-  desc: "Hard cuts every couple of frames through enormous close-ups of your letters, white on black, with tiny columns of micro-text scattered on top.",
-  look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 500, upper: true, text: "SONG FROM HELL", size: 0.12 },
-  params: { cutEvery: [1, 8, 2, 1, "frames between cuts (at 30fps)"], zoom: [2, 20, 8, 0.5, "how huge the crops are"], micro: [0, 1, 0.6, 0.01, "amount of micro-text"], microSize: [0.02, 0.2, 0.06, 0.005, "size of the micro-text"] },
+FX.register({ id: "giant-crops", name: "Giant letter cuts", from: "GIF #5", duration: 1.83, atlasScale: 6,
+  // GIF #5 frame by frame: one letter at a time filling the frame top to bottom (slightly cropped), spelling the word in order,
+  // each held 2-5 frames, some flipped; rough photocopy edges; tiny mono text in loose columns over it.
+  desc: "Hard cuts through your word one giant letter at a time, each filling the frame top to bottom and held a few frames, some flipped, with rough photocopied edges and tiny typewriter text in loose columns on top.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 500, upper: true, text: "SONG FROM HELL", size: 0.12, aspect: "4:3" },
+  params: { hold: [1, 8, 3, 1, "frames each letter is held (at 30fps; varies around this)"], fill: [0.6, 2, 1.08, 0.01, "letter height vs frame (1 = touches top and bottom)"],
+    flip: [0, 1, 0.25, 0.01, "chance a letter is flipped"], rough: [0, 1, 0.5, 0.01, "rough photocopy edges"], micro: [0, 1, 0.6, 0.01, "amount of tiny text"], microSize: [0.02, 0.2, 0.05, 0.005, "size of the tiny text"] },
   render(E, P, t) {
-    const D = 1.83, tt = A.time(t, D), cut = Math.floor(tt * 30 / P.cutEvery);
-    const gs = E.glyphs, g = gs[Math.floor(rnd(cut, 5) * gs.length) % gs.length];
-    const z = P.zoom * (.7 + .6 * rnd(cut, 6)), ox = (rnd(cut, 7) - .5) * g.cw * .6, oy = (rnd(cut, 8) - .5) * g.chh * .4;
-    const cu = g.u + ox, cv = g.v + oy;
-    // zoom by moving + scaling every glyph around the crop centre: stays razor sharp at any zoom
-    const L = E.letters(h => ({ x: .5 + (h.u - cu) * z - h.u, y: .5 + (h.v - cv) * z - h.v, sx: z, sy: z }), tt);
+    const D = 1.83, tt = A.time(t, D), f = Math.floor(tt * 30);
+    // uneven holds: walk the frames, each cut lasts hold ± a bit
+    let cut = 0, acc = 0; while (true) { const len = Math.max(1, Math.round(P.hold * (.6 + rnd(cut, 3) * .9))); if (acc + len > f) break; acc += len; cut++; }
+    const gs = E.glyphs, g = gs[cut % gs.length];
+    const capH = g.chh * .55, z = P.fill / Math.max(capH, 1e-4), flip = rnd(cut, 9) < P.flip ? -1 : 1;
+    const cu = g.u + (rnd(cut, 7) - .5) * g.cw * .25, cv = g.v + (rnd(cut, 8) - .5) * g.chh * .06;
+    const L = E.letters(h => h === g ? ({ x: .5 + (h.u - cu) * z * flip - h.u, y: .5 + (h.v - cv) * z - h.v, sx: z * flip, sy: z }) : ({ op: 0 }), tt);
+    const R = P.rough > 0 ? F.erode(E, L, 5, P.rough * .8, 90, cut * .37, .5) : L;
     return F.out(E, E.run(`uniform float uMic,uMs,uCut;
       void main(){ float a=texture(uA,vUv).a; float m=0.;
-        for(int i=0;i<4;i++){ float fi=float(i); if(hash1(fi+uCut*1.3)>uMic) continue; vec2 c=vec2(hash1(fi*7.1+uCut),hash1(fi*3.3+uCut*2.));
-          vec2 p=(vUv-c)/vec2(uMs*.35,uMs*3.)+vec2(.5); if(p.x>0.&&p.x<1.&&p.y>0.&&p.y<1.){ p.y=fract(p.y*5.); m=max(m,txt(vec2(mix(uBox.x,uBox.z,p.x),mix(uBox.y,uBox.w,p.y)))*.9); } }
-        float al=max(a,m); o=vec4(uInk*al,al); }`, { uA: L, uMic: P.micro, uMs: P.microSize, uCut: cut }));
+        for(int i=0;i<5;i++){ float fi=float(i); if(hash1(fi+uCut*1.3)>uMic) continue; vec2 c=vec2(hash1(fi*7.1+uCut),hash1(fi*3.3+uCut*2.));
+          vec2 p=(vUv-c)/vec2(uMs*.5,uMs*4.)+vec2(.5); if(p.x>0.&&p.x<1.&&p.y>0.&&p.y<1.){ vec2 cell=vec2(fract(p.x*4.),fract(p.y*14.)); float ci=floor(p.x*4.)+floor(p.y*14.)*4.;
+            if(hash1(ci+uCut)<.45){ float gi=floor(hash1(ci*3.7+fi)*uWordCount); m=max(m,texture(uWords,vec3(mix(.42,.58,cell.x),mix(.4,.6,cell.y),gi)).a); } } }
+        float al=max(a,m); o=vec4(uInk*al,al); }`, { uA: R, uMic: P.micro, uMs: P.microSize, uCut: cut }));
   } });
