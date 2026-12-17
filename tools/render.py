@@ -16,6 +16,9 @@ import argparse, base64, json, os, shutil, subprocess, sys, tempfile, threading,
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def serve():
+    # Windows can map .js to text/plain from its registry, which browsers refuse to run: set the types ourselves
+    http.server.SimpleHTTPRequestHandler.extensions_map.update({".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
+        ".woff2": "font/woff2", ".woff": "font/woff", ".html": "text/html", ".mp4": "video/mp4", ".png": "image/png"})
     h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT)
     http.server.SimpleHTTPRequestHandler.log_message = lambda *a, **k: None
     s = socketserver.TCPServer(("127.0.0.1", 0), h)
@@ -66,7 +69,9 @@ def main():
         b = pw.chromium.launch(executable_path=chrome(), args=args)
         pg = b.new_page(viewport={"width": 1400, "height": 900})
         errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
-        pg.goto(f"http://127.0.0.1:{port}/index.html"); pg.wait_for_function("window.headless && window.FX && FX.list.length>0")
+        pg.goto(f"http://127.0.0.1:{port}/index.html")
+        try: pg.wait_for_function("window.headless && window.FX && FX.list.length>0", timeout=60000)
+        except Exception: print("page didn't start:", *errs[:8], sep="\n  "); raise
         if a.list:
             print(json.dumps(pg.evaluate("headless.effects()"), indent=1)); return
         st = state_from(a)
