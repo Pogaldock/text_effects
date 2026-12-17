@@ -316,7 +316,7 @@ const TL = (fx, P) => new Timeline(fx, P);
 
 // ---------- point cloud: any layer becomes a cloud of 3D points (depth from brightness / thickness), rotatable ----------
 const PTS_VS = `#version 300 es
-precision highp float; uniform sampler2D uSrc, uDepthTex; uniform vec2 uGrid, uRes; uniform float uYaw,uPitch,uDepth,uPersp,uSize,uJit,uT,uScan,uZ,uLayer;
+precision highp float; uniform sampler2D uSrc, uDepthTex; uniform vec2 uGrid, uRes; uniform float uYaw,uPitch,uDepth,uPersp,uSize,uJit,uT,uScan,uZ,uLayer,uScatter;
 out vec4 vC; out float vScan;
 float h1(float n){return fract(sin(n)*43758.5453);}
 void main(){ float id=float(gl_VertexID); vec2 g=vec2(mod(id,uGrid.x),floor(id/uGrid.x)); vec2 uv=(g+.5+vec2(h1(id)-.5,h1(id+7.)-.5)*uJit)/uGrid;
@@ -324,6 +324,7 @@ void main(){ float id=float(gl_VertexID); vec2 g=vec2(mod(id,uGrid.x),floor(id/u
   if(uLayer>.5){ a=d; }                                            // layer mode: depth texture is the mask for this slice (e.g. side walls)
   vec2 ar=vec2(uRes.x/uRes.y,1.); vec3 p=vec3((uv-.5)*ar*2., uLayer>.5? uZ*uDepth : (d-.5)*uDepth*2.);
   p.z+=(h1(id+3.)-.5)*uJit*.004*uDepth;
+  if(uScatter>0.){ vec3 dir=vec3(h1(id*1.31)-.5,h1(id*2.17)-.5,h1(id*3.73)-.5); p+=normalize(dir+1e-4)*uScatter*(.3+1.7*h1(id*5.9))*(.6+.4*length(p.xy)); }   // points fly apart and back
   float cy=cos(uYaw), sy=sin(uYaw), cx=cos(uPitch), sx=sin(uPitch);
   p=vec3(cy*p.x+sy*p.z, p.y, -sy*p.x+cy*p.z); p=vec3(p.x, cx*p.y-sx*p.z, sx*p.y+cx*p.z);
   float w=1./(1.+p.z*uPersp); vec2 s=p.xy*w/ar;
@@ -338,7 +339,7 @@ Engine.prototype.points = function (src, depthSrc, o) {
   const gl = this.gl;
   if (!this._pp) { const mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, PTS_VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, PTS_FS)); gl.linkProgram(p);
-    const u = {}; for (const n of ["uSrc", "uDepthTex", "uGrid", "uRes", "uYaw", "uPitch", "uDepth", "uPersp", "uSize", "uJit", "uT", "uTint", "uTintK", "uBright", "uScanLine", "uZ", "uLayer"]) u[n] = gl.getUniformLocation(p, n);
+    const u = {}; for (const n of ["uSrc", "uDepthTex", "uGrid", "uRes", "uYaw", "uPitch", "uDepth", "uPersp", "uSize", "uJit", "uT", "uTint", "uTintK", "uBright", "uScanLine", "uZ", "uLayer", "uScatter"]) u[n] = gl.getUniformLocation(p, n);
     this._pp = { p, u, vao: gl.createVertexArray() }; }
   const P = this._pp, out = o.target || this.tmp(), gx = Math.round(o.density * this.w / this.h * (o.colScale ?? 1)), gy = Math.round(o.density * (o.rowScale ?? 1));
   gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, out.w, out.h); if (!o.target) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -349,7 +350,7 @@ Engine.prototype.points = function (src, depthSrc, o) {
   gl.uniform1f(P.u.uYaw, o.yaw); gl.uniform1f(P.u.uPitch, o.pitch); gl.uniform1f(P.u.uDepth, o.depth); gl.uniform1f(P.u.uPersp, o.persp ?? .4);
   gl.uniform1f(P.u.uSize, o.size * this.scale); gl.uniform1f(P.u.uJit, o.jitter ?? 1); gl.uniform1f(P.u.uT, o.t || 0);
   gl.uniform3fv(P.u.uTint, o.tint || [1, 1, 1]); gl.uniform1f(P.u.uTintK, o.tintK ?? 0); gl.uniform1f(P.u.uBright, o.bright ?? 1); gl.uniform1f(P.u.uScanLine, o.scan ?? 0);
-  gl.uniform1f(P.u.uZ, o.z ?? 0); gl.uniform1f(P.u.uLayer, o.layer ? 1 : 0);
+  gl.uniform1f(P.u.uZ, o.z ?? 0); gl.uniform1f(P.u.uLayer, o.layer ? 1 : 0); gl.uniform1f(P.u.uScatter, o.scatter ?? 0);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, gx * gy); gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
   return out;
 };

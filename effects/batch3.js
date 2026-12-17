@@ -388,9 +388,11 @@ FX.register({ id: "squash-scan", name: "Scanner squash", from: "GIF #10", durati
   desc: "Like a flatbed scanner dragged over moving letters: every frame jump-cuts to new panels where crops of your word are stretched very wide, squashed, doubled and going out of focus, soft dark ink on pale grey.",
   look: { bg: "#e0e1e1", ink: "#0b0b0b", font: "Inter", weight: 600, upper: false, text: "scan", size: 0.42, aspect: "4:3" },
   params: { fps2: [2, 30, 12, 1, "new composition this many times a second"], stretch: [1, 40, 5, 0.1, "how wide the crops get stretched"], squash: [0, 1, 0.5, 0.01, "vertical squash / doubling"],
-    panels: [1, 4, 3, 1, "most panels per frame"], focus: [0, 1, 0.7, 0.01, "out-of-focus falloff"], warp: [0, 1, 0.6, 0.01, "uneven scan speed"] },
+    panels: [1, 4, 3, 1, "most panels per frame"], focus: [0, 1, 0.7, 0.01, "out-of-focus falloff"], warp: [0, 1, 0.6, 0.01, "uneven scan speed"], settle: [0, 0.8, 0.35, 0.01, "end of each loop: the word snaps clean and readable"] },
   render(E, P, t) {
-    const L = layer(E, t), B1 = E.blur(L, 10 * E.scale), B2 = E.blur(L, 34 * E.scale);
+    const L = layer(E, t);
+    if (((t % 1.6) + 1.6) % 1.6 / 1.6 > 1 - P.settle) return F.out(E, E.run(`void main(){ float a=texture(uA,vUv).a; vec3 col=mix(uBg,uInk,a); if(uTransparent>.5) o=vec4(uInk*a,a); else o=vec4(col,1.); }`, { uA: L }));   // readable hold
+    const B1 = E.blur(L, 10 * E.scale), B2 = E.blur(L, 34 * E.scale);
     const fr = Math.floor(t * P.fps2);
     return F.out(E, E.run(`uniform sampler2D uB1,uB2; uniform float uFr,uSt,uSq,uPn,uFo,uWp;
       float h(float a,float b){ return fract(sin(a*91.7+b*47.3+uFr*13.1)*43758.5453); }
@@ -412,4 +414,35 @@ FX.register({ id: "squash-scan", name: "Scanner squash", from: "GIF #10", durati
         vec3 col=mix(paper,uInk,clamp(a*1.15,0.,1.)); col*=1.-seam;
         if(uTransparent>.5) o=vec4(uInk*a,a); else o=vec4(col,1.); }`,
       { uA: L, uB1: B1, uB2: B2, uFr: fr, uSt: P.stretch, uSq: P.squash, uPn: P.panels, uFo: P.focus, uWp: P.warp }));
+  } });
+
+// Object spin: any image (a logo, an object) rebuilt as a 3D point cloud that turns, bursts apart, flies back and glitches for a beat.
+// Made for "remind you of anything?": the platform logo as a spinning dot sculpture. Works on text too.
+FX.register({ id: "point-object", name: "Point cloud object", from: "Rowan, 17 Dec 2026", duration: 4.8,
+  desc: "Your image or word becomes a puffy 3D cloud of coloured points: it gathers, turns around like an object, bursts into a cloud and snaps back with a short colour glitch, then rests.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Anton", weight: 400, upper: true, text: "LIKES", size: 0.3, aspect: "9:16" },
+  phases: [{ id: "gather", label: "points gather", dur: 0.7, ease: "smooth" }, { id: "turn", label: "turns around", dur: 1.6, ease: "smooth" }, { id: "burst", label: "bursts apart", dur: 0.55, ease: "fast start" },
+    { id: "back", label: "snaps back", dur: 0.45, ease: "overshoot" }, { id: "glitch", label: "colour glitch", dur: 0.3, ease: "linear" }, { id: "rest", label: "rests", dur: 1.2, ease: "linear" }],
+  params: { density: [60, 500, 260, 1, "points per column"], dot: [0.5, 6, 1.8, 0.05, "dot size"], depth: [0, 1.2, 0.45, 0.01, "how puffy / deep"], round: [2, 80, 30, 1, "roundness of the puff"],
+    turns: [0, 3, 1, 0.5, "turns"], tilt: [0, 0.8, 0.25, 0.01, "tilts toward you"], burst: [0, 1.5, 0.55, 0.01, "how far the points fly"], glitch: [0, 0.05, 0.018, 0.001, "colour split during the glitch"],
+    bright: [0.2, 3, 1.2, 0.01, "brightness of the dots"], bleed: [0, 120, 46, 1, "colour bleeding into the black around it"], bleedK: [0, 2, 0.9, 0.01, "how strong the bleed is"],
+    shape: ["thick box", "puff"], thick: [0.05, 1, 0.35, 0.01, "box thickness"], bevel: [0, 1, 0.55, 0.01, "how rounded the box edges are"], slices: [4, 40, 22, 1, "points along the sides"] },
+  render(E, P, t) {
+    const tl = TL(this, P), tt = A.time(t, tl.D), L = layer(E, t), Dp = E.blur(L, P.round * E.scale);
+    const g = tl.p("gather", tt), turn = tl.p("turn", tt), bu = tl.p("burst", tt) * (1 - tl.p("back", tt));
+    const yaw = turn * P.turns * 2 * Math.PI + .25 * Math.sin(tt * 1.3) * (1 - turn) * .3, pitch = P.tilt * Math.sin(turn * Math.PI) * .6 + .08 * Math.sin(tt * 2.1);
+    const sc = (1 - g) * 1.2 + bu * P.burst, base = { density: P.density, yaw, pitch, size: P.dot, jitter: 1, t: tt, bright: P.bright, scatter: sc };
+    let C;
+    if (P.shape === "thick box") {
+      // an extruded, rounded slab: front and back faces carry the image, the sides are shells of the outline that pull in near the faces (rounded edges)
+      const B = E.blur(L, 6 * E.scale), N = P.slices;
+      const shell = th => E.run(`uniform float uTh; void main(){ float m=texture(uA,vUv).a; float a=smoothstep(uTh,uTh+.06,m)-smoothstep(uTh+.12,uTh+.2,m); o=vec4(a); }`, { uA: B, uTh: th });
+      C = E.points(L, L, { ...base, layer: true, z: 1, depth: P.thick, density: P.density });
+      E.points(L, L, { ...base, layer: true, z: -1, depth: P.thick, density: P.density * .7, bright: P.bright * .5, target: C });
+      for (let i = 1; i < N; i++) { const z = -1 + 2 * i / N, r = Math.abs(z), inset = P.bevel * (1 - Math.sqrt(Math.max(0, 1 - r * r)));
+        E.points(L, shell(.08 + inset * .55), { ...base, layer: true, z, depth: P.thick, density: P.density * .55, bright: P.bright * .55, target: C }); }
+    } else C = E.points(L, Dp, { ...base, depth: P.depth });
+    const gl = tl.raw("glitch", tt); if (gl > 0 && gl < 1) { const k = P.glitch * (Math.floor(tt * 30) % 2 ? 1 : -.6); C = F.chroma(E, C, k, k * .3); }
+    if (P.bleed > 0) C = F.add(E, C, E.blur(C, P.bleed * E.scale), P.bleedK);   // light bleeding into the dark, like a CRT/film halo
+    return F.out(E, C);
   } });
