@@ -191,19 +191,45 @@ FX.register({ id: "colour-redact", name: "Colour redaction", from: "GIF #20", du
     return F.out(E, F.over(E, soft, L));
   } });
 
-// #21 waveform capsule: a capsule of breathing vertical bars, the text spaced out inside, decoding letter by letter
-FX.register({ id: "wave-capsule", name: "Waveform capsule", from: "GIF #21", duration: 4.8,
-  desc: "A capsule made of vertical bars that breathe like an audio waveform, with your text spaced out across the middle, letters flickering on one by one.",
-  look: { bg: "#070707", ink: "#d8d8d8", font: "IBM Plex Mono", weight: 400, upper: true, text: "MS 48", size: 0.05, tracking: 0.9 },
-  params: { bars: [10, 200, 70, 1, "number of bars"], width2: [0.3, 1, 0.82, 0.01, "capsule width"], height2: [0.05, 0.5, 0.16, 0.005, "capsule height"], breathe: [0, 1, 0.35, 0.01, "how much the bars breathe"], flicker: [0, 1, 0.6, 0.01, "letters flicker on"], textColour: "#111111" },
+// #21 lens ring readout: a ring of thin discs turning edge-on (each disc reads as a pointed lens, thin at the ends, merged in
+// the middle), slight motion blur; the text sits in it as a mono readout whose letters flip to other codes and back
+FX.register({ id: "wave-capsule", name: "Lens ring readout", from: "GIF #21", duration: 4.8,
+  desc: "A ring of thin discs turning slowly, seen edge-on so each disc is a pointed lens: thin at the ends, merged into a solid bar in the middle. Your text sits in it like a readout, letters flipping to random codes and back.",
+  look: { bg: "#050505", ink: "#c4c4c4", font: "IBM Plex Mono", weight: 400, upper: true, text: "MS 48", size: 0.026, tracking: 1.5, aspect: "16:9" },
+  params: { discs: [6, 80, 27, 1, "number of lenses"], ringWidth: [0.2, 1, 0.76, 0.01, "bar width (share of the frame)"], discHeight: [0.03, 0.4, 0.102, 0.002, "disc height (share of frame width)"],
+    discWidth: [0.005, 0.12, 0.031, 0.001, "lens thickness in the middle"], turn: [0, 8, 1, 1, "how many lens-steps it drifts per loop"], blur: [0, 1, 0.12, 0.01, "motion blur"],
+    flips: [0, 1, 0.45, 0.01, "how often letters flip to other codes"], textColour: "#141414" },
   render(E, P, t) {
-    const D = 4.8, s = A.time(t, D) / D;
-    const letters = E.letters(g => { const d = rnd(g.k, 9) * .4; const on = seg(s, d, d + .08) * (1 - seg(s, .85 + d * .3, .9 + d * .3)); return { op: on > .5 || rnd(g.k + Math.floor(t * 24), 3) < P.flicker * on ? 1 : 0, col: hex3(P.textColour) }; }, t);
-    const cap = E.run(`uniform float uBars,uW,uH,uBr,uS; void main(){ vec2 ar=aspect(); vec2 p=(vUv-.5)*ar; float hw=uW*ar.x*.5;
-        float bx=floor((p.x+hw)/(2.*hw)*uBars); float xc=(bx+.5)/uBars*2.*hw-hw; float inBar=step(abs(p.x-xc),hw/uBars*.55)*step(abs(p.x),hw);
-        float xn=abs(xc)/hw; float shape=sqrt(max(0.,1.-pow(xn,8.))); float br=1.+uBr*.3*sin(uS*PI*2.*2.+bx*.35);
-        float hh=uH*.5*shape*br*(xn>.82?(1.-(xn-.82)*3.):1.); float a=inBar*smoothstep(hh,hh-.003,abs(p.y)); o=vec4(uInk*a,a); }`, { uBars: P.bars, uW: P.width2, uH: P.height2, uBr: P.breathe, uS: s });
-    return F.out(E, F.over(E, letters, cap));
+    const D = 4.8, tt = A.time(t, D), s = tt / D, fr = Math.floor(tt * 25);
+    // 6 moments per loop where letters flip; the last one always brings every letter back to your text, so it loops
+    const EV = [0.55, 1.35, 2.05, 2.75, 3.6, 4.4], CH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    const tc = hex3(P.textColour);
+    // the GIF: lenses evenly spaced along the bar, all full height, their thickness falling off toward the ends like discs on a
+    // turning ring (pow(1-u^2,.75)); the row drifts one spacing per loop so it loops; motion blur = 5 samples along the drift
+    const ring = E.run(`uniform float uN,uRw,uDh,uDw,uPh,uBl; float lens(vec2 q,float a,float b){ float r=(a*a+b*b)/(2.*a); float c=r-a;
+        return max(length(q-vec2(c,0.)),length(q+vec2(c,0.)))-r; }
+      float row(vec2 q,float ph){ float X=uRw*.5, sp=uRw/uN, d=1e3; float i0=floor((q.x/sp)-ph);
+        for(int k=-3;k<=3;k++){ float x=(i0+float(k)+ph)*sp; float u=x/X; if(abs(u)>=1.) continue;
+          float a=max(uDw*pow(1.-u*u,.85),.0004); d=min(d,lens(q-vec2(x,0.),a,uDh*.5)); } return d; }
+      void main(){ vec2 q=(vUv-vec2(.5,(uBox.y+uBox.w)*.5))*vec2(1.,uRes.y/uRes.x); float px=.8/uRes.x; float a=0.;
+        for(int k=0;k<5;k++){ float dp=(float(k)/4.-.5)*uBl*.25; a+=smoothstep(px,-px,row(q,uPh+dp)); } a/=5.;
+        o=vec4(uInk*a,a); }`, { uN: P.discs, uRw: P.ringWidth, uDh: P.discHeight, uDw: P.discWidth, uPh: s * P.turn, uBl: P.blur });
+    const txt = E.letters(g => {
+      let ch = g.ch, last = -1;
+      for (let e = 0; e < EV.length; e++) if (tt >= EV[e]) last = e;
+      // state after the last moment that touched this letter: its own char, or a code
+      for (let e = last; e >= 0; e--) {
+        if (e === EV.length - 1) { ch = g.ch; break; }
+        if (rnd(g.k * 7 + e, 31) < P.flips) { ch = CH[Math.floor(rnd(g.k * 13 + e, 5) * CH.length)]; break; }
+      }
+      // two scramble frames right after a moment that touched this letter
+      if (last >= 0 && (last === EV.length - 1 || rnd(g.k * 7 + last, 31) < P.flips)) {
+        const since = Math.floor((tt - EV[last]) * 25);
+        if (since < 3 && rnd(g.k + last * 3 + since, 77) < .8) ch = CH[Math.floor(rnd(g.k * 3 + fr, 9) * CH.length)];
+      }
+      return { ch, col: tc };
+    }, t);
+    return F.out(E, F.over(E, txt, ring));
   } });
 
 // #27 stencil assemble: black, a single stroke, flash to acid yellow, the word assembles from cut stencil pieces, then breaks apart

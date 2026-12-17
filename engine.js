@@ -199,7 +199,7 @@ class Engine {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); this.params(gl.TEXTURE_2D_ARRAY, true); this.words = t; this.wordCount = 1;
     this.buildSDF(); this.lines = ["image"];
     if (this.atlas) gl.deleteTexture(this.atlas); this.atlas = this.canvasTex(c);
-    this.glyphs = [{ ch: "img", line: 0, li: 0, i: 0, k: 0, n: 1, lineCount: 1, lineLen: 1, u: .5, v: .5, cw: 1, chh: 1, a: [0, 0, 1, 1], solo: 0 }];
+    this.alt = null; this.glyphs = [{ ch: "img", line: 0, li: 0, i: 0, k: 0, n: 1, lineCount: 1, lineLen: 1, u: .5, v: .5, cw: 1, chh: 1, a: [0, 0, 1, 1], solo: 0 }];
   }
   canvasTex(c) {
     const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -227,7 +227,8 @@ class Engine {
   // ---------- one frame ----------
   frame(fx, P, t, p) {
     this.time = t; this.p = p; this.freeAll();
-    const res = fx.render(this, P, t, p) || this.tmp();
+    let res = fx.render(this, P, t, p) || this.tmp();
+    if (this.finish && this.finish.film > 0) res = F.analog(this, res, this.finish, t);
     // show on screen + keep as previous frame for trails
     this.run(`void main(){ o=texture(uA,vUv); }`, { uA: res }, null);
     this.run(`void main(){ o=texture(uA,vUv); }`, { uA: res }, this.prevT === this.prevA ? this.prevB : this.prevA);

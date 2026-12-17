@@ -39,9 +39,12 @@ Engine.prototype.buildGlyphs = function (o, lines, fs, lh, sc, font) {
     });
     cellW = Math.max(cellW, ...chars.map(c => meas.measureText(c).width));
   });
+  // spare alphabet in the atlas so an effect can swap any letter for another (decode / scramble effects): anim returns {ch}
+  const ALT = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*/<>+=?"];
+  cellW = Math.max(cellW, ...ALT.map(c => meas.measureText(c).width));
   const mult = Math.max(1, Math.min(6, this.atlasScale || 1));
   cellW = Math.ceil((cellW * sc + pad * 2 * sc) * mult);
-  const n = Math.max(1, glyphs.length); let cols = Math.max(1, Math.floor(4096 / cellW)); const rows = Math.ceil(n / cols);
+  const n = Math.max(1, glyphs.length + ALT.length); let cols = Math.max(1, Math.floor(4096 / cellW)); const rows = Math.ceil(n / cols);
   const ch_ = Math.ceil(cellH * sc * mult);
   const at = document.createElement("canvas"); at.width = Math.min(4096, cols * cellW); at.height = Math.max(1, rows * ch_);
   const x = at.getContext("2d"); x.font = font; x.textBaseline = "middle"; x.textAlign = "center"; x.fillStyle = "#fff";
@@ -57,6 +60,10 @@ Engine.prototype.buildGlyphs = function (o, lines, fs, lh, sc, font) {
     g.k = k; g.n = glyphs.length; g.lineCount = lines.length;
     g.lineLen = [...lines[g.line]].filter(c => c.trim()).length;
   });
+  this.alt = {};
+  ALT.forEach((c, j) => { const k = glyphs.length + j, cx = (k % cols) * cellW, cy = Math.floor(k / cols) * ch_;
+    x.save(); x.translate(cx + cellW / 2, cy + ch_ / 2); x.scale(sc * mult, sc * mult); x.fillText(c, 0, 0); x.restore();
+    this.alt[c] = [cx / at.width, 1 - (cy + ch_) / at.height, (cx + cellW) / at.width, 1 - cy / at.height]; });
   // index within its line (spaces skipped)
   const byLine = {}; glyphs.forEach(g => { byLine[g.line] = (byLine[g.line] || 0); g.li = byLine[g.line]++; });
   if (this.atlas) gl.deleteTexture(this.atlas);
@@ -101,7 +108,7 @@ Engine.prototype.letters = function (anim, t, echo = null, target = "tmp", addit
     for (const g of this.glyphs) {
       const s = anim(g, tk) || {}; if (s.op === 0) continue;
       const col = s.col || this.ink; const c = tint ? tint : col;
-      inst.push(...g.a, g.u + (s.x || 0), g.v + (s.y || 0), g.cw, g.chh, s.sx ?? 1, s.sy ?? 1, s.rot || 0, 0, c[0], c[1], c[2], (s.op ?? 1) * fade);
+      inst.push(...(s.ch && this.alt && this.alt[s.ch] ? this.alt[s.ch] : g.a), g.u + (s.x || 0), g.v + (s.y || 0), g.cw, g.chh, s.sx ?? 1, s.sy ?? 1, s.rot || 0, 0, c[0], c[1], c[2], (s.op ?? 1) * fade);
     }
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, out.w, out.h);
@@ -238,6 +245,33 @@ const F = {
     return E.run(`uniform float uG,uT; void main(){ vec4 c=texture(uA,vUv); float n=hash(vUv*uRes+floor(uT*30.)*17.)-.5; o=vec4(c.rgb+n*uG*c.a,c.a); }`, { uA: src, uG: amount, uT: time });
   },
   // Final: put the layer over the background (or keep alpha)
+  // Analog finish (the film/tape look on top of any effect): gate weave, halation, lens fringe, warm grade, grain, flicker, vignette,
+  // optional ordered dither. f = {film, grain, halation, weave, warmth, dither, vignette}. Works on premultiplied layers, so transparency survives.
+  analog(E, src, f, t) {
+    if (!f || !(f.film > 0)) return src;
+    const k = f.film, fr = Math.floor(t * 24);
+    const w1 = rnd(fr, 1) - .5, w2 = rnd(fr, 2) - .5;
+    const hal = f.halation > 0 ? E.blur(E.run(`void main(){ vec4 c=texture(uA,vUv); float l=dot(c.rgb,vec3(.3,.55,.15)); o=c*smoothstep(.35,1.,l); }`, { uA: src }, "tmp", .5), 34 * E.scale) : null;
+    return E.run(`uniform float uK,uGr,uHal,uWarm,uDith,uVig,uFr; uniform vec2 uW; uniform sampler2D uH;
+      float bay(vec2 p){ ivec2 q=ivec2(mod(p,4.)); int i=q.x+q.y*4; int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[i])+.5)/16.; }
+      void main(){ vec2 uv=vUv+uW/uRes;                                   // gate weave
+        vec2 d=(uv-.5); float ca=uK*1.2/uRes.x;                              // lens fringe, stronger at the edges
+        vec4 c=texture(uA,uv); vec4 cr=texture(uA,uv+d*ca*length(d)*8.), cb=texture(uA,uv-d*ca*length(d)*8.);
+        c=vec4(cr.r,c.g,cb.b,max(c.a,max(cr.a,cb.a)));
+        vec3 col=c.rgb; float a=c.a;
+        if(uHal>0.){ vec4 h=texture(uH,uv); col+=h.rgb*vec3(1.,.42,.22)*uHal*1.4; a=max(a,min(1.,dot(h.rgb,vec3(.33))*uHal)); }
+        // warm grade: lifted warm blacks, soft highlight roll-off, gentle sepia
+        vec3 bgc=uTransparent>.5?vec3(0):uBg; vec3 full=col+bgc*(1.-a);
+        vec3 g=full; g=g/(1.+g*.18*uWarm); g=mix(g,vec3(dot(g,vec3(.3,.59,.11)))*vec3(1.05,1.,.9),.12*uWarm); g+=vec3(.03,.02,.012)*uWarm*(1.-g);
+        g*=1.+(hash(vec2(uFr,7.))-.5)*.05*uK;                               // exposure flicker
+        float vg=1.-uVig*.55*pow(length(d*vec2(1.,uRes.y/uRes.x)*1.3),2.2); g*=vg;
+        float n=(hash(floor(gl_FragCoord.xy/1.6)+uFr*17.)+hash(floor(gl_FragCoord.xy/1.6)+uFr*5.+3.)-1.)*uGr*.16;   // grain, more in the mids
+        g+=n*(.35+.65*(1.-abs(dot(g,vec3(.33))-.45)*1.6));
+        if(uDith>0.){ float lv=mix(64.,4.,uDith); g=floor(g*lv+bay(gl_FragCoord.xy+vec2(mod(uFr,2.)*2.))) /lv; }
+        if(uTransparent>.5){ o=vec4(g*a,a); } else o=vec4(clamp(g,0.,1.),1.); }`,
+      { uA: src, uH: hal || src, uK: k, uGr: f.grain * k, uHal: hal ? f.halation * k : 0, uWarm: f.warmth * k, uDith: f.dither || 0, uVig: f.vignette * k, uFr: fr,
+        uW: [w1 * 1.4 * k * E.scale * (f.weave ?? 1), (w2 * 1.0 + Math.sin(t * 1.3) * .6) * k * E.scale * (f.weave ?? 1)] });
+  },
   out(E, src) { return E.run(`void main(){ vec4 c=texture(uA,vUv); vec3 col=c.a>0.?c.rgb/c.a:vec3(0); o=outc(col,c.a); }`, { uA: src }); },
   over(E, top, bottom) { return E.run(`void main(){ vec4 a=texture(uA,vUv), b=texture(uB,vUv); o=a+b*(1.-a.a); }`, { uA: top, uB: bottom }); },
   add(E, a, b, k = 1) { return E.run(`uniform float uK; void main(){ vec4 x=texture(uA,vUv), y=texture(uB,vUv)*uK; o=vec4(x.rgb+y.rgb, clamp(max(x.a,y.a),0.,1.)); }`, { uA: a, uB: b, uK: k }); },

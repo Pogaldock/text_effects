@@ -41,7 +41,10 @@ textarea{width:100%;min-height:70px;background:#0b0b0d;border:1px solid var(--li
 .row select,.row input[type=text]{width:100%;background:#0b0b0d;border:1px solid var(--line);border-radius:6px;padding:5px}
 input[type=range]{accent-color:var(--acc);width:100%}input[type=checkbox]{accent-color:var(--acc);width:18px;height:18px}
 input[type=color]{width:100%;height:26px;border:1px solid var(--line);border-radius:6px;background:none;padding:0}
-#fonts{display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:210px;overflow-y:auto;padding-right:2px}
+#fonts{display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:230px;overflow-y:auto;padding-right:2px;align-content:start}
+#fonts h4{grid-column:1/-1;margin:6px 0 0;font:600 10px/1.4 system-ui,sans-serif;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+#fontcats{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}#fontcats button{background:#18181b;border:1px solid var(--line);border-radius:20px;padding:3px 9px;font-size:11px;cursor:pointer;color:inherit}
+#fontcats button.on{border-color:var(--acc);background:#230f0c}#fontcats i{color:var(--dim);font-style:normal}
 #fonts button{background:#18181b;border:1px solid var(--line);border-radius:6px;padding:6px 8px;cursor:pointer;text-align:left;font-size:16px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #fonts button.on{border-color:var(--acc);background:#230f0c}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -92,11 +95,11 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
       <div class="btns" style="margin-top:4px"><label class="btn file">Use an image instead<input type="file" id="imgfile" accept="image/*"></label><button class="btn" id="imgoff" style="display:none">Back to text</button></div>
       <p class="note" id="imgnote" style="display:none">Effects now run on your image (PNG with transparency works best). Text size / max width / move up-down still place it.</p>
       <h2>Font (click one)</h2>
-      <input type="text" id="fontq" placeholder="Search fonts…" style="width:100%;background:#0b0b0d;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:6px">
+      <div id="fontcats"></div><input type="text" id="fontq" placeholder="Search fonts…" style="width:100%;background:#0b0b0d;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:6px">
       <div id="fonts"></div>
       <div class="btns"><button class="btn" id="localfonts">Show my computer's fonts</button></div>
       <div class="btns" style="align-items:center"><input type="text" id="gfont" placeholder="Any Google Font name, e.g. Rubik Glitch" style="flex:1;background:#0b0b0d;border:1px solid var(--line);border-radius:6px;padding:6px 8px"><button class="btn" id="gfontadd">Add</button></div>
-      <div class="btns"><label class="btn file">+ Use my own font file<input type="file" id="fontfile" accept=".ttf,.otf,.woff,.woff2"></label></div>
+      <div class="btns"><label class="btn file">+ One font file<input type="file" id="fontfile" accept=".ttf,.otf,.woff,.woff2"></label><label class="btn file">+ A folder of fonts<input type="file" id="fontdir" webkitdirectory multiple></label></div>
       <h2>Type</h2>
       <div id="typeCtl"></div>
     </section>

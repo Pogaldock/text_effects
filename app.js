@@ -5,7 +5,8 @@ const $ = id => document.getElementById(id);
 const FONTS = ["Anton", "Antonio", "Archivo Black", "Inter", "Space Grotesk", "Space Mono", "Instrument Serif", "Unbounded", "Syne", "DM Serif Display", "Bebas Neue", "Oswald", "Barlow Condensed", "Source Sans 3", "Rubik Mono One", "Major Mono Display", "Pinyon Script", "UnifrakturMaguntia", "Grenze Gotisch", "Jacquard 24", "IBM Plex Mono"];
 const ASPECTS = { "9:16": [9, 16], "1:1": [1, 1], "4:5": [4, 5], "16:9": [16, 9] };
 const DEF = { effect: "", text: "ETERNAL\nHUNGER", font: "Anton", weight: 400, italic: false, size: 0.16, leading: 0.95, tracking: 0, upper: true, margin: 0.88, offsetY: 0,
-  ink: "#ffffff", bg: "#000000", transparent: false, aspect: "9:16", preview: 720, exportRes: 1080, fps: 30, speed: 1, loops: 1, seed: 7, params: {} };
+  ink: "#ffffff", bg: "#000000", transparent: false, aspect: "9:16", preview: 720, exportRes: 1080, fps: 30, speed: 1, loops: 1, seed: 7, params: {},
+  film: 0.7, grain: 0.6, halation: 0.5, weave: 0.6, warmth: 0.6, vignette: 0.5, dither: 0, stepFps: 0 };
 let S = JSON.parse(JSON.stringify(DEF));
 const mix3 = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
 const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -27,15 +28,16 @@ function size(short) { const [a, b] = ASPECTS[S.aspect]; return a < b ? [short, 
 function apply(short) {
   const [w, h] = size(short); E.setSize(w, h);
   E.ink = hex3(S.ink); E.inkHex = S.ink; E.atlasScale = (FX.byId[S.effect] || {}).atlasScale || 1; E.bg = hex3(S.bg); E.transparent = S.transparent; E.seed = S.seed; E.scale = Math.min(w, h) / 1080;
+  E.finish = { film: S.film, grain: S.grain, halation: S.halation, weave: S.weave, warmth: S.warmth, vignette: S.vignette, dither: S.dither };
   E.layout({ text: S.text || " ", font: S.font, weight: S.weight, italic: S.italic, size: S.size, leading: S.leading, tracking: S.tracking, upper: S.upper, margin: S.margin, offsetY: S.offsetY });
   E.clearPrev();
 }
 const fxDur = () => { const fx = FX.byId[S.effect]; const D = fx.phases ? TL(fx, P()).D * (fx.perLine ? Math.max(1, E.wordCount || 1) : 1) : (fx.duration || 3); return D / S.speed; };
-function renderAt(t) { const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
+function renderAt(t) { if (S.stepFps > 0) t = Math.floor(t * S.stepFps + 1e-6) / S.stepFps; const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
 
 // ---------- UI ----------
 const NICE = { size: "text size", leading: "line spacing", tracking: "letter spacing", margin: "max width", offsetY: "move up/down", upper: "UPPERCASE",
-  ink: "text colour", bg: "background", transparent: "transparent background", aspect: "frame shape", speed: "speed", seed: "variation", weight: "weight", italic: "italic", stepFps: "choppiness (fps)" };
+  ink: "text colour", bg: "background", transparent: "transparent background", aspect: "frame shape", speed: "speed", seed: "variation", weight: "weight", italic: "italic", stepFps: "hand-animated fps", film: "analog look" };
 const nice = k => NICE[k] || k.replace(/([A-Z])/g, " $1").toLowerCase();
 function ctl(id, spec, val, label) {
   const key = id.replace(/^(p|g)_/, ""), lab = `<label for="${id}">${label || nice(key)}</label>`;
@@ -62,6 +64,7 @@ function renderList() {
 }
 function selectFx(id, keepLook) {
   S.effect = id; const fx = FX.byId[id];
+  if (!keepLook) for (const k of ["film", "grain", "halation", "weave", "warmth", "vignette", "dither", "stepFps"]) S[k] = DEF[k];
   if (!keepLook && fx.look) { const { text, ...rest } = fx.look; Object.assign(S, rest); if (!S.ownText && text) S.text = text; $("txt").value = S.text; } // the GIF's colours/font; your text stays once you've typed
   renderList(); renderParams(); renderGlobals(); dirtyLayout = true; t0 = performance.now(); E.clearPrev?.(); writeHash();
   $("fxname").textContent = fx.name; $("fxdesc").textContent = fx.desc || ""; tlSel = null; renderTimeline();
@@ -72,10 +75,19 @@ function renderParams() {
   bindInputs($("params"), k => P()[k], (k, v) => { (S.params[S.effect] = S.params[S.effect] || {})[k] = v; });
 }
 const TYPE = { weight: [100, 900, 400, 100], size: [0.03, 0.45, 0.16, 0.005], tracking: [-0.1, 0.4, 0, 0.005], leading: [0.6, 1.6, 0.95, 0.01], margin: [0.3, 1, 0.88, 0.01], offsetY: [-0.4, 0.4, 0, 0.005], upper: "bool", italic: "bool" };
-const LOOK = { ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1] };
+const LOOK = { ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1],
+  film: [0, 1, 0.7, 0.01, "overall analog / film look (0 = clean digital)"], grain: [0, 1.5, 0.6, 0.01, "film grain"], halation: [0, 1.5, 0.5, 0.01, "warm red glow bleeding around bright parts, like film"],
+  weave: [0, 2, 0.6, 0.01, "frame wobble, like film running through a gate"], warmth: [0, 1.5, 0.6, 0.01, "warm colour grade, soft highlights, lifted blacks"], vignette: [0, 1, 0.5, 0.01, "darker corners"],
+  dither: [0, 1, 0, 0.01, "flickering pixel dither (fewer colour steps)"], stepFps: [0, 30, 0, 1, "animate on fewer frames per second, like hand animation (0 = smooth)"] };
 function renderGlobals() {
   const q = ($("fontq").value || "").toLowerCase();
-  $("fonts").innerHTML = FONTS.filter(f => !q || f.toLowerCase().includes(q)).slice(0, 400).map(f => `<button data-f="${f}" class="${f === S.font ? "on" : ""}" style="font-family:'${f}'">${f}</button>`).join("");
+  const mine = fontCat === "Mine", cats = FONT_CATS.filter(c => fontCat === "All" || mine || c === fontCat);
+  $("fontcats").innerHTML = ["All", "Mine", ...FONT_CATS].map(c => { const n = c === "All" ? FONTS.length : c === "Mine" ? USER_FONTS.size : FONTS.filter(f => catOf(f) === c).length;
+    return n ? `<button data-c="${c}" class="${c === fontCat ? "on" : ""}">${c} <i>${n}</i></button>` : ""; }).join("");
+  $("fontcats").querySelectorAll("button").forEach(b => b.onclick = () => { fontCat = b.dataset.c; renderGlobals(); });
+  $("fonts").innerHTML = cats.map(c => { const fs = FONTS.filter(f => catOf(f) === c && (!mine || USER_FONTS.has(f)) && (!q || f.toLowerCase().includes(q))).sort((a, b) => a.localeCompare(b));
+    return fs.length ? `<h4>${c}</h4>` + fs.map(f => `<button data-f="${f.replace(/"/g, "&quot;")}" class="${f === S.font ? "on" : ""}" style="font-family:'${f.replace(/'/g, "\\'")}'">${f}</button>`).join("") : ""; }).join("")
+    || `<p class="hint">No font matches.</p>`;
   $("fonts").querySelectorAll("button").forEach(b => b.onclick = () => { S.font = b.dataset.f; renderGlobals(); dirtyLayout = true; writeHash(); msg("Font: " + S.font); });
   $("typeCtl").innerHTML = Object.entries(TYPE).map(([k, s]) => ctl("g_" + k, s, S[k])).join("");
   $("lookCtl").innerHTML = Object.entries(LOOK).map(([k, s]) => ctl("g_" + k, s, S[k])).join("");
@@ -90,19 +102,68 @@ $("txt").addEventListener("input", () => { S.text = $("txt").value; S.ownText = 
 $("fontfile").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return; const name = f.name.replace(/\.[^.]+$/, "");
   const face = new FontFace(name, await f.arrayBuffer()); await face.load(); document.fonts.add(face);
-  if (!FONTS.includes(name)) FONTS.unshift(name); S.font = name; renderGlobals(); dirtyLayout = true; msg(`Using your font "${name}" (only in this browser; tell Claude the file name to use it headless).`);
+  USER_FONTS.add(name); if (!FONTS.includes(name)) FONTS.unshift(name); S.font = name; renderGlobals(); dirtyLayout = true; msg(`Using your font "${name}" (only in this browser; tell Claude the file name to use it headless).`);
 });
 
 // ---------- more fonts: your computer's (Chrome's Local Font Access) and any Google Font ----------
 $("fontq").addEventListener("input", () => renderGlobals());
-$("localfonts").onclick = async () => {
-  if (!window.queryLocalFonts) { msg("This browser can't list your fonts (use Chrome or Edge on a computer), or use 'Use my own font file'."); return; }
-  try { const list = await window.queryLocalFonts(); const fams = [...new Set(list.map(f => f.family))].sort();
-    const before = FONTS.length; fams.forEach(f => { if (!FONTS.includes(f)) FONTS.push(f); }); LOCAL_FONTS = fams;
-    renderGlobals(); msg(`Added ${FONTS.length - before} fonts from this computer. Type in the search box to find one.`);
-  } catch (e) { msg("Chrome didn't allow it: click the button again and choose Allow."); }
-};
+// Categories. Bundled fonts are labelled by hand; fonts from your computer are sorted by reading the font file's own
+// classification (OS/2 family class + PANOSE, the fields type designers fill in), with the name as a fallback.
+const FONT_CATS = ["Sans", "Serif", "Display", "Mono", "Script", "Gothic", "Symbols"];
+const CAT = { "Anton": "Display", "Antonio": "Sans", "Archivo Black": "Display", "Inter": "Sans", "Space Grotesk": "Sans", "Space Mono": "Mono", "Instrument Serif": "Serif",
+  "Unbounded": "Display", "Syne": "Display", "DM Serif Display": "Serif", "Bebas Neue": "Display", "Oswald": "Sans", "Barlow Condensed": "Sans", "Source Sans 3": "Sans",
+  "Rubik Mono One": "Display", "Major Mono Display": "Mono", "Pinyon Script": "Script", "UnifrakturMaguntia": "Gothic", "Grenze Gotisch": "Gothic", "Jacquard 24": "Gothic", "IBM Plex Mono": "Mono" };
+let fontCat = "All"; const USER_FONTS = new Set();
+try { Object.assign(CAT, JSON.parse(localStorage.getItem("fontCats") || "{}")); } catch (e) {}
+const catOf = f => CAT[f] || guessByName(f);
+function guessByName(n) { const s = n.toLowerCase();
+  if (/mono|code|consol|courier|typewriter|terminal/.test(s)) return "Mono";
+  if (/fraktur|blackletter|gotisch|textura|old english|unifraktur|jacquard|cloister|goth(?!ic a)/.test(s) && !/century gothic|gothic a1|ms gothic|yu gothic|franklin/.test(s)) return "Gothic";
+  if (/script|hand|brush|marker|signature|calligraph|cursive|pen\b|ink|marker|felt/.test(s)) return "Script";
+  if (/symbol|wingding|webding|dingbat|emoji|icons?\b|marlett|holomdl|segoe (mdl|fluent)/.test(s)) return "Symbols";
+  if (/serif|roman|times|garamond|georgia|bodoni|didot|caslon|baskerville|book|cambria|palatino|minion/.test(s) && !/sans/.test(s)) return "Serif";
+  if (/display|poster|stencil|impact|black|heavy|ultra|fat|bold/.test(s)) return "Display";
+  return "Sans"; }
+async function classify(fd) {   // read the font file's own OS/2 table
+  try { const b = new DataView(await (await fd.blob()).slice(0, 65536).arrayBuffer()); let o = 0;
+    if (b.getUint32(0) === 0x74746366) o = b.getUint32(12);            // .ttc: first font
+    const n = b.getUint16(o + 4); for (let i = 0; i < n; i++) { const r = o + 12 + i * 16; if (b.getUint32(r) === 0x4F532F32) { const t = b.getUint32(r + 8);
+      const cls = b.getUint8(t + 30), pan = b.getUint8(t + 32), prop = b.getUint8(t + 32 + 3);
+      if (pan === 3 || cls === 10) return "Script"; if (pan === 5 || cls === 12) return "Symbols"; if (prop === 9 && pan === 2) return "Mono";
+      if (pan === 4 || cls === 9) return "Display"; if (cls === 8) return "Sans"; if (cls >= 1 && cls <= 7) return "Serif"; break; } }
+  } catch (e) {}
+  return null; }
+async function loadLocalFonts(quiet) {
+  if (!window.queryLocalFonts) { if (!quiet) msg("This browser can't list your fonts (use Chrome or Edge on a computer). Use 'Add a folder of fonts' instead."); return; }
+  try { const list = await window.queryLocalFonts(); const byFam = new Map(); list.forEach(f => { if (!byFam.has(f.family) || /regular/i.test(f.style)) byFam.set(f.family, f); });
+    const before = FONTS.length; for (const f of byFam.keys()) { USER_FONTS.add(f); if (!FONTS.includes(f)) FONTS.push(f); } LOCAL_FONTS = [...byFam.keys()];
+    fontCat = fontCat === "All" ? "All" : fontCat; renderGlobals(); if (!quiet) msg(`Found ${byFam.size} font families on this computer (${FONTS.length - before} new). Sorting them by type…`);
+    const learned = {}; let k = 0;
+    for (const [fam, fd] of byFam) { if (CAT[fam]) continue; CAT[fam] = learned[fam] = (await classify(fd)) || guessByName(fam); if (++k % 40 === 0) renderGlobals(); }
+    try { localStorage.setItem("fontCats", JSON.stringify({ ...JSON.parse(localStorage.getItem("fontCats") || "{}"), ...learned })); } catch (e) {}
+    renderGlobals(); if (!quiet) msg(`Your computer's ${byFam.size} fonts are in the list, sorted by type. Use the chips above the list to filter.`);
+  } catch (e) { if (!quiet) msg("Chrome didn't allow it: click the button again and choose Allow."); }
+}
+$("localfonts").onclick = () => loadLocalFonts(false);
+// already allowed once? list them straight away next time
+try { navigator.permissions.query({ name: "local-fonts" }).then(p => { if (p.state === "granted") loadLocalFonts(true); }).catch(() => {}); } catch (e) {}
 let LOCAL_FONTS = [];
+// Fonts from a folder (catches fonts Chrome doesn't list, e.g. ones installed only for your Windows user): kept in this browser
+const fdb = () => new Promise((r, j) => { const q = indexedDB.open("te-fonts", 1); q.onupgradeneeded = () => q.result.createObjectStore("f"); q.onsuccess = () => r(q.result); q.onerror = j; });
+async function addFontFile(file, save) {
+  const name = file.name.replace(/\.[^.]+$/, "").replace(/[-_](regular|normal|book)$/i, "").replace(/[-_]/g, " ");
+  try { const buf = await file.arrayBuffer(); const face = new FontFace(name, buf); await face.load(); document.fonts.add(face);
+    USER_FONTS.add(name); if (!FONTS.includes(name)) FONTS.push(name);
+    if (!CAT[name]) CAT[name] = (await classify({ blob: async () => new Blob([buf]) })) || guessByName(name);
+    if (save) { const db = await fdb(); db.transaction("f", "readwrite").objectStore("f").put(new Blob([buf]), file.name); }
+    return name; } catch (e) { return null; } }
+$("fontdir").addEventListener("change", async e => {
+  const files = [...e.target.files].filter(f => /\.(ttf|otf|woff2?|ttc)$/i.test(f.name)); let n = 0;
+  msg(`Loading ${files.length} font files…`); for (const f of files) if (await addFontFile(f, true)) n++;
+  fontCat = "All"; renderGlobals(); msg(`Added ${n} fonts. They stay in this browser for next time.`); });
+(async () => { try { const db = await fdb(); const st = db.transaction("f").objectStore("f"); const keys = await new Promise(r => { const q = st.getAllKeys(); q.onsuccess = () => r(q.result); });
+  for (const k of keys) { const blob = await new Promise(r => { const q = db.transaction("f").objectStore("f").get(k); q.onsuccess = () => r(q.result); });
+    await addFontFile(new File([blob], k), false); } if (keys.length) renderGlobals(); } catch (e) {} })();
 $("gfontadd").onclick = async () => {
   const name = $("gfont").value.trim(); if (!name) return;
   const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(name).replace(/%20/g, "+") + ":wght@100..900&display=block";
