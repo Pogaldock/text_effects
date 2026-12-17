@@ -790,8 +790,8 @@ function renderCapPanel(force) {
   ED.captions.forEach((c, i) => {
     const inp = document.createElement("input"); inp.value = c.text; inp.size = Math.max(1, c.text.length); inp.dataset.i = i; inp.spellcheck = false;
     if (c.check) inp.classList.add("chk"); if (underTk(c)) { inp.classList.add("hid"); inp.title = "Hidden: a takeover is on screen here"; } if (SEL && SEL.kind === "cap" && SEL.i === i) inp.classList.add("sel");
-    if (!keepAt(c.s + .01) && !keepAt(c.e - .01)) inp.style.display = "none";   // removed with the dead space
-    inp.onfocus = () => { SEL = { kind: "cap", i }; capInputs().forEach(x => x.classList.toggle("sel", x === inp)); if (!playing) seek(Math.max(c.s, SRC(OUT(c.s))) + .001); renderInsp(); markSelBlock(); };
+    if (!keepAt(c.s + .01) && !keepAt(c.e - .01)) { inp.classList.add("cut"); inp.title = "In a part you cut. Select it and tap T (or press [) at the playhead to bring it back there"; }
+    inp.onfocus = () => { SEL = { kind: "cap", i }; capInputs().forEach(x => x.classList.toggle("sel", x === inp)); if (!playing && !inp.classList.contains("cut")) seek(Math.max(c.s, SRC(OUT(c.s))) + .001); renderInsp(); markSelBlock(); };
     inp.oninput = () => { if (!inp.dataset.u) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; inp.dataset.u = 1; }
       c.text = inp.value; delete c.check; inp.classList.remove("chk"); inp.size = Math.max(1, inp.value.length); dirty = true; autosave(); draw();
       const b = document.querySelector(`.blk[data-k="cap"][data-i="${i}"]`); if (b) b.firstChild.textContent = inp.value; };
@@ -810,6 +810,19 @@ function markNow() {   // light up the word being said and keep it in view
   if (el) { el.classList.add("now"); if (CAPTAB) { const f = $("lib"), r = el.getBoundingClientRect(), fr = f.getBoundingClientRect(); if (r.top < fr.top + 60 || r.bottom > fr.bottom - 30) f.scrollTop += r.top - fr.top - fr.height / 3; } }
 }
 function markSelBlock() { document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); if (SEL) document.querySelector(`.blk[data-k="${SEL.kind}"][data-i="${SEL.i}"]`)?.classList.add("sel"); }
+function tapCaption() {   // T while it plays: the selected caption starts now, the one before ends now, then on to the next word
+  if (!SEL || SEL.kind !== "cap") { msg("Click a caption in the list first (Esc, then Space to play, then T on each word)"); return; }
+  const C = ED.captions, i = SEL.i, c = C[i], t = +T.toFixed(3);
+  UNDO.push(JSON.stringify(ED)); REDO.length = 0;
+  const len = Math.max(.15, Math.min(1.2, c.e - c.s));
+  c.s = t; c.e = +(t + len).toFixed(3); delete c.check;
+  if (C[i - 1] && C[i - 1].s < t && (C[i - 1].e > t || t - C[i - 1].e < .6)) C[i - 1].e = t;   // close the previous word at this tap
+  if (C[i + 1] && C[i + 1].s < c.e && C[i + 1].s > t) c.e = C[i + 1].s;
+  dirty = true; autosave();
+  SEL = { kind: "cap", i: Math.min(C.length - 1, i + 1) }; renderTL(); renderCapPanel(true);
+  const nx = capInputs()[SEL.i]; nx?.classList.add("sel"); nx?.scrollIntoView({ block: "nearest" });
+  msg(`"${c.text}" at ${fmt(OUT(t))} · next: "${C[SEL.i].text}" (T again)`);
+}
 function setCapEdge(side) {   // [ = selected caption starts at the playhead, ] = it ends there
   if (!SEL || SEL.kind !== "cap") { msg("Click a caption word first"); return; }
   const C = ED.captions, i = SEL.i, c = C[i], t = +T.toFixed(3);
@@ -1105,6 +1118,7 @@ addEventListener("keydown", e => {
   else if ((k === "arrowright" || k === "arrowleft") && (e.ctrlKey || e.metaKey) && RANGE) { e.preventDefault(); nudgeRange("start", k === "arrowright" ? 1 : -1, e.shiftKey); }
   else if ((k === "arrowright" || k === "arrowleft") && e.altKey && RANGE) { e.preventDefault(); nudgeRange("end", k === "arrowright" ? 1 : -1, e.shiftKey); }
   else if (k === "[" || k === "]") setCapEdge(k === "[" ? "s" : "e");
+  else if (k === "t") tapCaption();
   else if ((k === "arrowright" || k === "arrowleft") && CAPTAB && SEL && SEL.kind === "cap") { e.preventDefault(); const st = (e.shiftKey ? .2 : 1 / 30) * (k === "arrowright" ? 1 : -1); seek(SRC(Math.max(0, OUT(T) + st))); placePlayhead(true); }
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); const ws = WD(), i = ws.findIndex(w => w.s > T + .01); const j = k === "arrowright" ? i : Math.max(0, (i < 0 ? ws.length : i) - 2); if (ws[j]) { seek(ws[j].s + .01); placePlayhead(true); } }
 });

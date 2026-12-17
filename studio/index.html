@@ -25,7 +25,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #capflow input { font:12px Inter, sans-serif; color:var(--text); background:#1d1d23; border:1px solid transparent; border-radius:5px; padding:2px 4px; margin:0 2px 0 0; min-width:14px; field-sizing:content; }
 #capflow input:focus { outline:none; border-color:var(--acc); background:#26262d; }
 #capflow input.now { background:var(--acc); color:#111; } #capflow input.sel { border-color:#88889a; }
-#capflow input.chk { color:#ffb860; } #capflow input.hid { opacity:.4; text-decoration:line-through; text-decoration-color:#7a3fd1; } #capflow input.now.chk { color:#111; }
+#capflow input.chk { color:#ffb860; } #capflow input.cut { opacity:.45; border:1px dashed #66667a; background:transparent; } #capflow input.hid { opacity:.4; text-decoration:line-through; text-decoration-color:#7a3fd1; } #capflow input.now.chk { color:#111; }
 #libgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
 #libgrid img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:6px; border:1px solid var(--line); cursor:grab; display:block; }
 #libgrid .src { font-size:10px; color:var(--dim); }
@@ -111,7 +111,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
   </header>
   <aside id="lib">
     <div id="libtabs"><button data-t="cap" class="on">Captions</button><button data-t="img">Images</button></div>
-    <div id="cappane"><div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 8px">Orange = differs from the script or unsure. Struck through = hidden by a takeover. Click a word to jump to it, type to fix it, Enter = next word. Esc, then Space plays · ←/→ nudge (Shift = more) · [ start here · ] end here</div><div id="capflow"></div></div>
+    <div id="cappane"><div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 8px"><b>Fix timing fast:</b> click a word, Esc, Space to play, then tap <b>T</b> as each word starts (it moves to the next word itself). Orange = differs from the script · dashed = in a part you cut (tap it to bring it back) · struck through = under a takeover · type to fix a word, Enter = next · ←/→ nudge · [ start here · ] end here</div><div id="capflow"></div></div>
     <div id="imgpane" style="display:none">
       <div class="seg" id="imgsrc" style="margin-bottom:6px"><button data-s="reel" class="on">Clips &amp; images</button><button data-s="lib">Library</button><button data-s="search">Search</button><button data-s="yt">YouTube</button><button id="gifonly" title="Show only animated GIFs">GIFs only</button></div>
       <div id="srchrow" style="display:none;margin-bottom:6px"><button id="ytshorts" style="display:none;margin-bottom:4px">Shorts only</button><input id="srch" type="text" placeholder="keywords, Enter" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;color:inherit"></div>
