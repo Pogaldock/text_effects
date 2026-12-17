@@ -179,7 +179,15 @@ function drawImageItem(it) {
   }
   ctx.restore(); ctx.fillStyle = "rgba(60,30,10,.1)"; ctx.fillRect(0, 0, W, H);
 }
-function drawHim(scale, xc) {
+const HIMLOOK = () => ({ move: 0, ...(ED.look.him || {}) });
+function himAt(t) {   // size/position of the cut-out at t, gliding from the previous block over "move" seconds (same maths as reel.py him_at)
+  const i = ED.him.findIndex(x => x.s <= t && t < x.e), h = ED.him[i] || { scale: .6, x: .5 }, mv = HIMLOOK().move, p = ED.him[i - 1];
+  const cur = { scale: h.scale ?? .56, x: h.x ?? .5, y: h.y || 0 };
+  if (!(mv > 0) || !p || p.mode === "full" || h.mode === "full" || t - h.s >= mv) return cur;
+  const k = (t - h.s) / mv, e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+  return { scale: p.scale + (cur.scale - p.scale) * e, x: p.x + (cur.x - p.x) * e, y: (p.y || 0) + (cur.y - (p.y || 0)) * e };
+}
+function drawHim(scale, xc, lift = 0) {
   HIM_BOX = null;
   if (vAlpha.readyState < 2 || vTake.readyState < 2) return;
   sctx.drawImage(vAlpha, 0, 0, 54, 96); const d = sctx.getImageData(0, 0, 54, 96).data;
@@ -190,7 +198,7 @@ function drawHim(scale, xc) {
   mctx.clearRect(0, 0, W, H); mctx.filter = "url(#l2a)"; mctx.drawImage(vAlpha, 0, 0, W, H); mctx.filter = "none";
   yctx.globalCompositeOperation = "copy"; yctx.drawImage(vTake, 0, 0, W, H);
   yctx.globalCompositeOperation = "destination-in"; yctx.drawImage(maskC, 0, 0); yctx.globalCompositeOperation = "source-over";
-  const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh;
+  const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh - lift * H;
   ctx.drawImage(youC, bx, by, bw, bh, px, py, nw, nh);
   HIM_BOX = { px, py, nw, nh };
 }
@@ -284,7 +292,7 @@ function draw() {
   if ((b && b.src === "camera") || hm.mode === "full") { if (vTake.readyState >= 2) ctx.drawImage(vTake, 0, 0, W, H); HIM_BOX = null; finish(ED.look.filter); }
   else {
     if (!b || b.src === "black") { ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H); } else drawImageItem(b);
-    drawHim(hm.scale, hm.x); finish(ED.look.filter);
+    const g = himAt(T); drawHim(g.scale, g.x, g.y); finish(ED.look.filter);
   }
   drawCaption();
   if (b && b.src !== "black" && b.src !== "camera") drawCredit(b.credit);
@@ -662,7 +670,7 @@ let tlTimer = null; const renderTLSoon = () => { clearTimeout(tlTimer); tlTimer 
 function renderInsp() {
   const box = $("insp"), it = selItem();
   if (!it) {
-    box.innerHTML = capStyleUI() + credUI() + `<h3 style="margin-top:16px">Finish</h3>` +
+    box.innerHTML = capStyleUI() + youUI(null) + credUI() + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
       `<div class="note">Click any block on the timeline to change it. Everything slides freely; edges stick to a word only when you're right next to one (hold Alt to stop that).</div>`;
     wireCapStyle(); wireCred(); return;
@@ -697,8 +705,8 @@ function renderInsp() {
   } else if (SEL.kind === "him") {
     box.innerHTML = `<h3>You · ${fmt(it.s)} to ${fmt(it.e)}</h3>
       <div class="row"><label>look</label><div class="seg"><button id="mFull" class="${it.mode === "full" ? "on" : ""}">full frame</button><button id="mCut" class="${it.mode !== "full" ? "on" : ""}">cut out</button></div></div>` +
-      (it.mode !== "full" ? slider("size", it.scale, .2, 1.2, .01, v => it.scale = +v.toFixed(3)) + slider("left–right", it.x, 0, 1, .01, v => it.x = +v.toFixed(3)) + `<div class="note">Or drag yourself on the picture; scroll on yourself to resize.</div>` : "");
-    $("mFull").onclick = () => change(() => { it.mode = "full"; }, "Full frame"); $("mCut").onclick = () => change(() => { it.mode = "cutout"; it.scale ??= .55; it.x ??= .5; }, "Cut out");
+      (it.mode !== "full" ? youUI(it) : "");
+    $("mFull").onclick = () => change(() => { it.mode = "full"; }, "Full frame"); $("mCut").onclick = () => change(() => { it.mode = "cutout"; it.scale ??= .55; it.x ??= .5; }, "Cut out"); wireYou();
   } else {
     const clips = [...new Set(ED.takeovers.map(x => x.clip).filter(Boolean))], live = !!it.fx;
     const full = live ? TKRUN.D : (TKV[it.clip]?.duration || 0) - (it.offset ?? .15), span = tkSpan(it, TKRUN.D);
@@ -726,6 +734,17 @@ function renderInsp() {
   }
 }
 
+let YOUALL = true;   // the You sliders change every cut-out block, or just the one selected
+function youUI(it) {
+  const ref = it || ED.him.find(h => h.mode !== "full") || { scale: .56, x: .5 }, set = (k, v) => { for (const h of (YOUALL || !it ? ED.him.filter(h => h.mode !== "full") : [it])) h[k] = v; };
+  return `<h3 style="margin-top:12px">You${it ? "" : " (all clips)"}</h3>` +
+    (it ? `<div class="row"><label>change</label><div class="seg"><button id="youAll" class="${YOUALL ? "on" : ""}">all cut-outs</button><button id="youOne" class="${YOUALL ? "" : "on"}">this block</button></div></div>` : "") +
+    slider("size", ref.scale ?? .56, .2, 1.2, .01, v => set("scale", +v.toFixed(3))) + slider("left–right", ref.x ?? .5, 0, 1, .01, v => set("x", +v.toFixed(3))) +
+    slider("height (lift)", ref.y || 0, -.3, .6, .01, v => set("y", +v.toFixed(3))) +
+    slider("move speed (s, 0 = cut)", HIMLOOK().move, 0, 2, .05, v => ED.look.him = { ...HIMLOOK(), move: +v.toFixed(2) }) +
+    `<div class="note">Move speed = how long you glide from one block's size/place to the next (all blocks). Or drag yourself on the picture; scroll on yourself to resize.</div>`;
+}
+function wireYou() { if ($("youAll")) { $("youAll").onclick = () => { YOUALL = true; renderInsp(); }; $("youOne").onclick = () => { YOUALL = false; renderInsp(); }; } }
 const CAP_FONTS = ["Anton", "Bebas Neue", "Oswald", "Archivo Black", "Antonio", "Barlow Condensed", "Unbounded", "Syne", "Space Grotesk", "Rubik Mono One", "DM Serif Display", "Instrument Serif", "Grenze Gotisch", "IBM Plex Mono"];
 function capStyleUI() {
   const st = CS(), sel = (id, v, opts) => `<select id="${id}">${opts.map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`;
@@ -798,7 +817,7 @@ cv.addEventListener("pointermove", e => {
   if (!drag) { const [x, y] = cvPt(e); cv.style.cursor = Math.abs(y - CAP_Y) < 45 ? "ns-resize" : HIM_BOX && x > HIM_BOX.px && x < HIM_BOX.px + HIM_BOX.nw && y > HIM_BOX.py ? "ew-resize" : "grab"; return; }
   const [x, y] = cvPt(e); dirty = true;
   if (drag.k === "cap") CS().y = +Math.min(.92, Math.max(.06, drag.v0 + (y - drag.y0) / H)).toFixed(3);
-  if (drag.k === "him") drag.it.x = +Math.min(1, Math.max(0, drag.v0 + (x - drag.x0) / W)).toFixed(3);
+  if (drag.k === "him") { const v = +Math.min(1, Math.max(0, drag.v0 + (x - drag.x0) / W)).toFixed(3); for (const h of (YOUALL ? ED.him.filter(h => h.mode !== "full") : [drag.it])) h.x = v; }
   if (drag.k === "tkx") drag.it.him_x = +Math.min(1, Math.max(0, drag.v0 + (x - drag.x0) / W)).toFixed(3);
   if (drag.k === "crop") {   // the picture follows the hand
     const f = imgFrame(drag.it.src, 0), [sw, sh] = cover(f ? f.w : W, f ? f.h : H);
@@ -812,7 +831,7 @@ cv.addEventListener("drop", e => { e.preventDefault(); const i = ED.bg.findIndex
 cv.addEventListener("wheel", e => {
   const [x, y] = cvPt(e), hm = find(ED.him, T);
   if (!(HIM_BOX && x > HIM_BOX.px && x < HIM_BOX.px + HIM_BOX.nw && y > HIM_BOX.py) || !hm || hm.mode === "full" || activeTk(T)) return;
-  e.preventDefault(); UNDO.push(JSON.stringify(ED)); hm.scale = +Math.min(1.2, Math.max(.2, hm.scale * (e.deltaY < 0 ? 1.03 : .97))).toFixed(3); dirty = true; SEL = { kind: "him", i: ED.him.indexOf(hm) }; draw(); renderInsp(); renderTLSoon();
+  e.preventDefault(); UNDO.push(JSON.stringify(ED)); const ns = +Math.min(1.2, Math.max(.2, hm.scale * (e.deltaY < 0 ? 1.03 : .97))).toFixed(3); for (const h of (YOUALL ? ED.him.filter(h => h.mode !== "full") : [hm])) h.scale = ns; dirty = true; SEL = { kind: "him", i: ED.him.indexOf(hm) }; draw(); renderInsp(); renderTLSoon();
 }, { passive: false });
 
 // ---------------------------------------------------------------- captions panel: all words in a row to read and type into
@@ -942,7 +961,8 @@ $("srch").onkeydown = async e => { if (e.key !== "Enter") return; LASTQ = e.targ
 let YTSHORT = false, YTR = [];
 function dlCard(label) {   // a little progress card, bottom left
   let box = $("dl"); if (!box) { box = document.createElement("div"); box.id = "dl"; document.body.appendChild(box); }
-  const c = document.createElement("div"); c.innerHTML = `<b></b><div class="t" style="color:var(--dim)"></div><div class="pbar"><i style="width:3%"></i></div>`; c.querySelector("b").textContent = label; box.appendChild(c);
+  const c = document.createElement("div"); c.innerHTML = `<span style="float:right;cursor:pointer;color:var(--dim)" title="hide">×</span><b></b><div class="t" style="color:var(--dim)"></div><div class="pbar"><i style="width:3%"></i></div>`; c.querySelector("b").textContent = label; box.appendChild(c);
+  c.firstChild.onclick = () => c.remove(); setTimeout(() => c.remove(), 15 * 60 * 1000);
   return { set(pc, t) { c.querySelector("i").style.width = Math.max(3, pc) + "%"; c.querySelector(".t").textContent = t; },
     done(ok, t) { c.className = ok ? "ok" : "bad"; this.set(100, t); setTimeout(() => c.remove(), ok ? 8000 : 20000); } };
 }
