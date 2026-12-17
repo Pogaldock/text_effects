@@ -85,7 +85,7 @@ const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`
 const find = (lst, t) => lst.find(x => x.s <= t && t < x.e);
 const activeTk = t => ED.takeovers.find(x => x.s <= t && t < x.s + x.dur);
 const capAt = t => ED.captions.find(c => c.s <= t && t < c.e);
-const underTk = c => ED.takeovers.some(x => x.s < c.e && c.s < x.s + x.dur);   // captions are switched off while a takeover is on screen
+const underTk = c => ED.takeovers.some(x => !x.caps && x.s < c.e && c.s < x.s + x.dur);   // captions are switched off while a takeover is on screen
 function wordAt(t) { let wd = null; for (const w of WD()) { if (w.s <= t + .02) wd = w; else break; } return wd; }
 
 // ---------------------------------------------------------------- media elements
@@ -253,7 +253,7 @@ function draw() {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     if (tk.fx) { if (TKRUN.key === JSON.stringify(tk.fx) && TKRUN.w) { TKRUN.w.headless.frame((T - tk.s) / tk.dur * tkSpan(tk, TKRUN.D) + (tk.offset || 0)); ctx.drawImage(TKRUN.w.E.cv, 0, 0, W, H); } else loadTk(tk); }
     else { const v = TKV[tk.clip]; if (v && v.readyState >= 2) ctx.drawImage(v, 0, 0, W, H); }
-    drawHim(.42, tk.him_x); finish(ED.look.takeover_filter); return;
+    drawHim(.42, tk.him_x); finish(ED.look.takeover_filter); if (tk.caps) drawCaption(); return;
   }
   const b = find(ED.bg, T), hm = find(ED.him, T) || { mode: "cutout", scale: .6, x: .5 };
   if ((b && b.src === "camera") || hm.mode === "full") { if (vTake.readyState >= 2) ctx.drawImage(vTake, 0, 0, W, H); HIM_BOX = null; finish(ED.look.filter); }
@@ -620,12 +620,14 @@ function renderInsp() {
       slider("length on screen (s)", it.dur, .2, 8, .05, v => { if (it.span == null && !it.fx) it.span = it.dur; it.dur = +v.toFixed(2); }) +
       `<div class="note">Resizing stretches what's shown (now ${span.toFixed(2)} s of the ${live ? "effect" : "clip"}, ${(span / it.dur).toFixed(2)}× speed).</div>
       <div class="row"><div class="seg"><button id="tkWhole">play the whole ${live ? "effect" : "clip"}</button><button id="tkReal">normal speed</button></div></div>` +
+      `<div class="row"><label>captions</label><div class="seg"><button id="tkCaps" class="${it.caps ? "on" : ""}">${it.caps ? "on top of it" : "hidden by it"}</button></div></div>` +
       slider(`start into ${live ? "effect" : "clip"} (s)`, it.offset ?? (live ? 0 : .15), 0, 4, .05, v => it.offset = +v.toFixed(2)) + slider("you left–right", it.him_x, 0, 1, .01, v => it.him_x = +v.toFixed(3));
     if ($("clip")) $("clip").onchange = e => change(() => { it.clip = e.target.value; const o = ED.takeovers.find(x => x.clip === it.clip && x !== it); if (o) { it.effect = o.effect; it.text = o.text; } }, "Clip changed");
     if ($("tkText")) $("tkText").onchange = e => change(() => { it.fx = { ...it.fx, text: e.target.value }; }, "Takeover text changed");
     if ($("tkClip")) $("tkClip").onclick = e => { e.preventDefault(); change(() => { delete it.fx; delete it.span; it.offset = .15; }, "Back to the rendered clip"); };
     $("tkWhole").onclick = () => change(() => { if (live) delete it.span; else it.span = +Math.max(.1, full).toFixed(2); }, "Plays the whole thing across the block");
     $("tkReal").onclick = () => change(() => { it.span = it.dur; }, "Normal speed");
+    $("tkCaps").onclick = () => change(() => { if (it.caps) delete it.caps; else it.caps = true; }, it.caps ? "Captions hidden by this takeover" : "Captions play over this takeover");
     $("tkEdit").onclick = () => {
       const st = it.fx ? { ...it.fx } : { effect: it.effect || "stretch-echo", text: it.text || "TEXT", fin: { preset: "Rowan glow scatter (readable)" } };
       designFx(st, "this takeover", d => change(() => { const was = it.fx; it.fx = d; if (!was) { delete it.span; it.offset = 0; } }, "Takeover effect: " + d.effect));
@@ -787,31 +789,31 @@ function libUsed() { const u = new Set(ED.bg.map(x => x.src)); document.querySel
 // ---- the effects layer, drawn here by the real engine on Rowan's graphics chip (GitHub machines have none: ~7 s a frame there):
 // engine captions and live takeovers. Packed video 2160x1920: left = colour over black, right = its alpha as grey. reel.py lays it over the reel.
 const needsLayer = () => !!ED.look.capfx || ED.takeovers.some(x => x.fx);
+// Effects layer, 3 panels side by side (3240x1920): [live takeover colour | caption colour over black | caption alpha as grey].
+// Takeovers come from a second hidden engine so they and captions can share a frame (captions on top of a takeover).
 async function renderCaptionLayer() {
   if (!needsLayer()) return true;
-  const fx = ED.look.capfx, w = await runnerWin(), FPS = 30, NF = Math.floor(OUTLEN() * FPS), CW = 1080, CH = 1920, dy = (CS().y - .5) * CH;
-  let loaded = "", D = 1, last = null; RUNKEY = ""; RUN = null;   // the preview reloads at its small size afterwards
-  const use = async (key, st) => { if (loaded === key) return; const info = await w.headless.load(await resolveFin(w, st)); D = info.duration || 1; loaded = key; last = null; };
-  const pk = document.createElement("canvas"); pk.width = CW * 2; pk.height = CH; const g = pk.getContext("2d");
-  const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 2, height: CH }, fastStart: "in-memory" });
-  let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 2.5e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
+  const fx = ED.look.capfx, w = await runnerWin(), w2 = await tkWin(), FPS = 30, NF = Math.floor(OUTLEN() * FPS), CW = 1080, CH = 1920, dy = (CS().y - .5) * CH;
+  let capLoaded = false, tkLoaded = "", D = 1, last = null; RUNKEY = ""; RUN = null; TKRUN = { key: "", w: null, D: 1, loading: "" };   // previews reload small afterwards
+  const pk = document.createElement("canvas"); pk.width = CW * 3; pk.height = CH; const g = pk.getContext("2d");
+  const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 3, height: CH }, fastStart: "in-memory" });
+  let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
   if (!codec) { msg("This browser can't encode the effects layer"); return false; }
   const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg("Layer encode error: " + e.message) });
-  enc.configure({ codec, width: CW * 2, height: CH, bitrate: 2.5e6, framerate: FPS, bitrateMode: "variable" });
+  enc.configure({ codec, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS, bitrateMode: "variable" });
   const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing captions and live takeovers with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
   const bar = ov.querySelector("i"), lab = ov.querySelector("span"), t0 = performance.now();
-  const put = (y) => { g.drawImage(w.E.cv, 0, y, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(w.E.cv, CW, y, CW, CH); g.restore(); };
   for (let fi = 0; fi < NF; fi++) {
-    const t = SRC(fi / FPS); g.fillStyle = "#000"; g.fillRect(0, 0, CW * 2, CH);
+    const t = SRC(fi / FPS); g.fillStyle = "#000"; g.fillRect(0, 0, CW * 3, CH);
     const tk = activeTk(t);
-    if (tk && tk.fx) { await use("tk" + JSON.stringify(tk.fx), fxState(tk.fx, CW, false)); w.headless.frame((t - tk.s) / tk.dur * tkSpan(tk, D) + (tk.offset || 0)); put(0); }
-    else if (!tk && fx) {
-      const c = capAt(t);
-      if (c) {
-        await use("cap" + JSON.stringify(fx), { ...fxState(fx, CW, true), text: "WORD" });
-        const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " "; if (txt !== last) { w.headless.setText(txt); last = txt; }
-        let age = t - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze); w.headless.frame(age + (fx.start || 0)); put(dy);
-      }
+    if (tk && tk.fx) { const key = JSON.stringify(tk.fx); if (tkLoaded !== key) { D = (await w2.headless.load(await resolveFin(w2, fxState(tk.fx, CW, false)))).duration || 1; tkLoaded = key; }
+      w2.headless.frame((t - tk.s) / tk.dur * tkSpan(tk, D) + (tk.offset || 0)); g.drawImage(w2.E.cv, 0, 0, CW, CH); }
+    const c = fx && (!tk || tk.caps) ? capAt(t) : null;
+    if (c) {
+      if (!capLoaded) { await w.headless.load(await resolveFin(w, { ...fxState(fx, CW, true), text: "WORD" })); capLoaded = true; last = null; }
+      const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " "; if (txt !== last) { w.headless.setText(txt); last = txt; }
+      let age = t - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze); w.headless.frame(age + (fx.start || 0));
+      g.drawImage(w.E.cv, CW, dy, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(w.E.cv, CW * 2, dy, CW, CH); g.restore();
     }
     const vf = new VideoFrame(pk, { timestamp: Math.round(fi * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: fi % 60 === 0 }); vf.close();
     if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5));
