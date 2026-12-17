@@ -54,7 +54,7 @@ def main():
     ap.add_argument("--res", type=int, default=1080, help="short side in pixels"); ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--loops", type=float, default=1); ap.add_argument("--seconds", type=float, help="length instead of loops")
     ap.add_argument("--at", type=float, default=None, help="time for a single PNG"); ap.add_argument("--stills", type=int, default=0)
-    ap.add_argument("--out"); ap.add_argument("--list", action="store_true")
+    ap.add_argument("--out"); ap.add_argument("--list", action="store_true"); ap.add_argument("--image", help="run the effect on an image instead of text")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
     srv, port = serve()
@@ -66,6 +66,9 @@ def main():
         if a.list:
             print(json.dumps(pg.evaluate("headless.effects()"), indent=1)); return
         st = state_from(a)
+        if a.image:
+            import mimetypes; mt = mimetypes.guess_type(a.image)[0] or "image/png"
+            pg.evaluate("d=>headless.loadImage(d)", f"data:{mt};base64," + base64.b64encode(open(a.image, "rb").read()).decode())
         info = pg.evaluate("s=>headless.load(s)", st)
         if errs: print("page errors:", *errs[:5], sep="\n  ")
         grab = lambda t: base64.b64decode(pg.evaluate("t=>{headless.frame(t);return E.cv.toDataURL('image/png').split(',')[1]}", t))

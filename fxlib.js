@@ -76,8 +76,8 @@ void main(){ vec2 c=p*.5;                   // quad corner -0.5..0.5
   gl_Position=vec4(pos/uRes*2.-1.,0,1);
   vT=mix(aRect.xy,aRect.zw,c+.5); vC=aCol; }`;
 const GLYPH_FS = `#version 300 es
-precision highp float; in vec2 vT; in vec4 vC; uniform sampler2D uAtlas; out vec4 o;
-void main(){ float a=texture(uAtlas,vT).a*vC.a; o=vec4(vC.rgb*a,a); }`;
+precision highp float; in vec2 vT; in vec4 vC; uniform sampler2D uAtlas; uniform float uImg; uniform vec3 uInkG; out vec4 o;
+void main(){ vec4 t=texture(uAtlas,vT); float a=t.a*vC.a; vec3 c=uImg>.5? t.rgb*(vC.rgb/max(uInkG,vec3(.001))) : vC.rgb; o=vec4(c*a,a); }`;
 Engine.prototype.glyphProg = function () {
   if (this._gp) return this._gp;
   const gl = this.gl, mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
@@ -90,7 +90,7 @@ Engine.prototype.glyphProg = function () {
   const names = ["aRect", "aPos", "aXf", "aCol"];
   names.forEach((nm, i) => { const loc = gl.getAttribLocation(p, nm); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 64, i * 16); gl.vertexAttribDivisor(loc, 1); });
   gl.bindVertexArray(null);
-  return this._gp = { p, vao, ib, uRes: gl.getUniformLocation(p, "uRes"), uAtlas: gl.getUniformLocation(p, "uAtlas") };
+  return this._gp = { p, vao, ib, uRes: gl.getUniformLocation(p, "uRes"), uAtlas: gl.getUniformLocation(p, "uAtlas"), uImg: gl.getUniformLocation(p, "uImg"), uInk: gl.getUniformLocation(p, "uInkG") };
 };
 // anim(g, t) -> {x, y (uv offsets), sx, sy, rot, op, col:[r,g,b]} ; echo: {n, dt, decay, tint(k)->[r,g,b]}
 Engine.prototype.letters = function (anim, t, echo = null, target = "tmp", additive = false) {
@@ -108,7 +108,7 @@ Engine.prototype.letters = function (anim, t, echo = null, target = "tmp", addit
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(G.p); gl.bindVertexArray(G.vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, G.ib); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(inst), gl.DYNAMIC_DRAW);
-  gl.uniform2f(G.uRes, out.w, out.h); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.atlas); gl.uniform1i(G.uAtlas, 0);
+  gl.uniform1f(G.uImg, this.imageMode ? 1 : 0); gl.uniform3fv(G.uInk, this.ink); gl.uniform2f(G.uRes, out.w, out.h); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.atlas); gl.uniform1i(G.uAtlas, 0);
   gl.enable(gl.BLEND); if (additive) gl.blendFunc(gl.ONE, gl.ONE); else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, inst.length / 16);
   gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
@@ -157,7 +157,7 @@ const F = {
         o=texture(uA,vUv-vec2(0.,dy)); }`, { uA: src, uAm: amount, uPw: power, uCx: cx });
   },
   // Tint a layer to a colour (keeps alpha)
-  tint(E, src, color, k = 1) { return E.run(`uniform vec3 uCol; uniform float uK; void main(){ vec4 c=texture(uA,vUv); vec3 b=c.a>0.?c.rgb/c.a:vec3(0); o=vec4(mix(b,uCol,uK)*c.a,c.a); }`, { uA: src, uCol: color, uK: k }); },
+  tint(E, src, color, k = 1) { if (E.imageMode) k *= .35; return E.run(`uniform vec3 uCol; uniform float uK; void main(){ vec4 c=texture(uA,vUv); vec3 b=c.a>0.?c.rgb/c.a:vec3(0); o=vec4(mix(b,uCol,uK)*c.a,c.a); }`, { uA: src, uCol: color, uK: k }); },
   // Scale a layer's opacity
   fade(E, src, k) { return E.run(`uniform float uK; void main(){ o=texture(uA,vUv)*uK; }`, { uA: src, uK: k }); },
   // Noise erosion (blur + threshold with an fbm-modulated threshold): spiky ink-bleed edges, splatter when strong
@@ -197,7 +197,7 @@ const F = {
         vec2 f=fract(p)-.5; float d=length(f); float dot_=smoothstep(.5,.45,d/sqrt(max(c.a,1e-4))*.7); float aa=mix(c.a,dot_*step(.02,c.a),uM); o=vec4(vec3(1)*aa,aa); }`, { uA: src, uSz: size, uAng: angle, uM: mixAmt });
   },
   // Colourise a white/alpha layer with a flat colour (keeps alpha)
-  colour(E, src, col) { return E.run(`uniform vec3 uCol; void main(){ float a=texture(uA,vUv).a; o=vec4(uCol*a,a); }`, { uA: src, uCol: col }); },
+  colour(E, src, col) { if (E.imageMode) return src; return E.run(`uniform vec3 uCol; void main(){ float a=texture(uA,vUv).a; o=vec4(uCol*a,a); }`, { uA: src, uCol: col }); },
   // Layer from a single line (word) of the text, sharp
   word(E, i) { return E.run(`uniform float uI; void main(){ float a=word(vUv,uI); o=vec4(uInk*a,a); }`, { uI: i }); },
   blur(E, src, r) { return E.blur(src, r * E.scale); },

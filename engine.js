@@ -150,6 +150,8 @@ class Engine {
     this.prevT = this.prevA; this.sdfT = this.sdfRT;
   }
   layout(o) { // o: {lines, font, weight, size, leading, tracking, upper, align}
+    if (this.image) return this.layoutImage(this.image, o);
+    this.imageMode = false;
     const { w, h } = this, gl = this.gl;
     const lines = (o.upper ? o.text.toUpperCase() : o.text).split("\n").filter((l, i, a) => l.trim() || a.length === 1);
     const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
@@ -180,6 +182,24 @@ class Engine {
     this.box = [this.box[0], 1 - this.box[3], this.box[2], 1 - this.box[1]]; // to GL uv (y up)
     this.buildSDF(); this.lines = lines;
     if (this.buildGlyphs) this.buildGlyphs(o, lines, fs, lh, sc, font);
+  }
+  // An image instead of text: it becomes the layer every effect works on (one big "glyph" for the letter animator)
+  layoutImage(img, o) {
+    const { w, h, gl } = this; this.imageMode = true;
+    const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
+    const fit = Math.min(w * o.margin / img.width, h * o.margin / img.height) * (o.size / 0.16) * .6;
+    const iw = img.width * fit, ih = img.height * fit, ix = (w - iw) / 2, iy = (h - ih) / 2 - o.offsetY * h;
+    x.drawImage(img, ix, iy, iw, ih);
+    this.box = [ix / w, 1 - (iy + ih) / h, (ix + iw) / w, 1 - iy / h];
+    if (this.text) gl.deleteTexture(this.text); this.text = this.canvasTex(c);
+    if (this.words) gl.deleteTexture(this.words);
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); this.params(gl.TEXTURE_2D_ARRAY, true); this.words = t; this.wordCount = 1;
+    this.buildSDF(); this.lines = ["image"];
+    if (this.atlas) gl.deleteTexture(this.atlas); this.atlas = this.canvasTex(c);
+    this.glyphs = [{ ch: "img", line: 0, li: 0, i: 0, k: 0, n: 1, lineCount: 1, lineLen: 1, u: .5, v: .5, cw: 1, chh: 1, a: [0, 0, 1, 1], solo: 0 }];
   }
   canvasTex(c) {
     const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);

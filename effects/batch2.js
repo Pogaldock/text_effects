@@ -5,21 +5,19 @@
 FX.register({ id: "ink-erosion", name: "Ink erosion", from: "GIF #2", duration: 3.36,
   desc: "The word cycles through states: smeared sideways, eaten by spiky ink erosion and splatter, clean, glowing, hollow outline, a gooey blob, then breaks into pixel blocks.",
   look: { bg: "#000000", ink: "#8af06c", font: "Space Grotesk", weight: 700, upper: true, text: "MIRA", size: 0.3 },
+  phases: [{ id: "rest", label: "clean", dur: 0.25, ease: "linear" }, { id: "smear", label: "smears", dur: 0.4, ease: "smooth" }, { id: "erode", label: "ink erodes", dur: 0.85, ease: "smooth" },
+    { id: "rest2", label: "clean", dur: 0.2, ease: "linear" }, { id: "glow", label: "glows", dur: 0.35, ease: "smooth" }, { id: "outline", label: "outline", dur: 0.35, ease: "linear" },
+    { id: "blob", label: "blob", dur: 0.45, ease: "smooth" }, { id: "blocks", label: "pixel blocks", dur: 0.45, ease: "smooth" }, { id: "rest3", label: "clean", dur: 0.1, ease: "linear" }],
   params: { smear: [0, 300, 120, 1, "sideways blur at the start"], erosion: [0, 1.2, 0.55, 0.01, "how spiky the ink edges get"], splatter: [0, 1, 0.45, 0.01, "how far the burst throws ink"], grain: [10, 120, 45, 1, "size of the erosion texture (bigger = finer)"], blob: [0, 80, 40, 1, "how gooey the blob state gets"], blocks: [2, 40, 14, 1, "pixel block size at the end"], stepFps: [0, 30, 25, 1, "0 = smooth, low = choppy"] },
   render(E, P, t) {
-    const D = 3.36, tt = A.time(t, D, P.stepFps), s = tt / D;
+    const tl = TL(this, P), tt = A.time(t, tl.D, P.stepFps), bell = id => Math.sin(tl.raw(id, tt) * Math.PI);
     let L = E.letters(() => ({}), tt);
-    const hb = A.env(seg(s, .05, .2), .4, .6);
-    if (hb > 0) L = F.dirBlur(E, L, 0, P.smear * hb);
-    const er = A.env(seg(s, .18, .44), .35, .75);
-    if (er > 0) { const burst = Math.exp(-Math.pow((s - .34) * 18, 2)); L = F.displace(E, L, P.splatter * burst, 6, tt * 3, 1); L = F.erode(E, L, 6 + 10 * er, P.erosion * er, P.grain, tt * 2); }
-    const gl = A.env(seg(s, .46, .58), .3, .7);
-    const ol = seg(s, .58, .7) > 0 && s < .7 ? 1 : 0;
-    if (ol) L = F.outline(E, L, 10);
-    const bl = A.env(seg(s, .7, .84), .35, .7);
-    if (bl > 0) { L = F.displace(E, L, .25 * bl, 2.5, tt, .4); L = F.goo(E, L, P.blob * bl + .1, .35); }
-    const mo = A.env(seg(s, .85, 1), .3, .8);
-    if (mo > 0) L = F.mosaic(E, L, P.blocks * mo, mo, Math.floor(tt * 25));
+    const hb = bell("smear"); if (hb > 0) L = F.dirBlur(E, L, 0, P.smear * hb);
+    const er = bell("erode"); if (er > 0) { const burst = Math.exp(-Math.pow((tl.raw("erode", tt) - .6) * 6, 2)); L = F.displace(E, L, P.splatter * burst, 6, tt * 3, 1); L = F.erode(E, L, 6 + 10 * er, P.erosion * er, P.grain, tt * 2); }
+    const gl = bell("glow");
+    if (tl.raw("outline", tt) > 0 && tl.raw("outline", tt) < 1) L = F.outline(E, L, 10);
+    const bl = bell("blob"); if (bl > 0) { L = F.displace(E, L, .25 * bl, 2.5, tt, .4); L = F.goo(E, L, P.blob * bl + .1, .35); }
+    const mo = bell("blocks"); if (mo > 0) L = F.mosaic(E, L, P.blocks * mo, mo, Math.floor(tt * 25));
     L = F.colour(E, L, E.ink);
     if (gl > 0) L = F.glow(E, F.dirBlur(E, L, 0, 60 * gl), 30, 1.4 * gl, E.ink);
     return F.out(E, L);

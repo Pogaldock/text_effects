@@ -71,7 +71,8 @@ function renderParams() {
 const TYPE = { weight: [100, 900, 400, 100], size: [0.03, 0.45, 0.16, 0.005], tracking: [-0.1, 0.4, 0, 0.005], leading: [0.6, 1.6, 0.95, 0.01], margin: [0.3, 1, 0.88, 0.01], offsetY: [-0.4, 0.4, 0, 0.005], upper: "bool", italic: "bool" };
 const LOOK = { ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1] };
 function renderGlobals() {
-  $("fonts").innerHTML = FONTS.map(f => `<button data-f="${f}" class="${f === S.font ? "on" : ""}" style="font-family:'${f}'">${f}</button>`).join("");
+  const q = ($("fontq").value || "").toLowerCase();
+  $("fonts").innerHTML = FONTS.filter(f => !q || f.toLowerCase().includes(q)).slice(0, 400).map(f => `<button data-f="${f}" class="${f === S.font ? "on" : ""}" style="font-family:'${f}'">${f}</button>`).join("");
   $("fonts").querySelectorAll("button").forEach(b => b.onclick = () => { S.font = b.dataset.f; renderGlobals(); dirtyLayout = true; writeHash(); msg("Font: " + S.font); });
   $("typeCtl").innerHTML = Object.entries(TYPE).map(([k, s]) => ctl("g_" + k, s, S[k])).join("");
   $("lookCtl").innerHTML = Object.entries(LOOK).map(([k, s]) => ctl("g_" + k, s, S[k])).join("");
@@ -88,6 +89,33 @@ $("fontfile").addEventListener("change", async e => {
   const face = new FontFace(name, await f.arrayBuffer()); await face.load(); document.fonts.add(face);
   if (!FONTS.includes(name)) FONTS.unshift(name); S.font = name; renderGlobals(); dirtyLayout = true; msg(`Using your font "${name}" (only in this browser; tell Claude the file name to use it headless).`);
 });
+
+// ---------- more fonts: your computer's (Chrome's Local Font Access) and any Google Font ----------
+$("fontq").addEventListener("input", () => renderGlobals());
+$("localfonts").onclick = async () => {
+  if (!window.queryLocalFonts) { msg("This browser can't list your fonts (use Chrome or Edge on a computer), or use 'Use my own font file'."); return; }
+  try { const list = await window.queryLocalFonts(); const fams = [...new Set(list.map(f => f.family))].sort();
+    const before = FONTS.length; fams.forEach(f => { if (!FONTS.includes(f)) FONTS.push(f); }); LOCAL_FONTS = fams;
+    renderGlobals(); msg(`Added ${FONTS.length - before} fonts from this computer. Type in the search box to find one.`);
+  } catch (e) { msg("Chrome didn't allow it: click the button again and choose Allow."); }
+};
+let LOCAL_FONTS = [];
+$("gfontadd").onclick = async () => {
+  const name = $("gfont").value.trim(); if (!name) return;
+  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(name).replace(/%20/g, "+") + ":wght@100..900&display=block";
+  l.onerror = () => { l.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(name).replace(/%20/g, "+") + "&display=block"; };
+  document.head.appendChild(l);
+  try { await new Promise(r => setTimeout(r, 600)); await document.fonts.load(`400 40px "${name}"`); } catch (e) {}
+  if (!document.fonts.check(`400 40px "${name}"`)) { msg(`Couldn't find "${name}" on Google Fonts (check the spelling).`); return; }
+  if (!FONTS.includes(name)) FONTS.unshift(name); (S.gfonts = S.gfonts || []).includes(name) || S.gfonts.push(name);
+  S.font = name; renderGlobals(); dirtyLayout = true; writeHash(); msg(`Added Google Font "${name}".`);
+};
+function loadGFonts(list) { (list || []).forEach(n => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(n).replace(/%20/g, "+") + "&display=block"; document.head.appendChild(l); if (!FONTS.includes(n)) FONTS.unshift(n); }); }
+
+// ---------- image instead of text ----------
+function setImage(img, name) { E.image = img; S.imageName = name || null; $("imgoff").style.display = img ? "" : "none"; $("imgnote").style.display = img ? "" : "none"; dirtyLayout = true; writeHash(); }
+$("imgfile").addEventListener("change", e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { setImage(im, f.name); msg(`Effects now run on "${f.name}". Tell Claude the file name to use it headless.`); }; im.src = URL.createObjectURL(f); });
+$("imgoff").onclick = () => setImage(null);
 
 // ---------- playback ----------
 let playing = true, t0 = performance.now(), tNow = 0, busy = false;
@@ -141,14 +169,15 @@ $("exseq").onclick = async () => {
 
 // ---------- headless hook (tools/render.py drives this) ----------
 window.headless = {
-  load(state) { const lk = (FX.byId[state.effect] || {}).look || {}; S = { ...DEF, ...lk, ...state, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return document.fonts.load(`${S.weight} 80px "${S.font}"`).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
+  loadImage(dataUrl) { return new Promise(r => { const im = new Image(); im.onload = () => { E.image = im; r(true); }; im.src = dataUrl; }); },
+  load(state) { loadGFonts(state.gfonts); const lk = (FX.byId[state.effect] || {}).look || {}; S = { ...DEF, ...lk, ...state, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return new Promise(r => setTimeout(r, (state.gfonts || []).length ? 1500 : 0)).then(() => document.fonts.load(`${S.weight} 80px "${S.font}"`)).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
   frame(t) { renderAt(t); return true; },
   effects() { return FX.list.map(f => ({ id: f.id, name: f.name, from: f.from, desc: f.desc, duration: f.duration, params: f.params, look: f.look })); },
 };
 
 // ---------- boot ----------
 (async () => {
-  const fromHash = loadFromHash();
+  const fromHash = loadFromHash(); loadGFonts(S.gfonts);
   if (!S.effect || !FX.byId[S.effect]) S.effect = FX.list[0].id;
   $("txt").value = S.text;
   await Promise.all(FONTS.map(f => document.fonts.load(`400 60px "${f}"`).catch(() => {})));
