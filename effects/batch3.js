@@ -143,21 +143,41 @@ FX.register({ id: "neon-caustic", name: "Caustic water", from: "GIF #32", durati
       { uA: raw, uG: glow, uG2: glow2, uM: M, uOut: P.outside, uHz: P.haze, uWarm: hex3(P.warm), uCool: hex3(P.cool) }));
   } });
 
-// #19 plasma fountain: mirrored vertical flow + glow colour map (teal/pink)
-FX.register({ id: "plasma-flow", name: "Plasma flow", from: "GIF #19", duration: 1.8,
-  desc: "The letters smoke upward as symmetrical plasma, glowing teal at the base and pink at the top, with beads of light rising through.",
-  look: { bg: "#03070a", ink: "#7affc8", font: "Syne", weight: 800, upper: true, text: "RISE", size: 0.26 },
-  params: { rise: [0, 0.6, 0.25, 0.005, "how far the plasma rises"], wiggle: [0, 1, 0.4, 0.01, "turbulence"], mirror: [0, 1, 1, 1, "mirror left/right (0 off / 1 on)"], top: "#ff7ac8", glow: [0, 3, 1.2, 0.01, "glow"], speed2: [0, 4, 1, 0.05, "flow speed"] },
+// #19 plasma plume (from the GIF frame by frame): a mirror-symmetric fluid fountain on near-black: above, a pink-white plume
+// spreading into a mushroom cap with fine ribs; below, a teal-green column with rainbow fringes and a glowing pool at the base;
+// a thin bright thread between them with a bead of light that pinches and travels up. Your text is the source in the middle.
+FX.register({ id: "plasma-flow", name: "Plasma plume", from: "GIF #19", duration: 1.8,
+  desc: "A mirror-symmetric glowing fluid fountain: a pink-white plume rises into a ribbed mushroom cap, a teal-green column with rainbow fringes falls into a glowing pool, and a bead of light pinches along the thread between. Your text is the source.",
+  look: { bg: "#03080a", ink: "#ffffff", font: "Syne", weight: 800, upper: true, text: "RISE", size: 0.13, aspect: "16:9" },
+  params: { rise: [0, 0.6, 0.34, 0.005, "how far the plume rises"], fall: [0, 0.6, 0.3, 0.005, "how far the column falls"], spread: [0, 1, 0.6, 0.01, "how wide the cap spreads"],
+    ribs: [0, 30, 12, 0.5, "fine ribs in the cap"], fringe: [0, 1.5, 0.8, 0.01, "rainbow fringes"], bead: [0, 1, 1, 0.01, "travelling bead of light"],
+    top: "#ff8fb8", bottom: "#3fe0b0", glow: [0, 2, 1, 0.01, "glow"] },
   render(E, P, t) {
-    const L = layer(E, t);
-    let out = E.run(`uniform float uRise,uW,uMir,uT; uniform vec3 uTop; void main(){ vec2 uv=vUv; if(uMir>.5) uv.x=.5-abs(uv.x-.5);
-        vec3 acc=vec3(0); float aa=0.;
-        for(int i=0;i<28;i++){ float f=float(i)/27.; vec2 q=uv-vec2((fbm(vec2(uv.y*6.-uT*1.5,f*3.))-.5)*uW*.12*f,uRise*f);
-          float m=texture(uA,q).a*(1.-f); acc+=m*mix(uInk,uTop,f); aa+=m; }
-        acc/=10.; aa/=10.; float bead=smoothstep(.04,.0,abs(fract(uv.y*3.-uT*1.2)-.5))*texture(uA,uv-vec2(0.,uRise*.3)).a;
-        o=vec4(acc+vec3(1,.9,.7)*bead,clamp(aa+bead,0.,1.)); }`, { uA: L, uRise: P.rise, uW: P.wiggle, uMir: P.mirror, uT: t * P.speed2, uTop: hex3(P.top) });
-    out = F.over(E, L, out);
-    if (P.glow > 0) out = F.glow(E, out, 26, P.glow);
+    const D = 1.8, s = A.time(t, D) / D, L = layer(E, t), Lb = E.blur(L, 14 * E.scale);
+    const cy = (E.box[1] + E.box[3]) / 2, th = (E.box[3] - E.box[1]) / 2;
+    let out = E.run(`uniform sampler2D uLb; uniform float uRise,uFall,uSpr,uRibs,uFr,uBead,uS,uCy,uTh; uniform vec3 uTop,uBot;
+      void main(){ vec2 p=vUv; p.x=.5-abs(p.x-.5); float ax=(p.x-.5)*uRes.x/uRes.y; float y=p.y-uCy;
+        vec3 col=vec3(0);
+        // plume up: width grows with height, mushroom cap at the top
+        if(y>uTh*.4){ float h=(y-uTh*.4)/uRise; float w=.02+.05*h+uSpr*.45*smoothstep(.6,1.05,h)*h; float wob=(fbm(vec2(h*3.-uS*6.,1.))-.5)*.03;
+          float d=abs(ax+wob)/w; float body=exp(-d*d*2.2)*smoothstep(1.15,.85,h)*smoothstep(0.,.08,h);
+          float rib=uRibs>0.?.75+.25*sin(d*uRibs+h*6.-uS*6.2831*2.):1.;
+          float edge=exp(-pow((d-1.)*3.,2.))*body;
+          col+=mix(uTop,vec3(1.),smoothstep(.5,1.,1.-d))*body*rib*1.1 + film(d*1.6+h)*edge*uFr*.5; }
+        // column down: narrower, teal-green, rainbow fringe, pool at the bottom
+        if(y<-uTh*.4){ float h=(-y-uTh*.4)/uFall; float w=.025+.03*sin(h*9.-uS*12.56)*.3+.04*h+.25*smoothstep(.85,1.05,h)*(h-.85)*4.;
+          float d=abs(ax)/w; float body=exp(-d*d*2.)*smoothstep(1.1,.9,h);
+          float edge=exp(-pow((d-.9)*3.5,2.))*body;
+          col+=mix(uBot,vec3(.9,1.,.95),smoothstep(.6,1.,1.-d))*body*.9 + film(d*1.3-h*2.)*edge*uFr*.7;
+          col+=uBot*exp(-pow((h-1.)*9.,2.))*smoothstep(.9,.0,abs(ax)*1.6)*.6; }
+        // thread + bead between source and plume / column
+        float thr=exp(-pow(ax*260.,2.))*smoothstep(uTh*1.9+uRise*.2,uTh*.5,abs(y))*.8;
+        float by=uCy+uTh*.5+fract(uS)*uRise*.6; float bead=uBead*exp(-pow(ax*90.,2.)-pow((p.y-by)*55.,2.));
+        col+=vec3(.8,1.,.95)*thr*.3+mix(vec3(1.,.7,.3),vec3(.4,1.,.9),fract(uS))*bead*1.4;
+        // the text itself, lit
+        col+=vec3(1.)*texture(uA,vUv).a*.9+uTop*texture(uLb,vUv).a*.4;
+        o=vec4(col,clamp(max(col.r,max(col.g,col.b)),0.,1.)); }`, { uA: L, uLb: Lb, uRise: P.rise, uFall: P.fall, uSpr: P.spread, uRibs: P.ribs, uFr: P.fringe, uBead: P.bead, uS: s, uCy: cy, uTh: th, uTop: hex3(P.top), uBot: hex3(P.bottom) });
+    if (P.glow > 0) out = F.glow(E, out, 22, P.glow);
     return F.out(E, out);
   } });
 
