@@ -1,0 +1,50 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Attention reel: effect options</title>
+<style>
+body{margin:0;background:#000;color:#fff;font:14px system-ui;display:flex;flex-direction:column;height:100vh}
+#tabs{display:flex;gap:4px;overflow-x:auto;padding:6px;flex:none}#tabs button{flex:none;background:#222;color:#ddd;border:0;padding:8px 10px;border-radius:6px;font:600 12px system-ui;white-space:nowrap}
+#tabs button.on{background:#0f0;color:#000}#tabs button i{font-style:normal;color:#0f0;margin-left:4px}#tabs button.on i{color:#060}
+#line{padding:2px 10px 6px;color:#aaa;font-size:12px;flex:none}
+#opts{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:0 4px 4px;min-height:0}
+.o{display:flex;flex-direction:column;min-height:0;border:2px solid #222;border-radius:6px;overflow:hidden}.o.pick{border-color:#0f0}
+.o iframe{flex:1;border:0;width:100%;min-height:0;background:#000}.o b{padding:5px;font:600 11px system-ui;text-align:center;cursor:pointer}.o.pick b{background:#0f0;color:#000}
+</style></head><body>
+<div id="tabs"></div><div id="line"></div><div id="opts"></div>
+<script>
+// One tab per beat of the attention reel; 3 live options each, playing on the real effects site with the beat's words.
+// Tap an option's name to pick it; picks are remembered on this phone and shown in the tab.
+const B = [
+ ["hook: empty feeling", "THE EMPTY\nFEELING", "What if the empty feeling when you put down your phone…", ["colour-redact","giant-crops","drip-melt"]],
+ ["1954: rat + lever", "1954", "In 1954, two scientists put a wire into a rat's brain…", ["point-scan","stencil-build","squash-scan"]],
+ ["pleasure centre", "PLEASURE\nCENTRE", "…straight into its pleasure centre", ["thermal","plasma-flow","neon-caustic"]],
+ ["electric floor, pain", "PAIN", "Then they put an electric floor between the rat and the lever…", ["ink-erosion","stencil-build","stutter-spin"]],
+ ["eternal hunger", "ETERNAL\nHUNGER", "…like a gaping hole of eternal fucking hunger", ["drip-melt","thermal","puff-burst"]],
+ ["remind you of anything?", "REMIND YOU\nOF ANYTHING?", "Remind you of anything?", ["wave-capsule","flip-echo","stutter-spin"]],
+ ["today's internet: attention", "ATTENTION", "…catching our attention", ["gaze-heatmap","thermal","ring-lens"]],
+ ["writers + cliffhangers", "TO BE\nCONTINUED", "…series use cliffhangers to keep people watching", ["squash-scan","flip-echo","giant-crops"]],
+ ["doomed? a way out", "MAYBE", "Maybe. But maybe there is a way out.", ["flip-echo","glass-orb","drip-melt"]],
+ ["an empty room", "AN EMPTY\nROOM", "…like an empty room, with nothing in it", ["colour-redact","point-scan","giant-crops"]],
+ ["make it nicer", "PAINT THE\nWALLS", "…paint the walls, get a nice sofa…", ["puff-burst","oil-chrome","lava-relief"]],
+ ["next time…", "ASK\nYOURSELF", "So the next time you put your phone down… ask yourself,", ["gaze-heatmap","colour-redact","drip-melt"]],
+];
+const SITE = "../index.html";
+let cur = 0; const picks = JSON.parse(localStorage.getItem("attn-picks") || "{}");
+function show(i) {
+  cur = i; const [name, text, line, fx] = B[i];
+  tabs.innerHTML = B.map((b, k) => `<button class="${k === i ? "on" : ""}" onclick="show(${k})">${k + 1}. ${b[0]}${picks[k] ? "<i>✓</i>" : ""}</button>`).join("");
+  document.getElementById("line").textContent = "“" + line + "”";
+  opts.innerHTML = fx.map(f => `<div class="o${picks[i] === f ? " pick" : ""}"><iframe loading="lazy" src="${SITE}#view=1&fx=${f}&t=${encodeURIComponent(text)}"></iframe><b onclick="pick(${i},'${f}')">${f}</b></div>`).join("");
+}
+// picks also go to the reel repo (reels/attention-capture/effect-picks.json) with the GitHub key the wall already saved on this phone (same site)
+let sha = null, saveT;
+async function save() {
+  let tok = null; try { tok = JSON.parse(localStorage.getItem("tok")); } catch (e) {} if (!tok) return;
+  const url = "https://api.github.com/repos/Pogaldock/clip-fetch/contents/reels/attention-capture/effect-picks.json", H = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
+  if (!sha) { const g = await fetch(url, { headers: H }); if (g.ok) sha = (await g.json()).sha; }
+  const out = Object.fromEntries(Object.entries(picks).filter(([k, v]) => v).map(([k, v]) => [B[k][0], v]));
+  const body = { message: "effect picks", content: btoa(unescape(encodeURIComponent(JSON.stringify(out, null, 1)))) }; if (sha) body.sha = sha;
+  const r = await fetch(url, { method: "PUT", headers: H, body: JSON.stringify(body) }); if (r.ok) sha = (await r.json()).content.sha; else sha = null;
+}
+function pick(i, f) { picks[i] = picks[i] === f ? undefined : f; localStorage.setItem("attn-picks", JSON.stringify(picks)); show(i); clearTimeout(saveT); saveT = setTimeout(save, 1200); }
+show(0);
+</script></body></html>

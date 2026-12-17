@@ -306,7 +306,15 @@ window.headless = {
   if (!S.effect || !FX.byId[S.effect]) S.effect = FX.list[0].id;
   $("txt").value = S.text;
   await Promise.all(FONTS.map(f => document.fonts.load(`400 60px "${f}"`).catch(() => {})));
-  selectFx(S.effect, fromHash); renderFinish();
+  // view-only mode for option pages: index.html#view=1&fx=<id>&t=<text>[&a=9:16] shows just the playing effect, full frame
+  const vq = new URLSearchParams(location.hash.slice(1));
+  if (vq.get("view") === "1") {
+    document.body.classList.add("viewonly"); const fx = vq.get("fx");
+    if (fx && FX.byId[fx]) { S.effect = fx; selectFx(fx, false); }
+    if (vq.get("t")) { S.text = vq.get("t"); S.ownText = true; $("txt").value = S.text; }
+    S.aspect = vq.get("a") || "9:16"; S.userAspect = true; S.preview = 540; dirtyLayout = true;
+  } else selectFx(S.effect, fromHash);
+  renderFinish();
   requestAnimationFrame(loop);
 })();
 
