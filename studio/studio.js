@@ -989,7 +989,13 @@ function clipPicker(e) {   // watch it, set In/Out, Get clip
   $("ytPrev").onclick = () => { player.seekTo(A, true); player.playVideo(); const chk = setInterval(() => { if (!document.body.contains(ov)) return clearInterval(chk); if (player.getCurrentTime() >= B) { player.pauseVideo(); clearInterval(chk); } }, 100); };
   $("ytGet").onclick = async () => {
     if (B - A > 60 && !confirm(`${(B - A).toFixed(0)} s is long for a background. Get it anyway?`)) return;
-    player.pauseVideo(); const name = `yt_${e.id}_${Math.round(A * 10)}.mp4`; ov.remove();
+    player.pauseVideo(); ov.remove(); getClip(e, A, B);
+  };
+}
+// one clip: the laptop downloads only A..B, it lands in Clips & images (+ Drive), with a progress card and a notification.
+// Also called by the SYMBIOZE picker extension from youtube.com (window.studio.fetchClip).
+async function getClip(e, A, B) {
+    const name = `yt_${e.id}_${Math.round(A * 10)}.mp4`;
     const card = dlCard(`${(B - A).toFixed(1)} s · ${(e.title || "").slice(0, 40)}`);
     try {
       await laptopJob({ kind: "clip", vid: e.id, a: +A.toFixed(2), b: +B.toFixed(2), project: PROJ, name, title: e.title, channel: e.channel }, `Downloading ${(B - A).toFixed(1)} s from YouTube`, card);
@@ -998,7 +1004,6 @@ function clipPicker(e) {   // watch it, set In/Out, Get clip
       NEWCLIP.add(name); if (SRCMODE === "reel") buildLib();
       card.done(true, "in Clips & images (and your Drive library)"); notify("Clip arrived", `${(e.title || "").slice(0, 60)} is in Clips & images`);
     } catch (er) { card.done(false, er.message); notify("Clip failed", er.message); }
-  };
 }
 function placeVideoAt(i, payload, len) {   // new background block from the playhead, as long as the clip (cut into what's there)
   const it = ED.bg[i], t0 = +T.toFixed(3), t1 = +Math.min(it.e, SRC(OUT(t0) + len)).toFixed(3);
@@ -1179,5 +1184,7 @@ async function boot() {
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });
   requestAnimationFrame(loop);
 }
-window.studio = { get ED() { return ED; }, seek, draw, get T() { return T; }, ANIM, IMGS };   // for tests and the headless renderer
+window.studio = { get ED() { return ED; }, seek, draw, get T() { return T; }, ANIM, IMGS,
+  get ready() { return !!(ED && SHA); }, project: PROJ,
+  fetchClip(r) { getClip({ id: r.vid, title: r.title, channel: r.channel }, +r.a, +r.b); return true; } };   // for tests and the headless renderer
 boot();
