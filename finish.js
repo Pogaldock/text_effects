@@ -22,6 +22,8 @@ const FINISH_PRESETS = {
   "Off": { on: false },
   // Rowan's own mix (17 Dec 2026, "attention is valuable" heatmap): halation-heavy, scatter + coarse colour speckle, letters only
   "Rowan glow scatter": {"textOnly": 1, "focus": 0, "cnoise": 0.24, "cnSize": 5, "scatter": 0.46, "stipple": 0, "tv": 0, "grain": 0, "grainSize": 1.6, "halation": 1.5, "bloom": 0.35, "warmth": 0, "fade": 0.05, "tape": 0, "round": 0, "roundSize": 4, "dither": 0, "ditherSize": 10, "soft": 0, "vignette": 0.2, "weave": 0.3, "flicker": 0.2, "boil": 0.3, "handFps": 12, "uneven": 0.5},
+  // same look, tuned so words stay sharp enough to read (17 Dec 2026: "pleasure centre" was too blurry)
+  "Rowan glow scatter (readable)": {"textOnly": 1, "focus": 0, "cnoise": 0.16, "cnSize": 5, "scatter": 0.22, "stipple": 0, "tv": 0, "grain": 0, "grainSize": 1.6, "halation": 0.55, "bloom": 0.12, "warmth": 0, "fade": 0.05, "tape": 0, "round": 0, "roundSize": 4, "dither": 0, "ditherSize": 10, "soft": 0, "vignette": 0.2, "weave": 0.3, "flicker": 0.2, "boil": 0.2, "handFps": 12, "uneven": 0.5},
   // from Rowan's reference pictures (Dec 2026): soft out-of-focus picture under heavy coloured high-ISO noise (the hand)
   "Soft colour grain": { focus: 0.6, cnoise: 1.0, cnSize: 1.6, scatter: 0, stipple: 0, tv: 0, grain: 0, halation: 0.35, bloom: 0.45, warmth: 0.35, fade: 0.1, tape: 0, round: 0, dither: 0, soft: 0, vignette: 0.35, weave: 0.4, flicker: 0.25, boil: 0.35, handFps: 12, uneven: 0.5 },
   // pixels sprayed out of place + colour noise (the flowers)
