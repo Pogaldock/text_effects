@@ -54,8 +54,11 @@ function bindInputs(root, get, set) {
   });
 }
 function renderList() {
-  $("fxlist").innerHTML = FX.list.map(f => `<button data-id="${f.id}" class="${f.id === S.effect ? "on" : ""}" title="${(f.desc || "").replace(/"/g, "&quot;")}"><b>${f.name}</b><span>${f.from || ""}</span></button>`).join("");
+  $("fxlist").innerHTML = FX.list.map(f => `<button data-id="${f.id}" class="${f.id === S.effect ? "on" : ""}" title="${(f.desc || "").replace(/"/g, "&quot;")}"><video muted loop playsinline preload="none" data-src="thumbs/${f.id}.mp4"></video><div><b>${f.name}</b><span>${f.from || ""}</span></div></button>`).join("");
   $("fxlist").querySelectorAll("button").forEach(b => b.onclick = () => selectFx(b.dataset.id));
+  // previews play only while they're on screen
+  const io = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting) { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}); } else v.pause(); }), { root: $("fxlist"), rootMargin: "200px" });
+  $("fxlist").querySelectorAll("video").forEach(v => { v.onerror = () => v.classList.add("none"); io.observe(v); });
 }
 function selectFx(id, keepLook) {
   S.effect = id; const fx = FX.byId[id];
