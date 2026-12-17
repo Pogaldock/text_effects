@@ -1,0 +1,145 @@
+// UI, state, playback and export. All settings live in one JSON "state" so a look can be shared as a link
+// or pasted to Claude, and the headless renderer (tools/render.py) reproduces it exactly.
+"use strict";
+const $ = id => document.getElementById(id);
+const FONTS = ["Anton", "Antonio", "Archivo Black", "Inter", "Space Grotesk", "Space Mono", "Instrument Serif", "Unbounded", "Syne", "DM Serif Display", "Bebas Neue", "Oswald", "Barlow Condensed", "Source Sans 3", "Rubik Mono One", "Major Mono Display", "Pinyon Script", "UnifrakturMaguntia", "Grenze Gotisch", "Jacquard 24", "IBM Plex Mono"];
+const ASPECTS = { "9:16": [9, 16], "1:1": [1, 1], "4:5": [4, 5], "16:9": [16, 9] };
+const DEF = { effect: "", text: "ETERNAL\nHUNGER", font: "Anton", weight: 400, italic: false, size: 0.16, leading: 0.95, tracking: 0, upper: true, margin: 0.88, offsetY: 0,
+  ink: "#ffffff", bg: "#000000", transparent: false, aspect: "9:16", preview: 720, exportRes: 1080, fps: 30, speed: 1, loops: 1, seed: 7, params: {} };
+let S = JSON.parse(JSON.stringify(DEF));
+const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const defaults = fx => Object.fromEntries(Object.entries(fx.params || {}).map(([k, v]) => [k, Array.isArray(v) ? (typeof v[0] === "number" ? v[2] : v[0]) : v]));
+const P = () => ({ ...defaults(FX.byId[S.effect]), ...(S.params[S.effect] || {}) });
+
+// ---------- share: state <-> link ----------
+const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, "");
+const dec = s => JSON.parse(decodeURIComponent(escape(atob(s))));
+function shareState() { const fx = FX.byId[S.effect]; return { ...S, params: { [S.effect]: P() }, look: fx.look || undefined }; }
+function loadFromHash() { const m = location.hash.match(/#s=([^&]+)/); if (!m) return false; try { const o = dec(m[1]); S = { ...DEF, ...o, params: { ...o.params } }; return true; } catch (e) { return false; } }
+let hashTimer; function writeHash() { clearTimeout(hashTimer); hashTimer = setTimeout(() => history.replaceState(null, "", "#s=" + enc(shareState())), 300); }
+
+// ---------- engine ----------
+const E = new Engine($("cv"));
+window.E = E; window.FX = FX;
+let dirtyLayout = true;
+function size(short) { const [a, b] = ASPECTS[S.aspect]; return a < b ? [short, Math.round(short * b / a)] : [Math.round(short * a / b), short]; }
+function apply(short) {
+  const [w, h] = size(short); E.setSize(w, h);
+  E.ink = hex3(S.ink); E.bg = hex3(S.bg); E.transparent = S.transparent; E.seed = S.seed; E.scale = Math.min(w, h) / 1080;
+  E.layout({ text: S.text || " ", font: S.font, weight: S.weight, italic: S.italic, size: S.size, leading: S.leading, tracking: S.tracking, upper: S.upper, margin: S.margin, offsetY: S.offsetY });
+  E.clearPrev();
+}
+const fxDur = () => (FX.byId[S.effect].duration || 3) / S.speed;
+function renderAt(t) { const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
+
+// ---------- UI ----------
+function ctl(id, spec, val, label) {
+  const lab = `<label for="${id}">${label || id.replace(/^(p|g)_/, "").replace(/([A-Z])/g, " $1").toLowerCase()}</label>`;
+  if (typeof spec === "string" && spec[0] === "#") return `<div class="row">${lab}<input type="color" id="${id}" value="${val}"><output></output></div>`;
+  if (spec === "bool") return `<div class="row">${lab}<input type="checkbox" id="${id}"${val ? " checked" : ""}><output></output></div>`;
+  if (spec === "text") return `<div class="row">${lab}<input type="text" id="${id}" value="${String(val).replace(/"/g, "&quot;")}"><output></output></div>`;
+  if (typeof spec[0] === "string") return `<div class="row">${lab}<select id="${id}">${spec.map(o => `<option${o == val ? " selected" : ""}>${o}</option>`).join("")}</select><output></output></div>`;
+  return `<div class="row">${lab}<input type="range" id="${id}" min="${spec[0]}" max="${spec[1]}" step="${spec[3] || (spec[1] - spec[0]) / 200}" value="${val}"><output>${fmt(val)}</output></div>`;
+}
+const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? v : (+v).toFixed(Math.abs(v) < 1 ? 3 : 2)) : "";
+function bindInputs(root, get, set) {
+  root.querySelectorAll("input,select").forEach(e => {
+    const fn = () => { const v = e.type === "range" ? +e.value : e.type === "checkbox" ? e.checked : e.value; set(e.id.slice(2), v);
+      const o = e.parentNode.querySelector("output"); if (o && e.type === "range") o.textContent = fmt(+e.value); writeHash(); };
+    e.addEventListener("input", fn); e.addEventListener("change", fn);
+  });
+}
+function renderList() {
+  $("fxlist").innerHTML = FX.list.map(f => `<button data-id="${f.id}" class="${f.id === S.effect ? "on" : ""}"><b>${f.name}</b><span>${f.from || ""}</span></button>`).join("");
+  $("fxlist").querySelectorAll("button").forEach(b => b.onclick = () => selectFx(b.dataset.id));
+}
+function selectFx(id, keepLook) {
+  S.effect = id; const fx = FX.byId[id];
+  if (!keepLook && fx.look) Object.assign(S, fx.look); // effect's own colours / font, like the GIF
+  renderList(); renderParams(); renderGlobals(); dirtyLayout = true; t0 = performance.now(); E.clearPrev?.(); writeHash();
+  $("fxname").textContent = fx.name; $("fxdesc").textContent = fx.desc || "";
+}
+function renderParams() {
+  const fx = FX.byId[S.effect], cur = P();
+  $("params").innerHTML = Object.entries(fx.params || {}).map(([k, s]) => ctl("p_" + k, s, cur[k])).join("") || `<p class="note">No extra controls.</p>`;
+  bindInputs($("params"), k => P()[k], (k, v) => { (S.params[S.effect] = S.params[S.effect] || {})[k] = v; });
+}
+const G = { text: null, font: FONTS, weight: [100, 900, 400, 100], italic: "bool", upper: "bool", size: [0.03, 0.45, 0.16, 0.005], leading: [0.6, 1.6, 0.95, 0.01], tracking: [-0.1, 0.4, 0, 0.005],
+  margin: [0.3, 1, 0.88, 0.01], offsetY: [-0.4, 0.4, 0, 0.005], ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1] };
+function renderGlobals() {
+  $("globals").innerHTML = Object.entries(G).filter(([k]) => k !== "text").map(([k, s]) => ctl("g_" + k, s === "#" ? "#" : s, S[k])).join("");
+  bindInputs($("globals"), k => S[k], (k, v) => { S[k] = k === "weight" ? +v : v; if (!["speed", "seed"].includes(k)) dirtyLayout = true; else E.seed = S.seed; });
+}
+$("txt").addEventListener("input", () => { S.text = $("txt").value; dirtyLayout = true; writeHash(); });
+$("fontfile").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return; const name = f.name.replace(/\.[^.]+$/, "");
+  const face = new FontFace(name, await f.arrayBuffer()); await face.load(); document.fonts.add(face);
+  if (!FONTS.includes(name)) FONTS.push(name); S.font = name; renderGlobals(); dirtyLayout = true; msg(`Using your font "${name}" (only in this browser; tell Claude the file name to use it headless).`);
+});
+
+// ---------- playback ----------
+let playing = true, t0 = performance.now(), tNow = 0, busy = false;
+function loop(now) {
+  if (!busy) {
+    if (dirtyLayout) { try { apply(S.preview); } catch (e) { msg(e.message); } dirtyLayout = false; }
+    if (playing) tNow = (now - t0) / 1000;
+    try { renderAt(tNow); } catch (e) { console.error(e); msg(e.message); playing = false; }
+    const D = fxDur(); $("scrub").value = Math.round(((tNow % D) / D) * 1000); $("tc").textContent = (tNow % D).toFixed(2) + " / " + D.toFixed(2) + "s";
+  }
+  requestAnimationFrame(loop);
+}
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; if (playing) t0 = performance.now() - tNow * 1000; };
+$("scrub").oninput = e => { playing = false; $("play").textContent = "Play"; tNow = e.target.value / 1000 * fxDur(); };
+document.addEventListener("keydown", e => { if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return; if (e.code === "Space") { e.preventDefault(); $("play").click(); } });
+
+// ---------- share ----------
+const msg = t => $("msg").textContent = t;
+$("copylink").onclick = async () => { writeHash(); clearTimeout(hashTimer); history.replaceState(null, "", "#s=" + enc(shareState()));
+  try { await navigator.clipboard.writeText(location.href); msg("Link copied. Paste it to Claude and it renders exactly this."); } catch (e) { msg("Copy failed: the link is in the address bar."); } };
+$("copyjson").onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(shareState())); msg("Settings copied as JSON."); } catch (e) { msg("Copy failed."); } };
+$("rand").onclick = () => { const fx = FX.byId[S.effect], cur = {}; for (const [k, s] of Object.entries(fx.params || {})) if (Array.isArray(s) && typeof s[0] === "number") cur[k] = +(s[0] + Math.random() * (s[1] - s[0])).toFixed(3); S.params[S.effect] = { ...P(), ...cur }; renderParams(); writeHash(); };
+$("reset").onclick = () => { delete S.params[S.effect]; selectFx(S.effect); };
+
+// ---------- export ----------
+function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+const fileBase = () => (S.text.trim().split(/\s+/).slice(0, 3).join("-") || "text").toLowerCase().replace(/[^a-z0-9-]/g, "") + "_" + S.effect;
+async function exportFrames(onFrame) {
+  busy = true; const res = +$("exres").value, fps = +$("exfps").value, n = Math.max(1, Math.round(fxDur() * fps * +$("exloops").value));
+  apply(res);
+  for (let i = 0; i < n; i++) { renderAt(i / fps); await onFrame(i, n, fps); if (i % 5 === 0) { msg(`Rendering frame ${i + 1} of ${n}…`); await new Promise(r => setTimeout(r)); } }
+  busy = false; dirtyLayout = true; return { n, fps };
+}
+$("expng").onclick = () => { busy = true; apply(+$("exres").value); renderAt(tNow); $("cv").toBlob(b => { download(b, fileBase() + ".png"); busy = false; dirtyLayout = true; }, "image/png"); };
+$("exmp4").onclick = async () => {
+  if (!window.VideoEncoder) { msg("This browser can't encode MP4 (use Chrome or Edge), or export a PNG sequence."); return; }
+  const [w, h] = size(+$("exres").value), fps = +$("exfps").value;
+  const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: w, height: h }, fastStart: "in-memory" });
+  let codec = null; for (const c of ["avc1.640034", "avc1.640033", "avc1.4d0034", "avc1.42003e"]) { const s = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: 24e6, framerate: fps }); if (s.supported) { codec = c; break; } }
+  if (!codec) { msg("No H.264 encoder for this size here: try PNG sequence."); return; }
+  const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg(e.message) });
+  enc.configure({ codec, width: w, height: h, bitrate: 24e6, framerate: fps, bitrateMode: "variable" });
+  await exportFrames(async (i, n, fps) => { const fr = new VideoFrame($("cv"), { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(fr, { keyFrame: i % (fps * 2) === 0 }); fr.close(); if (enc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 10)); });
+  await enc.flush(); muxer.finalize(); download(new Blob([muxer.target.buffer], { type: "video/mp4" }), fileBase() + ".mp4"); msg("MP4 saved.");
+};
+$("exseq").onclick = async () => {
+  const zip = new JSZip();
+  await exportFrames(async i => { const b = await new Promise(r => $("cv").toBlob(r, "image/png")); zip.file(`${fileBase()}_${String(i).padStart(4, "0")}.png`, b); });
+  msg("Zipping…"); download(await zip.generateAsync({ type: "blob" }), fileBase() + "_png.zip"); msg("PNG sequence saved (keeps transparency).");
+};
+
+// ---------- headless hook (tools/render.py drives this) ----------
+window.headless = {
+  load(state) { const lk = (FX.byId[state.effect] || {}).look || {}; S = { ...DEF, ...lk, ...state, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return document.fonts.load(`${S.weight} 80px "${S.font}"`).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
+  frame(t) { renderAt(t); return true; },
+  effects() { return FX.list.map(f => ({ id: f.id, name: f.name, from: f.from, desc: f.desc, duration: f.duration, params: f.params, look: f.look })); },
+};
+
+// ---------- boot ----------
+(async () => {
+  const fromHash = loadFromHash();
+  if (!S.effect || !FX.byId[S.effect]) S.effect = FX.list[0].id;
+  $("txt").value = S.text;
+  await Promise.all(FONTS.map(f => document.fonts.load(`400 60px "${f}"`).catch(() => {})));
+  selectFx(S.effect, fromHash);
+  requestAnimationFrame(loop);
+})();

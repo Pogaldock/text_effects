@@ -1,0 +1,274 @@
+// Batch 1. Each effect re-creates one of Rowan's focus GIFs (number = position in the breakdown, notes/breakdown.md).
+"use strict";
+
+// #1 Power -> your -> pulse. Built the After Effects way: per-letter scale keyframes + Echo + spectral zoom smear + glow.
+FX.register({ id: "stretch-echo", name: "Stretch echo swap", from: "GIF #1", duration: 0.96,
+  desc: "Each line shoots up tall letter by letter, dragging stepped grey echoes, then explodes into a purple/green prism smear that cross-fades into the next line; the last line lands tall and white and eases back down.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 500, upper: false, text: "Power\nyour\npulse", size: 0.11 },
+  params: { tall: [1, 5, 3, 0.05], stagger: [0, 0.15, 0.05, 0.005], echoes: [0, 30, 16, 1], echoGap: [0.002, 0.03, 0.01, 0.001], echoDecay: [0.5, 0.98, 0.86, 0.01],
+    smear: [0, 5, 2.6, 0.01], redSpread: [0, 2, 0.85, 0.01], greenSpread: [0, 2, 0.45, 0.01], blueSpread: [0, 2, 1.1, 0.01], softness: [0, 60, 22, 1], glow: [0, 2, 0.6, 0.01], stepFps: [0, 60, 25, 1] },
+  render(E, P, t) {
+    const D = 0.96, N = Math.max(1, E.wordCount);
+    const q = x => P.stepFps > 0 ? Math.floor(x * P.stepFps + 1e-6) / P.stepFps : x;
+    const tt = q(((t % D) + D) % D), segLen = D / N;
+    const wNow = Math.min(N - 1, Math.floor(tt / segLen)), sNow = (tt - wNow * segLen) / segLen, last = wNow === N - 1;
+    // per-letter transform of line g.line at time tk (seconds in the loop)
+    const anim = (g, tk) => {
+      if (tk < 0) return { op: 0 }; const w = Math.min(N - 1, Math.floor(tk / segLen)); const s = (tk - w * segLen) / segLen;
+      const lag = g.li * P.stagger;                         // letters further right start later
+      if (g.line === w && w < N - 1) {
+        const grow = Ease.snap(seg(s, .12 + lag, .45 + lag)), collapse = Ease.inCubic(seg(s, .78, 1));
+        const sy = lerp(1, P.tall, grow) * lerp(1, .25, collapse); return { y: g.solo + (sy - 1) * g.chh * .18, x: -grow * g.cw * .15, sx: lerp(1, 1.1, grow), sy, op: 1 - collapse * .6 };
+      }
+      if (g.line === w && w === N - 1) {
+        const land = Ease.snap(seg(s, .2, .38)), settle = Ease.outCubic(seg(s, .5 + lag * .5, .95));
+        return { y: g.solo, sx: .92 + .08 * settle, sy: lerp(lerp(P.tall * .7, P.tall * 1.05, land), 1, settle), op: 1 };
+      }
+      return { op: 0 };
+    };
+    // 1. letters with Echo (grey stepped copies trail behind while they grow)
+    const growing = !last && sNow > .1 && sNow < .55;
+    const layer = E.letters(anim, tt, growing && P.echoes > 0 ? { n: P.echoes, dt: P.echoGap, decay: P.echoDecay, tint: k => { const v = 1 - .6 * k / P.echoes; return [v, v, v]; } } : null);
+    // 2. prism smear: vertical spectral zoom blur, strongest mid-move (where a stretch & smear is strongest)
+    const smearAmt = last ? P.smear * (1 - seg(sNow, .1, .3)) : P.smear * Ease.inOutCubic(seg(sNow, .38, .62)) * (1 - .5 * seg(sNow, .85, 1));
+    let out = layer;
+    if (smearAmt > 0.01) {
+      const cy = (E.box[1] + E.box[3]) / 2;
+      const sm = F.chromaZoom(E, layer, [0.5, 0.5], smearAmt, [0.05, 1], [P.redSpread, P.greenSpread, P.blueSpread]);
+      const soft = E.blur(F.dirBlur(E, sm, 90, P.softness * 3), P.softness * 0.4 * E.scale);
+      out = F.add(E, soft, layer, 1 - Math.min(1, smearAmt));
+    }
+    if (P.glow > 0) out = F.glow(E, out, 30, P.glow * (smearAmt > .01 ? 1 : .3));
+    return F.out(E, out);
+  } });
+
+// #9 liquid pulse
+FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration: 1.8,
+  desc: "A pink/violet liquid bulge swells inside the word, the word warps around it, violet ripples ring outward, then it settles clean.",
+  look: { bg: "#000000", ink: "#e8e8ec", font: "Inter", weight: 500, upper: false, text: "Pulse", size: 0.22 },
+  params: { bulge: [0, 0.9, 0.5, 0.01], radius: [0.05, 0.6, 0.16, 0.005], chroma: [0, 0.2, 0.06, 0.005], rings: [0, 1, 0.8, 0.01], pink: "#ff7ad9", violet: "#6f5bff", stepFps: [0, 30, 10, 1] },
+  render(E, P) {
+    // pass 1: magnifying liquid lens over the word with chromatic split; pass 2: violet halo + rings from the warped word
+    const lens = E.run(`uniform float uBulge,uRad,uCh,uFps; uniform vec3 uPink,uVio;
+    void main(){
+      float ph=uP; if(uFps>0.) ph=floor(ph*1.8*uFps)/(1.8*uFps);
+      vec2 ar=aspect(); float cy=(uBox.y+uBox.w)*.5;
+      vec2 bc=vec2(mix(uBox.x,uBox.z,.3+.4*smoothstep(.1,.6,ph)), cy);
+      float env=smoothstep(.04,.28,ph)*(1.-smoothstep(.5,.78,ph));
+      vec2 d=(vUv-bc)*ar; float R=uRad*(.5+.8*env);
+      float g=exp(-dot(d,d)/(R*R));
+      float k=uBulge*env*g;                     // magnification inside the blob
+      float sc=1.+.25*env*sin(ph*30.)*(1.-ph);  // whole word breathes
+      vec2 base=(vUv-vec2(.5,cy))/sc+vec2(.5,cy);
+      vec2 q=bc+(base-bc)*(1.-k);
+      float cr=uCh*env*g*6.;
+      float r=txt(bc+(base-bc)*(1.-k*(1.+cr))), gg=txt(q), b=txt(bc+(base-bc)*(1.-k*(1.-cr)));
+      float liquid=smoothstep(.05,.35,k);
+      vec3 inside=mix(uPink,vec3(1.),pow(gg,6.)*.0)*1.15;
+      vec3 col=mix(uInk*vec3(r,gg,b), mix(uVio,inside,smoothstep(.2,.8,gg))*max(r,b)+vec3(1,.85,1)*pow(g,4.)*gg*.4, liquid);
+      float a=max(r,max(gg,b));
+      o=vec4(col*a,a);
+    }`, { uBulge: P.bulge, uRad: P.radius, uCh: P.chroma, uPink: hex3(P.pink), uVio: hex3(P.violet), uFps: P.stepFps });
+    const halo = E.blur(lens, 28 * E.scale);
+    return E.run(`uniform float uRings,uFps; uniform vec3 uVio;
+      void main(){ float ph=uP; if(uFps>0.) ph=floor(ph*1.8*uFps)/(1.8*uFps);
+        vec4 L=texture(uA,vUv); float h=texture(uB,vUv).a;
+        float env=smoothstep(.15,.35,ph)*(1.-smoothstep(.75,.98,ph));
+        vec2 ar=aspect(); vec2 c=vec2(.5,(uBox.y+uBox.w)*.5); vec2 d=(vUv-c)*ar/vec2((uBox.z-uBox.x)*ar.x*.6,(uBox.w-uBox.y)*.9);
+        float r=length(d); float wave=r-(.6+ph*1.6);
+        float ring=uRings*env*exp(-pow(wave*7.,2.))*smoothstep(.5,1.,r)*(.6+.4*sin(atan(d.y,d.x)*2.));
+        vec3 col=L.rgb+uVio*(h*.9*env+ring)*(1.-L.a);
+        float a=clamp(L.a+(h*.8*env+ring)*(1.-L.a),0.,1.);
+        o=outc(col/max(a,.001),a); }`, { uA: lens, uB: halo, uRings: P.rings, uVio: hex3(P.violet), uFps: P.stepFps });
+  
+  } });
+
+// #25 ANCESTRA
+FX.register({ id: "ember-streak", name: "Ember streak title", from: "GIF #25", duration: 7.3,
+  desc: "The title starts as a thin red streak of light, opens vertically with flared ends into glowing cream letters, holds, and collapses back into the line.",
+  look: { bg: "#0b0507", ink: "#ffe4cc", font: "Syne", weight: 700, upper: true, text: "ANCESTRA", size: 0.13, tracking: 0.08 },
+  params: { open: [0.1, 0.5, 0.22, 0.01], hold: [0, 0.8, 0.55, 0.01], flare: [0, 1, 0.5, 0.01], glow: [0, 3, 1.3, 0.01], halo: [0, 80, 26, 1], red: "#c4122a", streakBlur: [0, 120, 60, 1] },
+  render(E, P) {
+    const op = P.open, hd = P.hold;
+    const shape = `float openAmt(float p){ float a=smoothstep(0.,${op.toFixed(3)},p); float b=1.-smoothstep(${(op + hd).toFixed(3)},${Math.min(0.999, op * 2 + hd).toFixed(3)},p); return a*b; }`;
+    const sq = E.run(shape + `uniform float uFlare;
+      void main(){ float a=openAmt(uP); float cx=(uBox.x+uBox.z)*.5, cy=(uBox.y+uBox.w)*.5, hw=(uBox.z-uBox.x)*.5;
+        float xn=(vUv.x-cx)/hw; float lift=uFlare*(1.-a)*.06*pow(abs(xn),6.)*(xn*xn<1.?1.:0.);
+        float sy=max(.015,a); vec2 q=vec2(vUv.x,(vUv.y-cy-lift)/sy+cy);
+        o=vec4(txt(q)*(.25+.75*a)); }`, { uFlare: P.flare });
+    const streak = E.blur(sq, P.streakBlur * E.scale, [1, 0.12]);
+    const halo = E.blur(sq, P.halo * E.scale);
+    return E.run(shape + `uniform float uGlow; uniform vec3 uRed;
+      void main(){ float a=openAmt(uP); float core=texture(uA,vUv).a, st=texture(uB,vUv).a, h=texture(uC,vUv).a;
+        float closed=1.-a;
+        vec3 col=uInk*core*(.8+.4*a) + uRed*(h*uGlow + st*closed*2.2) + vec3(1.,.55,.45)*st*closed*.6;
+        float al=clamp(core + h*uGlow*.8 + st*closed*1.5,0.,1.);
+        o=outc(col/max(al,.001),al); }`, { uA: sq, uB: streak, uC: halo, uGlow: P.glow, uRed: hex3(P.red) });
+  } });
+
+// #26 W
+FX.register({ id: "ghost-accumulate", name: "Long exposure build", from: "GIF #26", duration: 3.76,
+  desc: "The word builds up out of many jittered, blurred translucent copies, like a long exposure, darkening until it is solid but never quite sharp.",
+  look: { bg: "#ebeaec", ink: "#000000", font: "Archivo Black", weight: 400, upper: true, text: "W", size: 0.5 },
+  params: { copies: [4, 48, 28, 1], jitter: [0, 0.15, 0.06, 0.001], blur: [0, 40, 8, 1], spray: [0, 1, 0.5, 0.01], buildEnd: [0.2, 1, 0.6, 0.01], sharpness: [0, 1, 0.55, 0.01] },
+  render(E, P) {
+    const bl = E.blur(E.run(`void main(){o=vec4(txt(vUv));}`), P.blur * E.scale);
+    return E.run(`uniform float uN,uJit,uSpray,uEnd,uSharp;
+      void main(){ float shown=clamp(uP/uEnd,0.,1.)*uN; float keep=1.;
+        for(int i=0;i<48;i++){ float fi=float(i); if(fi>=uN) break; float a=clamp(shown-fi,0.,1.); if(a<=0.) break;
+          vec2 j=(vec2(hash1(fi*3.1+uSeed),hash1(fi*7.7+uSeed))-.5)*uJit*(1.-.6*fi/uN);
+          float s=1.+(hash1(fi*1.3)-.5)*uJit*.8;
+          vec2 q=(vUv-.5)/s+.5+j;
+          float m=mix(texture(uA,q).a, txt(q), uSharp*fi/uN);
+          float n=noise(vUv*uRes/(3.+hash1(fi)*4.)+fi*13.);
+          m*=mix(1.,smoothstep(.2,.8,n+m*.6),uSpray);
+          keep*=1.-m*a*.16; }
+        float al=1.-keep; o=outc(uInk,al); }`, { uA: bl, uN: P.copies, uJit: P.jitter, uSpray: P.spray, uEnd: P.buildEnd, uSharp: P.sharpness });
+  } });
+
+// #12 LOUDER
+FX.register({ id: "flip-echo", name: "Flip echo rows", from: "GIF #12", duration: 4.5,
+  desc: "Every row spins around its vertical axis (mirrored when it faces away) dragging long motion-echo trails; rows run out of phase, greys get lighter down the stack.",
+  look: { bg: "#ffffff", ink: "#111111", font: "Inter", weight: 900, upper: true, text: "LOUDER\nLOUDER\nLOUDER\nLOUDER", size: 0.16, leading: 1.0 },
+  params: { turns: [0.5, 4, 1, 0.5], echoes: [1, 40, 22, 1], trail: [0, 1.2, 0.5, 0.01], stagger: [0, 0.5, 0.12, 0.01], perspective: [0, 1.5, 0.6, 0.01], fade: [0, 0.8, 0.55, 0.01], hold: [0, 0.6, 0.25, 0.01] },
+  render(E, P) {
+    return E.run(`uniform float uTurns,uEcho,uTrail,uStag,uPers,uFade,uHold;
+      void main(){ float rows=max(1.,uWordCount); float h=(uBox.w-uBox.y); float rh=h/rows;
+        float ri=floor((uBox.w-vUv.y)/rh); if(ri<0.||ri>=rows){o=outc(uInk,0.);return;}
+        float ph=clamp((uP-ri*uStag/rows*2.-uHold*.5)/(1.-uHold-uStag),0.,1.);
+        float ang=ease(ph)*uTurns*2.*PI;
+        float cx=(uBox.x+uBox.z)*.5; float acc=0.; float sum=0.;
+        for(int k=0;k<40;k++){ float fk=float(k); if(fk>=uEcho) break;
+          float a=ang-fk/uEcho*uTrail*(ph>0.&&ph<1.?1.:0.);
+          float c=cos(a), s=sin(a); float x=(vUv.x-cx)*aspect().x;
+          float z=1.+uPers*s*x; float u=x/(c)*z; // project
+          if(abs(c)<.02){continue;}
+          vec2 q=vec2(u/aspect().x+cx, vUv.y);
+          float w=(1.-fk/uEcho); acc=max(acc, txt(q)*w*(k==0?1.:.35)); sum+=txt(q)*w; }
+        float al=clamp(max(acc,sum*.06),0.,1.);
+        float tone=mix(0.,uFade,ri/max(1.,rows-1.));
+        o=outc(mix(uInk,vec3(1.),tone),al); }`, { uTurns: P.turns, uEcho: P.echoes, uTrail: P.trail, uStag: P.stagger, uPers: P.perspective, uFade: P.fade, uHold: P.hold });
+  } });
+
+// #3 DECAY / GHOST
+FX.register({ id: "drip-melt", name: "Drip melt morph", from: "GIF #3", duration: 4.4,
+  desc: "Thin letters swell, columns drip downward like wax, the word melts into the next line through a gooey merge and dries back thin. Stepped at 10fps like the GIF.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Space Grotesk", weight: 300, upper: true, text: "DECAY\nGHOST", size: 0.2 },
+  params: { drip: [0, 0.6, 0.28, 0.005], columns: [4, 120, 38, 1], goo: [0, 60, 14, 1], swell: [0, 1, 0.65, 0.01], travel: [0, 0.6, 0.35, 0.01], stepFps: [0, 30, 10, 1] },
+  render(E, P) {
+    // drip the sharp words first, then blur and threshold: drips come out round and gooey like wax
+    const N = Math.max(1, E.wordCount), D = 4.4;
+    let ph = E.p; if (P.stepFps > 0) ph = Math.floor(ph * D * P.stepFps) / (D * P.stepFps);
+    const seg = ph * N, a = Math.floor(seg) % N, b = (a + 1) % N, s = seg - Math.floor(seg);
+    const mixed = E.run(`uniform float uS,uDrip,uCols,uA0,uB0,uStepP,uTravel;
+      void main(){ float s=uS; float melt=sin(clamp(s,0.,1.)*PI);
+        float col=floor(vUv.x*uCols); float rnd=hash1(col*1.7+uSeed); float rnd2=hash1(col*3.1+7.);
+        float len=uDrip*melt*(.15+.85*pow(rnd,1.5));
+        float drip=len*smoothstep(0.,1.,rnd2*.7+.3);
+        float sa=0.,sb=0.;
+        for(int i=0;i<12;i++){ float f=float(i)/11.; vec2 q=vUv+vec2(0.,drip*f);
+          sa=max(sa,word(q,uA0)*(1.-f*.3)); sb=max(sb,word(q+vec2(0.,-uTravel*(1.-s)*.0),uB0)*(1.-f*.3)); }
+        float m=mix(sa,sb,smoothstep(.4,.6,s));
+        o=vec4(m); }`, { uS: s, uDrip: P.drip, uCols: P.columns, uA0: a, uB0: b, uStepP: ph, uTravel: P.travel });
+    const g = E.blur(mixed, P.goo * E.scale);
+    return E.run(`uniform float uS,uSwell;
+      void main(){ float melt=sin(clamp(uS,0.,1.)*PI); float m=texture(uA,vUv).a;
+        float th=.5-uSwell*.38*melt; float aa=max(fwidth(m)*1.2,.004);
+        float al=smoothstep(th-aa,th+aa,m); o=outc(uInk,al); }`, { uA: g, uS: s, uSwell: P.swell });
+  
+  } });
+
+// heat-map picks: thermal camera text
+FX.register({ id: "thermal", name: "Thermal camera", from: "heat map picks", duration: 3,
+  desc: "The word as body heat: a hot white core cooling through orange and purple into black, breathing, with sensor grain and stray warm blooms.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Anton", weight: 400, upper: true, text: "ETERNAL\nHUNGER", size: 0.25 },
+  params: { glow: [0, 200, 110, 1], core: [0, 1.5, 0.8, 0.01], breathe: [0, 1, 0.35, 0.01], grain: [0, 1, 0.3, 0.01], blooms: [0, 1, 0.08, 0.01], map: ["inferno", "turbo", "jet", "ice"], gain: [0.3, 2, 1.1, 0.01] },
+  render(E, P) {
+    const m = E.run(`void main(){o=vec4(txt(vUv));}`);
+    const g1 = E.blur(m, P.glow * E.scale * (1 + P.breathe * 0.5 * Math.sin(E.time * Math.PI * 2 / 3)), null, 0.5);
+    const g2 = E.blur(m, 7 * E.scale);
+    return E.run(`uniform float uCore,uGrain,uBlooms,uMap,uGain;
+      void main(){ float h=texture(uA,vUv).a*.95 + texture(uB,vUv).a*uCore*.7 + txt(vUv)*uCore*.25;
+        for(int i=0;i<5;i++){ float fi=float(i); vec2 c=vec2(hash1(fi+uSeed),hash1(fi*3.3+uSeed)); c+=.08*vec2(sin(uTime*.4+fi),cos(uTime*.3+fi*2.));
+          float d=length((vUv-c)*aspect()); h+=uBlooms*.35*exp(-d*d*18.); }
+        h+=(hash(vUv*uRes+floor(uTime*24.))-.5)*.18*uGrain; h*=uGain;
+        vec3 c = uMap<.5?inferno(h): uMap<1.5?turbo(h): uMap<2.5?jet(h): mix(vec3(0),mix(vec3(.04,.24,.57),vec3(1),smoothstep(.5,1.,h)),smoothstep(0.,.5,h));
+        float al = uTransparent>.5 ? clamp(h*1.4,0.,1.) : 1.;
+        o = uTransparent>.5 ? vec4(c*al,al) : vec4(c,1.); }`, { uA: g1, uB: g2, uCore: P.core, uGrain: P.grain, uBlooms: P.blooms, uMap: ["inferno", "turbo", "jet", "ice"].indexOf(P.map), uGain: P.gain });
+  } });
+
+// heat-map picks: eye tracking
+FX.register({ id: "gaze-heatmap", name: "Eye-tracking heatmap", from: "heat map picks", duration: 3.2,
+  desc: "Gaze fixations land one by one in reading order: the text is sharp only where it was looked at, a jet heatmap builds up, numbered fixation circles joined by saccade lines.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Anton", weight: 400, upper: true, text: "ETERNAL\nHUNGER", size: 0.25 },
+  params: { fixations: [1, 16, 7, 1], radius: [0.02, 0.3, 0.06, 0.005], blurRest: [0, 40, 16, 1], dimRest: [0, 1, 0.5, 0.01], heat: [0, 1, 0.6, 0.01], path: ["on", "off"], map: ["jet", "inferno", "turbo"], order: ["reading", "random"] },
+  render(E, P) {
+    const N = P.fixations, pts = [];
+    const r = (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(E.seed * 997 + 13);
+    const [x0, y0, x1, y1] = E.box;
+    for (let i = 0; i < N; i++) pts.push([x0 + (x1 - x0) * (0.06 + 0.88 * r()), y0 + (y1 - y0) * (0.12 + 0.76 * r()), 0.6 + 0.8 * r()]);
+    if (P.order === "reading") { const rows = Math.max(1, E.wordCount), rh = (y1 - y0) / rows; pts.sort((a, b) => (Math.floor((y1 - a[1]) / rh) - Math.floor((y1 - b[1]) / rh)) || a[0] - b[0]); }
+    const flat = new Array(48).fill(0); pts.forEach((p, i) => { flat[i * 3] = p[0]; flat[i * 3 + 1] = p[1]; flat[i * 3 + 2] = p[2]; });
+    const bl = E.blur(E.run(`void main(){o=vec4(txt(vUv));}`), P.blurRest * E.scale);
+    return E.run(`uniform float uF[48]; uniform float uN,uR,uDim,uHeat,uPath,uMap;
+      float seg(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
+      void main(){ vec2 ar=aspect(); float shown=uP*1.15*uN; float heat=0.; float path=0.;
+        vec2 prev=vec2(-1);
+        for(int i=0;i<16;i++){ float fi=float(i); if(fi>=uN) break; float a=clamp(shown-fi,0.,1.); if(a<=0.) break;
+          vec2 c=vec2(uF[i*3],uF[i*3+1]); float s=uF[i*3+2]; float d=length((vUv-c)*ar);
+          float R=uR*s; heat+=a*exp(-d*d/(2.*R*R*.35));
+          if(uPath>.5){ float cr=(.012+.012*s); path=max(path,a*smoothstep(.0025,.0,abs(d-cr)));
+            if(prev.x>=0.) path=max(path,a*.8*smoothstep(.002,.0,seg(vUv*ar,prev*ar,c*ar))*step(cr,d)); }
+          prev=c; }
+        heat=clamp(heat,0.,1.);
+        float sharp=txt(vUv), soft=texture(uA,vUv).a;
+        float look=smoothstep(.05,.5,heat);
+        float tx=mix(soft*(1.-uDim), sharp, look);
+        vec3 hc = uMap<.5?jet(heat):uMap<1.5?inferno(heat):turbo(heat);
+        float ha=uHeat*smoothstep(.08,.55,heat);
+        vec3 col=mix(uInk*tx, hc, ha*.85); float al=clamp(max(tx,ha),0.,1.);
+        col=mix(col,vec3(1),path); al=max(al,path);
+        o=outc(col/max(al,.001),al); }`, { uA: bl, uF: flat, uN: N, uR: P.radius, uDim: P.dimRest, uHeat: P.heat, uPath: P.path === "on" ? 1 : 0, uMap: ["jet", "inferno", "turbo"].indexOf(P.map) });
+  } });
+
+// #14 red ellipse window
+FX.register({ id: "lens-window", name: "Lens window", from: "GIF #14", duration: 2.05,
+  desc: "A flat red oval window; the word slides through it from left to right, bulging through an oval fisheye, two flat colours only.",
+  look: { bg: "#000000", ink: "#c7c995", font: "Rubik Mono One", weight: 400, upper: true, text: "TENET", size: 0.3 },
+  params: { window: "#e00000", width: [0.3, 1, 0.82, 0.01], height: [0.2, 1, 0.52, 0.01], bulge: [0, 3, 1.6, 0.01], zoom: [0.5, 4, 2.1, 0.01], rim: [0, 0.2, 0.06, 0.005], travel: [0.5, 3, 1.6, 0.01] },
+  render(E, P) {
+    return E.run(`uniform vec3 uWin; uniform float uW,uH,uBulge,uZoom,uRim,uTrav;
+      void main(){ vec2 ar=aspect(); vec2 e=(vUv-.5)*ar/vec2(uW*.5*ar.x,uH*.5); float r=length(e);
+        float inside=smoothstep(1.,1.-.004/uH,r);
+        float ri=r/(1.-uRim); vec2 f=e*pow(clamp(ri,0.,1.),uBulge)/max(ri,1e-4)*(ri<1.?1.:0.);
+        float slide=mix(-uTrav,uTrav,uP);
+        vec2 q=vec2(.5)+vec2(f.x*.5/uZoom+slide*.5,f.y*.5/uZoom*(uH/uW)*ar.x);
+        float t=ri<1.?txt(q):0.;
+        float aa=1.;
+        vec3 col=mix(uWin,uInk,t);
+        o=outc(col,inside); }`, { uWin: hex3(P.window), uW: P.width, uH: P.height, uBulge: P.bulge, uZoom: P.zoom, uRim: P.rim, uTrav: P.travel });
+  } });
+
+// #15 FUTRO
+FX.register({ id: "vhs-tape", name: "VHS tape", from: "GIF #15", duration: 1.64,
+  desc: "Grey tape-noise paper, tracking bars rolling through, vertical scan stripes, the letter weight flickering between light and bold, frame jitter.",
+  look: { bg: "#c9cacd", ink: "#16161a", font: "DM Serif Display", weight: 400, upper: true, text: "FUTRO", size: 0.22 },
+  params: { flicker: [0, 1, 0.7, 0.01], weightRange: [0, 12, 5, 0.1], tracking: [0, 1, 0.6, 0.01], stripes: [0, 1, 0.5, 0.01], jitter: [0, 1, 0.4, 0.01], grain: [0, 1, 0.5, 0.01], fps: [6, 50, 25, 1] },
+  render(E, P) {
+    return E.run(`uniform float uFl,uWR,uTr,uSt,uJit,uGr,uFps;
+      void main(){ float fr=floor(uTime*uFps); vec2 uv=vUv;
+        uv+=vec2((hash1(fr*1.3)-.5)*.006*uJit,(hash1(fr*2.1)-.5)*.004*uJit);
+        // tracking bars: horizontal bands that shift and brighten
+        float band=0.; for(int i=0;i<3;i++){ float fi=float(i); float y=fract(hash1(fi*9.1+floor(fr/6.))+fr*.013*(fi+1.)); float h=.01+.04*hash1(fi+fr*.1);
+          float inb=step(abs(uv.y-y),h)*step(hash1(fi*4.+floor(fr/3.)),uTr); band=max(band,inb); uv.x+=inb*(hash1(fr+fi)-.5)*.08; }
+        float w=(hash1(floor(fr/2.)*5.7)-.4)*uWR*uFl*uScale;
+        float d=sdf(uv); float aa=1.2;
+        float ink=smoothstep(aa,-aa,d-w);
+        float stripes=uSt*step(.82,hash1(floor(uv.x*uRes.x/3.)+floor(fr/4.)*13.))*smoothstep(.3,1.,noise(vec2(uv.x*200.,fr*.3)));
+        float lines=step(.996,hash(vec2(floor(uv.y*uRes.y*.5),fr)))*.8;
+        vec3 paper=uBg*(.92+.08*noise(uv*vec2(4.,300.)+fr*.1)) + (hash(uv*uRes+fr)-.5)*.12*uGr;
+        paper=mix(paper,vec3(1.),band*.35+stripes*.45+lines);
+        vec3 col=mix(paper,uInk+band*.1,ink*(1.-lines));
+        if(uTransparent>.5){ o=vec4(uInk*ink,ink); return; }
+        o=vec4(col,1.); }`, { uFl: P.flicker, uWR: P.weightRange, uTr: P.tracking, uSt: P.stripes, uJit: P.jitter, uGr: P.grain, uFps: P.fps });
+  } });

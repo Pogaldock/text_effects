@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Headless renderer for the Text Effects site: same engine, same settings, no browser window.
+
+Settings come from a share link (the #s=... part), a JSON file, or flags.
+
+  python3 tools/render.py --link "https://pogaldock.github.io/text_effects/#s=..." --out hunger.mp4
+  python3 tools/render.py --effect thermal --text "ETERNAL\\nHUNGER" --out hunger.mp4 --res 1080 --fps 30
+  python3 tools/render.py --effect thermal --stills 6 --out sheet.jpg        # contact sheet of 6 moments
+  python3 tools/render.py --list                                             # every effect and its controls
+
+Outputs: .mp4 (H.264), .mov (ProRes 4444 with alpha when transparent), a folder (PNG frames), .png (one frame at --at), .jpg sheet (--stills).
+Needs: playwright (pip), Chrome or Chromium, ffmpeg.
+"""
+import argparse, base64, json, os, shutil, subprocess, sys, tempfile, threading, functools, http.server, socketserver, urllib.parse
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def serve():
+    h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT)
+    http.server.SimpleHTTPRequestHandler.log_message = lambda *a, **k: None
+    s = socketserver.TCPServer(("127.0.0.1", 0), h)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s, s.server_address[1]
+
+def chrome():
+    for c in [os.environ.get("CHROME"), "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+              r"C:\Program Files\Google\Chrome\Application\chrome.exe"]:
+        if c and os.path.exists(c): return c
+    return None
+
+def state_from(args):
+    st = {}
+    if args.link:
+        frag = urllib.parse.urlparse(args.link).fragment or args.link
+        b = frag.split("s=", 1)[1] if "s=" in frag else frag
+        b += "=" * (-len(b) % 4)
+        st = json.loads(base64.b64decode(b).decode("utf-8"))
+    if args.json: st.update(json.load(open(args.json, encoding="utf-8")))
+    for k in ["effect", "font", "ink", "bg", "aspect"]:
+        v = getattr(args, k)
+        if v is not None: st[k] = v
+    if args.text is not None: st["text"] = args.text.replace("\\n", "\n")
+    if args.transparent: st["transparent"] = True
+    if args.params:
+        p = json.loads(args.params); st.setdefault("params", {}).setdefault(st["effect"], {}).update(p)
+    st["exportRes"] = args.res
+    return st
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--link"); ap.add_argument("--json"); ap.add_argument("--effect"); ap.add_argument("--text")
+    ap.add_argument("--font"); ap.add_argument("--ink"); ap.add_argument("--bg"); ap.add_argument("--aspect")
+    ap.add_argument("--params", help='JSON of effect controls, e.g. \'{"glow":80}\''); ap.add_argument("--transparent", action="store_true")
+    ap.add_argument("--res", type=int, default=1080, help="short side in pixels"); ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--loops", type=float, default=1); ap.add_argument("--seconds", type=float, help="length instead of loops")
+    ap.add_argument("--at", type=float, default=None, help="time for a single PNG"); ap.add_argument("--stills", type=int, default=0)
+    ap.add_argument("--out"); ap.add_argument("--list", action="store_true")
+    a = ap.parse_args()
+    from playwright.sync_api import sync_playwright
+    srv, port = serve()
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=chrome(), args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"])
+        pg = b.new_page(viewport={"width": 1400, "height": 900})
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
+        pg.goto(f"http://127.0.0.1:{port}/index.html"); pg.wait_for_function("window.headless && window.FX && FX.list.length>0")
+        if a.list:
+            print(json.dumps(pg.evaluate("headless.effects()"), indent=1)); return
+        st = state_from(a)
+        info = pg.evaluate("s=>headless.load(s)", st)
+        if errs: print("page errors:", *errs[:5], sep="\n  ")
+        grab = lambda t: base64.b64decode(pg.evaluate("t=>{headless.frame(t);return E.cv.toDataURL('image/png').split(',')[1]}", t))
+        out = a.out or f"{st['effect']}.mp4"
+        if a.stills:
+            from PIL import Image, ImageDraw
+            D = info["duration"]; ts = [D * (i + .5) / a.stills for i in range(a.stills)]
+            ims = [Image.open(__import__("io").BytesIO(grab(t))).convert("RGB") for t in ts]
+            th = 480; ims = [i.resize((int(i.width * th / i.height), th)) for i in ims]
+            sheet = Image.new("RGB", (sum(i.width + 6 for i in ims), th + 24), (20, 20, 20)); x = 0; d = ImageDraw.Draw(sheet)
+            for t, i in zip(ts, ims): sheet.paste(i, (x, 24)); d.text((x + 4, 4), f"{st['effect']}  t={t:.2f}s", fill=(230, 230, 230)); x += i.width + 6
+            sheet.save(out, quality=88); print("sheet:", out); return
+        if out.endswith(".png"):
+            open(out, "wb").write(grab(a.at or info["duration"] * .5)); print("png:", out); return
+        n = int(round((a.seconds or info["duration"] * a.loops) * a.fps))
+        tmp = out if os.path.splitext(out)[1] == "" else tempfile.mkdtemp()
+        os.makedirs(tmp, exist_ok=True)
+        for i in range(n):
+            open(os.path.join(tmp, f"f{i:05d}.png"), "wb").write(grab(i / a.fps))
+            if i % 30 == 0: print(f"frame {i+1}/{n}", flush=True)
+        if os.path.splitext(out)[1] == "": print("frames:", tmp); return
+        ff = shutil.which("ffmpeg") or "ffmpeg"
+        if out.endswith(".mov"):
+            cmd = [ff, "-y", "-framerate", str(a.fps), "-i", os.path.join(tmp, "f%05d.png"), "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", out]
+        else:
+            cmd = [ff, "-y", "-framerate", str(a.fps), "-i", os.path.join(tmp, "f%05d.png"), "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
+        subprocess.run(cmd, check=True, capture_output=True); shutil.rmtree(tmp, ignore_errors=True); print("video:", out)
+        b.close()
+    srv.shutdown()
+
+if __name__ == "__main__":
+    main()

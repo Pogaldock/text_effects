@@ -1,0 +1,193 @@
+// The After Effects model: (1) a letter animator draws every glyph with its own eased transform,
+// (2) Echo re-draws earlier moments of that animation, (3) a stack of standard filters goes on top.
+"use strict";
+
+// ---------- easing (the curves motion designers use) ----------
+const Ease = {
+  lin: t => t,
+  inQuad: t => t * t, outQuad: t => 1 - (1 - t) * (1 - t),
+  inCubic: t => t * t * t, outCubic: t => 1 - Math.pow(1 - t, 3),
+  inOutCubic: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
+  inExpo: t => t === 0 ? 0 : Math.pow(2, 10 * t - 10), outExpo: t => t === 1 ? 1 : 1 - Math.pow(2, -10 * t),
+  inOutExpo: t => t === 0 ? 0 : t === 1 ? 1 : t < .5 ? Math.pow(2, 20 * t - 10) / 2 : (2 - Math.pow(2, -20 * t + 10)) / 2,
+  outBack: (t, s = 1.70158) => 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2),
+  outElastic: t => t === 0 ? 0 : t === 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((t * 10 - .75) * (2 * Math.PI / 3)) + 1,
+  // "90% ease out / 10% ease in" style asymmetric curve (strong start, long settle), like a heavily dragged speed graph
+  snap: t => 1 - Math.pow(1 - t, 5),
+};
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const seg = (t, a, b) => clamp01((t - a) / (b - a));           // 0..1 progress of t inside [a,b]
+const lerp = (a, b, t) => a + (b - a) * t;
+// speed of an eased move at t (derivative), used for stretch: letters stretch most where they move fastest
+const speed = (f, t, h = 1e-3) => (f(Math.min(1, t + h)) - f(Math.max(0, t - h))) / (2 * h);
+const rnd = (i, s = 0) => { const x = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
+
+// ---------- glyph atlas: every character drawn alone, so letters can move independently ----------
+Engine.prototype.buildGlyphs = function (o, lines, fs, lh, sc, font) {
+  const { w, h, gl } = this;
+  const meas = document.createElement("canvas").getContext("2d"); meas.font = font;
+  try { meas.letterSpacing = (o.tracking * fs) + "px"; } catch (e) {}
+  const glyphs = []; const y0 = h / 2 - (lines.length - 1) * lh / 2 + o.offsetY * h / sc;
+  const pad = Math.ceil(fs * 0.35);
+  let cellW = 0; const cellH = Math.ceil(lh + pad * 2);
+  lines.forEach((line, li) => {
+    const lw = meas.measureText(line).width; let x = w / 2 - lw / 2; const chars = [...line];
+    chars.forEach((ch, ci) => {
+      const pre = chars.slice(0, ci).join(""); const adv = meas.measureText(pre + ch).width - meas.measureText(pre).width;
+      if (ch.trim()) glyphs.push({ ch, line: li, i: ci, x: x, adv, y: y0 + li * lh, yMid: h / 2 + o.offsetY * h / sc });
+      x += adv;
+    });
+    cellW = Math.max(cellW, ...chars.map(c => meas.measureText(c).width));
+  });
+  cellW = Math.ceil(cellW * sc + pad * 2 * sc);
+  const n = Math.max(1, glyphs.length), cols = Math.max(1, Math.floor(4096 / cellW)), rows = Math.ceil(n / cols);
+  const ch_ = Math.ceil(cellH * sc);
+  const at = document.createElement("canvas"); at.width = Math.min(4096, cols * cellW); at.height = Math.max(1, rows * ch_);
+  const x = at.getContext("2d"); x.font = font; x.textBaseline = "middle"; x.textAlign = "center"; x.fillStyle = "#fff";
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  glyphs.forEach((g, k) => {
+    const cx = (k % cols) * cellW, cy = Math.floor(k / cols) * ch_;
+    x.save(); x.translate(cx + cellW / 2, cy + ch_ / 2); x.scale(sc, sc); x.fillText(g.ch, 0, 0); x.restore();
+    // screen position of the glyph centre (after the global fit scale), in GL uv (y up)
+    const sx = w / 2 + (g.x + g.adv / 2 - w / 2) * sc, sy = h / 2 + (g.y - h / 2) * sc;
+    g.u = sx / w; g.v = 1 - sy / h; g.cw = cellW / w; g.chh = ch_ / h;
+    g.solo = (1 - (h / 2 + (g.yMid - h / 2) * sc) / h) - g.v;   // y offset that puts this line alone in the middle (for word swaps)
+    g.a = [cx / at.width, 1 - (cy + ch_) / at.height, (cx + cellW) / at.width, 1 - cy / at.height]; // atlas rect, GL uv
+    g.k = k; g.n = glyphs.length; g.lineCount = lines.length;
+    g.lineLen = [...lines[g.line]].filter(c => c.trim()).length;
+  });
+  // index within its line (spaces skipped)
+  const byLine = {}; glyphs.forEach(g => { byLine[g.line] = (byLine[g.line] || 0); g.li = byLine[g.line]++; });
+  if (this.atlas) gl.deleteTexture(this.atlas);
+  this.atlas = this.canvasTex(at); this.glyphs = glyphs;
+};
+
+// ---------- draw glyphs with per-letter transforms (instanced quads) ----------
+const GLYPH_VS = `#version 300 es
+in vec2 p; in vec4 aRect; in vec4 aPos; in vec4 aXf; in vec4 aCol;
+uniform vec2 uRes; out vec2 vT; out vec4 vC;
+void main(){ vec2 c=p*.5;                   // quad corner -0.5..0.5
+  vec2 sz=aPos.zw;                          // cell size in uv
+  vec2 q=c*sz*uRes;                         // to pixels
+  q*=aXf.xy;                                // scale x/y
+  float r=aXf.z; q=mat2(cos(r),sin(r),-sin(r),cos(r))*q;
+  vec2 pos=aPos.xy*uRes+q;                  // centre + offset (pixels)
+  gl_Position=vec4(pos/uRes*2.-1.,0,1);
+  vT=mix(aRect.xy,aRect.zw,c+.5); vC=aCol; }`;
+const GLYPH_FS = `#version 300 es
+precision highp float; in vec2 vT; in vec4 vC; uniform sampler2D uAtlas; out vec4 o;
+void main(){ float a=texture(uAtlas,vT).a*vC.a; o=vec4(vC.rgb*a,a); }`;
+Engine.prototype.glyphProg = function () {
+  if (this._gp) return this._gp;
+  const gl = this.gl, mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, GLYPH_VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, GLYPH_FS));
+  gl.bindAttribLocation(p, 0, "p"); gl.linkProgram(p);
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ib);
+  const names = ["aRect", "aPos", "aXf", "aCol"];
+  names.forEach((nm, i) => { const loc = gl.getAttribLocation(p, nm); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 64, i * 16); gl.vertexAttribDivisor(loc, 1); });
+  gl.bindVertexArray(null);
+  return this._gp = { p, vao, ib, uRes: gl.getUniformLocation(p, "uRes"), uAtlas: gl.getUniformLocation(p, "uAtlas") };
+};
+// anim(g, t) -> {x, y (uv offsets), sx, sy, rot, op, col:[r,g,b]} ; echo: {n, dt, decay, tint(k)->[r,g,b]}
+Engine.prototype.letters = function (anim, t, echo = null, target = "tmp", additive = false) {
+  const gl = this.gl, G = this.glyphProg(), out = target === "tmp" ? this.tmp() : target;
+  const inst = []; const N = echo ? echo.n : 0;
+  for (let k = N; k >= 0; k--) {               // oldest first, newest on top
+    const tk = t - k * (echo ? echo.dt : 0), fade = echo ? Math.pow(echo.decay, k) : 1, tint = echo && echo.tint ? echo.tint(k, N) : null;
+    for (const g of this.glyphs) {
+      const s = anim(g, tk) || {}; if (s.op === 0) continue;
+      const col = s.col || this.ink; const c = tint ? tint : col;
+      inst.push(...g.a, g.u + (s.x || 0), g.v + (s.y || 0), g.cw, g.chh, s.sx ?? 1, s.sy ?? 1, s.rot || 0, 0, c[0], c[1], c[2], (s.op ?? 1) * fade);
+    }
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, out.w, out.h);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(G.p); gl.bindVertexArray(G.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.ib); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(inst), gl.DYNAMIC_DRAW);
+  gl.uniform2f(G.uRes, out.w, out.h); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.atlas); gl.uniform1i(G.uAtlas, 0);
+  gl.enable(gl.BLEND); if (additive) gl.blendFunc(gl.ONE, gl.ONE); else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, inst.length / 16);
+  gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
+  return out;
+};
+
+// ---------- filters (each takes and returns a premultiplied RGBA layer) ----------
+const F = {
+  // Directional blur (AE "Directional Blur"): average along a line. len in px at 1080.
+  dirBlur(E, src, angleDeg, len, taps = 48) {
+    if (len <= 0.5) return src; const a = angleDeg * Math.PI / 180;
+    return E.run(`uniform vec2 uD; void main(){ vec4 acc=vec4(0); for(int i=0;i<${taps};i++){ float f=float(i)/${taps - 1}.-.5; acc+=texture(uA,vUv+uD*f/uRes); } o=acc/${taps}.; }`,
+      { uA: src, uD: [Math.cos(a) * len * E.scale, Math.sin(a) * len * E.scale] });
+  },
+  // Zoom / radial blur (AE "CC Radial Blur" zoom): samples scaled toward a centre. axis [1,1] = both, [0,1] = vertical only.
+  zoomBlur(E, src, center, amount, axis = [1, 1], taps = 48) {
+    if (amount <= 0.001) return src;
+    return E.run(`uniform vec2 uCen,uAx; uniform float uAm; void main(){ vec4 acc=vec4(0); for(int i=0;i<${taps};i++){ float f=float(i)/${taps - 1}.;
+        vec2 s=1.+uAx*uAm*f; acc+=texture(uA,(vUv-uCen)/s+uCen); } o=acc/${taps}.; }`, { uA: src, uCen: center, uAx: axis, uAm: amount });
+  },
+  // Channel split along a direction (AE "Shift Channels"/chromatic aberration): R one way, B the other
+  chroma(E, src, dx, dy) {
+    return E.run(`uniform vec2 uD; void main(){ vec4 r=texture(uA,vUv+uD/uRes), g=texture(uA,vUv), b=texture(uA,vUv-uD/uRes);
+        float a=max(r.a,max(g.a,b.a)); o=vec4(r.r,g.g,b.b,a); }`, { uA: src, uD: [dx * E.scale, dy * E.scale] });
+  },
+  // Spectral smear: zoom blur where each sample is tinted along a colour ramp (white core -> c1 -> c2), like a prism smear
+  spectralZoom(E, src, center, amount, axis, c0, c1, c2, taps = 40) {
+    return E.run(`uniform vec2 uCen,uAx; uniform float uAm; uniform vec3 uC0,uC1,uC2; void main(){ vec3 acc=vec3(0); float aa=0.;
+        for(int i=0;i<${taps};i++){ float f=float(i)/${taps - 1}.; vec2 s=1.+uAx*uAm*f; vec4 t=texture(uA,(vUv-uCen)/s+uCen);
+          vec3 tint=mix(mix(uC0,uC1,smoothstep(0.,.35,f)),uC2,smoothstep(.3,.8,f)); acc+=t.a*tint; aa+=t.a; }
+        acc/=${taps}.; aa/=${taps}.; o=vec4(acc,clamp(aa*1.6,0.,1.)); }`, { uA: src, uCen: center, uAx: axis, uAm: amount, uC0: c0, uC1: c1, uC2: c2 });
+  },
+  // Chromatic zoom blur: each colour channel zoom-blurred by a different amount (G least, R/B most).
+  // Where only G reaches = green, only R+B = purple, all three = white. This is how a lens/prism smear separates.
+  chromaZoom(E, src, center, amount, axis, spread = [1, .55, 1.15], taps = 40) {
+    if (amount <= 0.001) return src;
+    return E.run(`uniform vec2 uCen,uAx; uniform float uAm; uniform vec3 uSp; void main(){ vec3 acc=vec3(0);
+        for(int i=0;i<${taps};i++){ float f=float(i)/${taps - 1}.;
+          acc.r+=texture(uA,(vUv-uCen)/(1.+uAx*uAm*uSp.r*f)+uCen).a; acc.g+=texture(uA,(vUv-uCen)/(1.+uAx*uAm*uSp.g*f)+uCen).a; acc.b+=texture(uA,(vUv-uCen)/(1.+uAx*uAm*uSp.b*f)+uCen).a; }
+        acc/=${taps}.; float a=max(acc.r,max(acc.g,acc.b)); o=vec4(acc,a); }`, { uA: src, uCen: center, uAx: axis, uAm: amount, uSp: spread });
+  },
+  blur(E, src, r) { return E.blur(src, r * E.scale); },
+  // Glow (AE "Glow"): blurred copy added on top, tinted
+  glow(E, src, radius, intensity, color = null) {
+    if (intensity <= 0) return src; const b = E.blur(src, radius * E.scale, null, 0.5);
+    return E.run(`uniform float uI; uniform vec3 uCol; uniform float uUse; void main(){ vec4 s=texture(uA,vUv), g=texture(uB,vUv);
+        vec3 gc=uUse>.5?uCol*g.a:g.rgb; o=vec4(s.rgb+gc*uI*(1.-s.a*.5), clamp(s.a+g.a*uI*.8,0.,1.)); }`, { uA: src, uB: b, uI: intensity, uCol: color || [1, 1, 1], uUse: color ? 1 : 0 });
+  },
+  // Gooey (blur + threshold): merges shapes into liquid. Works on alpha.
+  goo(E, src, radius, threshold = 0.5) {
+    const b = E.blur(src, radius * E.scale);
+    return E.run(`uniform float uT; void main(){ vec4 c=texture(uA,vUv); float m=c.a; float aa=max(fwidth(m)*1.2,.003);
+        float a=smoothstep(uT-aa,uT+aa,m); vec3 col=c.a>0.?c.rgb/c.a:vec3(1); o=vec4(col*a,a); }`, { uA: b, uT: threshold });
+  },
+  // Turbulent displace (AE "Turbulent Displace"): fbm noise offsets the image
+  displace(E, src, amount, scale, time, evolve = 0.4) {
+    if (amount <= 0) return src;
+    return E.run(`uniform float uAm,uSc,uT,uEv; void main(){ vec2 p=vUv*aspect()*uSc; vec2 d=vec2(fbm(p+vec2(uT*uEv,0.)),fbm(p+vec2(5.2,1.3)-vec2(0.,uT*uEv)))-.5;
+        o=texture(uA,vUv+d*uAm*.1); }`, { uA: src, uAm: amount, uSc: scale, uT: time, uEv: evolve });
+  },
+  // Bulge (AE "Bulge"): magnify inside a radius
+  bulge(E, src, center, radius, amount) {
+    if (Math.abs(amount) < 0.001) return src;
+    return E.run(`uniform vec2 uCen; uniform float uR,uAm; void main(){ vec2 ar=aspect(); vec2 d=(vUv-uCen)*ar; float r=length(d)/uR;
+        float k=r<1.?pow(r, 1.+uAm)/max(r,1e-5):1.; o=texture(uA,uCen+d*k/ar); }`, { uA: src, uCen: center, uR: radius, uAm: amount });
+  },
+  // Gradient map (AE "Colorama"/"Gradient Map"): luminance/alpha -> colour ramp
+  gradientMap(E, src, stops) { // stops: [[pos,[r,g,b]],...] up to 6
+    const st = stops.slice(0, 6); while (st.length < 6) st.push(st[st.length - 1]);
+    return E.run(`uniform float uP[6]; uniform vec3 uCl[6]; void main(){ vec4 c=texture(uA,vUv); float v=clamp(c.a>0.?dot(c.rgb/c.a,vec3(.299,.587,.114))*c.a:0.,0.,1.);
+        vec3 col=uCl[0]; for(int i=1;i<6;i++){ float t=clamp((v-uP[i-1])/max(1e-4,uP[i]-uP[i-1]),0.,1.); if(v>=uP[i-1]) col=mix(uCl[i-1],uCl[i],t); }
+        o=vec4(col,1.)*c.a; }`, { uA: src, uP: st.map(s => s[0]), uCl: st.flatMap(s => s[1]) });
+  },
+  // Film grain on the layer
+  grain(E, src, amount, time) {
+    if (amount <= 0) return src;
+    return E.run(`uniform float uG,uT; void main(){ vec4 c=texture(uA,vUv); float n=hash(vUv*uRes+floor(uT*30.)*17.)-.5; o=vec4(c.rgb+n*uG*c.a,c.a); }`, { uA: src, uG: amount, uT: time });
+  },
+  // Final: put the layer over the background (or keep alpha)
+  out(E, src) { return E.run(`void main(){ vec4 c=texture(uA,vUv); vec3 col=c.a>0.?c.rgb/c.a:vec3(0); o=outc(col,c.a); }`, { uA: src }); },
+  over(E, top, bottom) { return E.run(`void main(){ vec4 a=texture(uA,vUv), b=texture(uB,vUv); o=a+b*(1.-a.a); }`, { uA: top, uB: bottom }); },
+  add(E, a, b, k = 1) { return E.run(`uniform float uK; void main(){ vec4 x=texture(uA,vUv), y=texture(uB,vUv)*uK; o=vec4(x.rgb+y.rgb, clamp(max(x.a,y.a),0.,1.)); }`, { uA: a, uB: b, uK: k }); },
+};
