@@ -1211,6 +1211,25 @@ async function demux(blob) {   // mp4 -> {config, samples} with mp4box.js
     f.appendBuffer(buf); f.flush();
   });
 }
+// tiny WebGL helpers for the layer: everything stays on the graphics chip (the canvas 2D masking was the slow part)
+function glPass(w, h, frag) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const gl = c.getContext("webgl2", { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true, antialias: false });
+  const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, "#version 300 es\nin vec2 p; out vec2 v; void main(){ v = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0,1); }"));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float; in vec2 v; out vec4 o; uniform sampler2D uT; uniform sampler2D uA; uniform float uFull; uniform vec2 uPx;\n" + frag)); gl.linkProgram(pr); gl.useProgram(pr);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const tex = [0, 1].map(i => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; });
+  gl.uniform1i(gl.getUniformLocation(pr, "uT"), 0); gl.uniform1i(gl.getUniformLocation(pr, "uA"), 1); const uF = gl.getUniformLocation(pr, "uFull"); gl.uniform2f(gl.getUniformLocation(pr, "uPx"), 1 / w, 1 / h);
+  return { c, run(a, b2, full = 0) { gl.viewport(0, 0, w, h); for (const [i, src] of [[0, a], [1, b2]]) if (src) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[i]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); }
+    gl.uniform1f(uF, full); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } };
+}
+// same matte as the preview's #l2a (luminance to alpha, 1 px erode, slight blur), straight colour out
+const MASK_FS = `float L(vec2 q){ return dot(texture(uA, q).rgb, vec3(.2125,.7154,.0721)); }
+void main(){ vec3 c = texture(uT, v).rgb; if (uFull > .5) { o = vec4(c, 1.); return; }
+  float a = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float m = 1.; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) m = min(m, L(v + uPx * vec2(x + i, y + j))); a += m * ((x == 0 && y == 0) ? .36 : (x == 0 || y == 0) ? .12 : .04); }
+  o = vec4(c * a, a); }`;
+// layer: left half = your colour over black (premultiplied), right half = alpha as grey
+const PACK_FS = `void main(){ bool r = v.x >= .5; vec4 c = texture(uT, vec2(fract(v.x * 2.), v.y)); o = vec4(r ? vec3(c.a) : c.rgb, 1.); }`;
 async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no upload (checks)
   const deps = JSON.stringify(himDeps());
   if (!test) try { const r = await gh(`contents/${PROJ}/meta.json?ref=him-layer`, { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" });
@@ -1226,7 +1245,7 @@ async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no
     if (!HW) { himWin(); while (!HW) await new Promise(r => setTimeout(r, 200)); }
     const fin = HW.headless.finFor(HIMFX().preset, HIMFX().amount);
     const mk2 = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; };
-    const [you, y] = mk2(CW, CH), [msk, m] = mk2(CW, CH), [pk, g] = mk2(CW * 2, CH);
+    const MG = glPass(CW, CH, MASK_FS), PK = glPass(CW * 2, CH, PACK_FS), pk = PK.c;
     const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 2, height: CH }, fastStart: "in-memory" });
     let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 10e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
     if (!codec) throw new Error("this browser can't encode the layer");
@@ -1252,11 +1271,9 @@ async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no
         if (!(ft && fa)) { if (fT.flushed && fA.flushed) { await Promise.all([fT.p, fA.p]); if (!got.T.get(k) || !got.A.get(k)) { // a frame the files don't have: repeat the last one
               const lt = [...got.T.keys()].filter(x => x < k).pop(), la = [...got.A.keys()].filter(x => x < k).pop(); if (lt === undefined || la === undefined) throw new Error("missing frame " + k);
               got.T.set(k, got.T.get(lt).clone()); got.A.set(k, got.A.get(la).clone()); } } else { await new Promise(r => setTimeout(r, 1)); } continue; }
-        y.globalCompositeOperation = "copy"; y.drawImage(ft, 0, 0, CW, CH);
-        if (!isFull(t)) { m.clearRect(0, 0, CW, CH); m.filter = "url(#l2a)"; m.drawImage(fa, 0, 0, CW, CH); m.filter = "none"; y.globalCompositeOperation = "destination-in"; y.drawImage(msk, 0, 0); }
-        y.globalCompositeOperation = "source-over";
-        HW.headless.filterFrame(you, fin, t, CW, CH, false);
-        g.fillStyle = "#000"; g.fillRect(0, 0, CW * 2, CH); g.drawImage(HE.cv, 0, 0, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(HE.cv, CW, 0, CW, CH); g.restore();
+        MG.run(ft, fa, isFull(t) ? 1 : 0);
+        HW.headless.filterFrame(MG.c, fin, t, CW, CH, false);
+        PK.run(HE.cv, null);
         const vf = new VideoFrame(pk, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: f % 30 === 0 }); vf.close();
         for (const M of [got.T, got.A]) for (const [kk, fr] of M) if (kk <= k) { fr.close(); M.delete(kk); }
         next++; if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
