@@ -64,19 +64,24 @@ FX.register({ id: "outline-blob", name: "Outline to blob", from: "GIF #8", durat
 
 // #24 SPIRITED: letters pop in (outBack, staggered, random tilt), scatter and pile, then shrink to dots; merged with goo and shaded with Inflate
 FX.register({ id: "puff-burst", name: "Puff burst", from: "GIF #24", duration: 5.8,
-  desc: "Puffy inflated letters pop out of a dot one by one, tumble into a pile, hold, then shrink back into dots and vanish.",
-  look: { bg: "#c4766a", ink: "#ff19d6", font: "Unbounded", weight: 900, upper: true, text: "SPIRITED", size: 0.17 },
-  params: { rim: "#9e0024", puff: [4, 60, 22, 1, "how inflated the letters look"], merge: [0, 30, 8, 1, "letters melt into each other"], scatter: [0, 1, 0.55, 0.01, "how far letters tumble"], tilt: [0, 60, 26, 1, "random tilt (degrees)"], stagger: [0, 0.6, 0.3, 0.01, "delay between letters"], gloss: [0, 2, 1, 0.01, "shine"] },
+  desc: "The word pops out of a dot, then every letter inflates into a giant glossy pillow that tumbles into a pile filling the frame (each pillow keeps its own rim), breathes, then shrinks back to dots and vanishes.",
+  look: { bg: "#c4766a", ink: "#ff19d6", font: "Unbounded", weight: 900, upper: true, text: "SPIRITED", size: 0.14 },
+  phases: [{ id: "dot", label: "a dot", dur: 0.9, ease: "linear" }, { id: "pop", label: "word pops out", dur: 0.8, ease: "overshoot" }, { id: "inflate", label: "letters inflate + tumble", dur: 0.9, ease: "overshoot" },
+    { id: "pile", label: "pile breathes", dur: 2.0, ease: "linear" }, { id: "shrink", label: "shrink to dots", dur: 0.45, ease: "smooth" }, { id: "gone", label: "empty", dur: 0.75, ease: "linear" }],
+  params: { rim: "#9e0024", big: [1, 6, 2.7, 0.05, "how huge the letters inflate"], puff: [4, 80, 34, 1, "how puffy (pillow roundness)"], scatter: [0, 1, 0.75, 0.01, "how far letters tumble"],
+    tilt: [0, 90, 28, 1, "random tilt (degrees)"], stagger: [0, 0.6, 0.25, 0.01, "delay between letters"], gloss: [0, 2, 1.1, 0.01, "shine"], stepFps: [0, 30, 12, 1, "0 = smooth, low = choppy"] },
   render(E, P, t) {
-    const D = 5.8, tt = A.time(t, D), s = tt / D;
-    const anim = g => { const d = A.delay(g, P.stagger, "random");
-      const pop = Ease.outBack(seg(s, .1 + d * .5, .3 + d * .5), 2.2), out = Ease.inCubic(seg(s, .78 + d * .2, .95 + d * .05));
-      const r1 = rnd(g.k, 1) - .5, r2 = rnd(g.k, 2) - .5, sc = pop * (1 - out) + .0001;
-      return { x: r1 * P.scatter * .12 * pop * (1 - out * .5), y: r2 * P.scatter * .1 * pop - (g.line - (g.lineCount - 1) / 2) * 0, rot: (rnd(g.k, 4) - .5) * 2 * P.tilt * Math.PI / 180 * pop, sx: sc, sy: sc, op: sc > .02 ? 1 : 0 }; };
-    let L = E.letters(anim, tt);
-    if (P.merge > 0) L = F.goo(E, L, P.merge, .5);
-    L = F.inflate(E, L, P.puff, E.ink, hex3(P.rim), [-.4, .6], P.gloss, 0);
-    return F.out(E, L);
+    const tl = TL(this, P), tt = A.time(t, tl.D, P.stepFps);
+    const anim = (g, odd) => g2 => { if ((((g2.li || 0) + (g2.line || 0)) % 2 === 1) !== odd) return { op: 0 }; const g = g2, d = A.delay(g, P.stagger, "random") * .5;
+      const pop = tl.p("pop", Math.max(0, tt - d * .6)), inf = tl.p("inflate", Math.max(0, tt - d)), sh = tl.p("shrink", Math.max(0, tt - d * .4));
+      const breathe = 1 + .04 * Math.sin(tt * 3 + g.k) * tl.raw("pile", tt) * (1 - sh);
+      const r1 = rnd(g.k, 1) - .5, r2 = rnd(g.k, 2) - .5;
+      const sc = Math.max(.0001, (pop * (1 + (P.big - 1) * inf) * breathe) * (1 - sh));
+      const row = (((g.li || 0) % 2) ? 1 : -1) * .16; return { x: -(g.u - .5) * .35 * inf + r1 * P.scatter * .22 * inf, y: (row + r2 * P.scatter * .18) * inf, rot: (rnd(g.k, 4) - .5) * 2 * P.tilt * Math.PI / 180 * inf,
+        sx: sc, sy: sc, op: sc > .015 ? 1 : 0 }; };
+    const pillows = odd => F.inflate(E, E.letters(anim(null, odd), tt), P.puff * (.4 + .6 * Math.max(.2, tl.p("inflate", tt))), E.ink, hex3(P.rim), [-.4, .6], P.gloss, 0);
+    // two layers (every other letter) so overlapping pillows keep their own rims instead of melting into one
+    return F.out(E, F.over(E, pillows(true), pillows(false)));
   } });
 
 // #7 slice morph: the glyph is cut into irregular blocks that slide apart and re-assemble into the next line
