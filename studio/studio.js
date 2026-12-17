@@ -786,7 +786,8 @@ const arenaStill = u => { const m = /cloudfront\.net\/(\d+)\/(original_[^?]+)/.e
   return "https://images.are.na/" + btoa(JSON.stringify({ bucket: "arena_images", key: m[1] + "/" + m[2], edits: { resize: { width: 240, fit: "inside" }, toFormat: "jpeg" } })); };
 const arenaSmall = u => { const m = /cloudfront\.net\/(\d+)\/(original_[^?]+)/.exec(u || ""); if (!m) return u;
   return "https://images.are.na/" + btoa(JSON.stringify({ bucket: "arena_images", key: m[1] + "/" + m[2], edits: { resize: { width: 240, fit: "inside", withoutEnlargement: true } } })); };
-let LIB = null, LIBN = 60, SRCMODE = "reel", SRCH = [];
+let LIB = null, LIBN = 60, SRCMODE = "reel", SRCH = [], GIFONLY = false, LASTQ = "";
+const isGif = e => /\.gif(\?|$)/i.test(e.img || "") || /\.gif$/i.test(e.file || "");
 async function loadLib() {
   if (LIB) return LIB;
   const r = await gh("contents/phone-picks/library.jsonl?ref=main", { headers: { Accept: "application/vnd.github.raw" } });
@@ -796,8 +797,8 @@ async function loadLib() {
 const arenaF = u => { const k = LS.get("arenaKey", ""); return fetch(u, k ? { headers: { Authorization: "Bearer " + k } } : {}); };
 async function searchArena(q) {   // Are.na only returns boards to anonymous visitors: take the best boards, show their images
   const j = await (await arenaF(`https://api.are.na/v2/search?per=20&q=${encodeURIComponent(q)}`)).json();
-  const bs = (j.channels || []).filter(c => c.length >= 6).sort((a, b) => b.length - a.length).slice(0, 5), out = [];
-  for (const ch of bs) { const c = await (await arenaF(`https://api.are.na/v2/channels/${ch.slug}/contents?per=30`)).json();
+  const bs = (j.channels || []).filter(c => c.length >= 6).sort((a, b) => b.length - a.length).slice(0, GIFONLY ? 10 : 5), out = [];
+  for (const ch of bs) { const c = await (await arenaF(`https://api.are.na/v2/channels/${ch.slug}/contents?per=${GIFONLY ? 100 : 30}`)).json();
     for (const b of c.contents || []) if (b.class === "Image" && b.image) out.push({ img: b.image.original?.url || b.image.display?.url, credit: `${b.title ? `"${b.title}" · ` : ""}via ${b.user?.full_name || ch.user?.full_name || "Are.na"} on Are.na`, file: "arena_" + b.id + (/(\.gif)/i.test(b.image.original?.url || "") ? ".gif" : ".jpg"), page: "https://www.are.na/block/" + b.id }); }
   return out;
 }
@@ -815,13 +816,18 @@ async function showSource() {
   const g = $("libgrid"), more = $("libmore"); $("srchrow").style.display = SRCMODE === "search" ? "" : "none";
   if (SRCMODE === "reel") { more.innerHTML = ""; return buildLib(); }
   g.innerHTML = ""; more.innerHTML = "";
-  const list = SRCMODE === "lib" ? await loadLib() : SRCH;
+  let list = SRCMODE === "lib" ? await loadLib() : SRCH; if (GIFONLY) list = list.filter(isGif);
+  if (GIFONLY && SRCMODE !== "reel" && !list.length && (SRCMODE === "lib" || LASTQ)) { more.innerHTML = `<span class="src">No GIFs here${SRCMODE === "search" ? ": try other keywords" : ""}</span>`; return; }
   list.slice(0, LIBN).forEach(e => g.appendChild(tile(e)));
   if (list.length > LIBN) { const b = document.createElement("button"); b.textContent = `more (${list.length - LIBN} left)`; b.onclick = () => { LIBN += 60; showSource(); }; more.appendChild(b); }
   if (SRCMODE === "search" && !list.length) more.innerHTML = `<span class="src">Type keywords and press Enter</span>`;
 }
-document.querySelectorAll("#imgsrc button").forEach(b => b.onclick = () => { SRCMODE = b.dataset.s; LIBN = 60; document.querySelectorAll("#imgsrc button").forEach(x => x.classList.toggle("on", x === b)); showSource(); });
-$("srch").onkeydown = async e => { if (e.key !== "Enter") return; $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(e.target.value.trim()); } catch (er) { SRCH = []; msg("Search failed: " + er.message); } LIBN = 60; showSource(); };
+document.querySelectorAll("#imgsrc button[data-s]").forEach(b => b.onclick = () => { SRCMODE = b.dataset.s; LIBN = 60; document.querySelectorAll("#imgsrc button[data-s]").forEach(x => x.classList.toggle("on", x === b)); showSource(); });
+$("gifonly").onclick = async () => { GIFONLY = !GIFONLY; $("gifonly").classList.toggle("on", GIFONLY); LIBN = 60;
+  if (SRCMODE === "reel") { SRCMODE = "lib"; document.querySelectorAll("#imgsrc button[data-s]").forEach(x => x.classList.toggle("on", x.dataset.s === "lib")); }
+  if (SRCMODE === "search" && LASTQ) { $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(LASTQ); } catch (er) { SRCH = []; } }
+  showSource(); };
+$("srch").onkeydown = async e => { if (e.key !== "Enter") return; LASTQ = e.target.value.trim(); $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(e.target.value.trim()); } catch (er) { SRCH = []; msg("Search failed: " + er.message); } LIBN = 60; showSource(); };
 // ---- files dropped from the computer: uploaded to your private repo (studio-media), full size for the render + a small copy for here
 async function shrink(file, max) { const bm = await createImageBitmap(file); const sc = Math.min(1, max / Math.max(bm.width, bm.height)); const c = document.createElement("canvas"); c.width = Math.round(bm.width * sc); c.height = Math.round(bm.height * sc); c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height); return new Uint8Array(await (await new Promise(r => c.toBlob(r, "image/jpeg", .86))).arrayBuffer()); }
 async function dropFiles(files, i) {
