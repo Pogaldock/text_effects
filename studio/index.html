@@ -48,6 +48,15 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #scroll { overflow-x:auto; overflow-y:hidden; position:relative; }
 #content { position:relative; }
 .lane { position:relative; border-bottom:1px solid #18181d; }
+.lane.drop { background:rgba(120,200,120,.08); }
+.sndb { background:#2b5a4f; overflow:hidden; } .sndb.mus { background:#4a3a6a; } .sndb canvas { position:absolute; left:0; top:3px; width:100%; height:calc(100% - 6px); pointer-events:none; }
+.sndb span { position:relative; z-index:1; font-size:10px; text-shadow:0 1px 2px #000; padding-left:4px; }
+.sndb .fade { position:absolute; top:0; bottom:0; pointer-events:none; } .sndb .fade.fi { left:0; background:linear-gradient(to bottom right, rgba(0,0,0,.55) 50%, transparent 50%); } .sndb .fade.fo { right:0; background:linear-gradient(to bottom left, rgba(0,0,0,.55) 50%, transparent 50%); }
+.sndb .fh { position:absolute; top:1px; width:8px; height:8px; background:#fff; border-radius:2px; cursor:ew-resize; z-index:3; opacity:.8; }
+.sndt { display:flex; align-items:center; gap:6px; padding:6px; border:1px solid var(--line); border-radius:6px; margin-bottom:5px; cursor:grab; grid-column:1/-1; }
+.sndt div { flex:1; min-width:0; } .sndt b { display:block; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .sndt span { font-size:10px; color:var(--dim); }
+.sndt button { padding:3px 7px; }
+#sndmode.on { background:var(--acc); color:#000; }
 .blk { position:absolute; top:3px; bottom:3px; border-radius:5px; overflow:hidden; white-space:nowrap; font-size:11px; padding:2px 6px; cursor:pointer; border:1px solid rgba(255,255,255,.12); user-select:none; }
 .blk.sel { outline:2px solid var(--acc); z-index:3; } .blk.bad { box-shadow:inset 0 0 0 2px var(--bad); }
 .blk .h { position:absolute; top:0; bottom:0; width:7px; cursor:ew-resize; background:rgba(255,255,255,.18); }
@@ -113,7 +122,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
     <div id="libtabs"><button data-t="cap" class="on">Captions</button><button data-t="img">Images</button></div>
     <div id="cappane"><div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 8px"><b>Fix timing fast:</b> click a word, Esc, Space to play, then tap <b>T</b> as each word starts (it moves to the next word itself). Orange = differs from the script · dashed = in a part you cut (tap it to bring it back) · struck through = under a takeover · type to fix a word, Enter = next · ←/→ nudge · [ start here · ] end here</div><div id="capflow"></div></div>
     <div id="imgpane" style="display:none">
-      <div class="seg" id="imgsrc" style="margin-bottom:6px"><button data-s="reel" class="on">Clips &amp; images</button><button data-s="lib">Library</button><button data-s="search">Search</button><button data-s="yt">YouTube</button><button id="gifonly" title="Show only animated GIFs">GIFs only</button></div>
+      <div class="seg" id="imgsrc" style="margin-bottom:6px"><button data-s="reel" class="on">Clips &amp; images</button><button data-s="lib">Library</button><button data-s="search">Search</button><button data-s="yt">YouTube</button><button data-s="snd">Sounds</button><button id="gifonly" title="Show only animated GIFs">GIFs only</button></div>
       <div id="srchrow" style="display:none;margin-bottom:6px"><button id="ytshorts" style="display:none;margin-bottom:4px">Shorts only</button><input id="srch" type="text" placeholder="keywords, Enter" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;color:inherit"></div>
       <div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 6px">Drag an image onto a background block (or onto the picture). You can also drop files from your computer there.</div>
       <div id="libgrid"></div><div id="libmore" style="text-align:center;margin:8px 0"></div>
@@ -124,7 +133,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
   <section id="tlwrap">
     <div id="tlbar">
       <button id="play">Play</button><span class="t" id="tc">0:00.0</span>
-      <button id="gap" title="N">Next silence</button><button id="ripple" title="Delete with a selection">Ripple delete</button><button id="blade" title="B">Cut all layers</button><button id="split" title="S">Split at playhead</button><button id="addtk">+ Takeover at playhead</button><button id="del" title="Delete">Delete</button>
+      <button id="gap" title="N">Next silence</button><button id="ripple" title="Delete with a selection">Ripple delete</button><button id="blade" title="B">Cut all layers</button><button id="split" title="S">Split at playhead</button><button id="addtk">+ Takeover at playhead</button><button id="sndmode" title="Open the Music and SFX lanes (the picture lanes fold up)">Sound stage ▸</button><button id="sndexp" title="Download the mixed sound as a WAV (seconds, no video render)">Export sound</button><button id="del" title="Delete">Delete</button>
       <button id="zout">−</button><button id="zin">+</button>
       <span id="keys">Click the voice = select that section · drag a selected section to move it · drag on the voice = select time · Del = remove it from every layer · N / Shift+N next / previous silence · Ctrl+←/→ move its start, Alt+←/→ its end (Shift = bigger) · drag the red handles at a cut to fix it · P hear the cut · B cut all · Shift+Del removes a block's time · drag a background onto another to swap · Shift+drag a clip to slide it · Space play · Ctrl+wheel zoom</span>
     </div>
@@ -136,6 +145,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 <div id="login"><div><b>GitHub key</b><div class="note">The same key your wall uses (it's shared on this site). Paste it once.</div><input id="tok" type="password" placeholder="github_pat_…"><button id="tokok" class="big">Use key</button></div></div>
 <script src="../lib/mp4-muxer.js"></script>
 <!-- always the newest editor code: GitHub Pages lets browsers keep files for 10 minutes, so a plain reload could run an old copy -->
-<script>document.write('<script src="studio.js?v=' + Date.now() + '"><\/script>');</script>
+<script>document.write('<script src="studio.js?v=' + Date.now() + '"><\/script><script src="sound.js?v=' + Date.now() + '"><\/script>');</script>
+<script>addEventListener("load", () => { const w = () => { if (typeof toggleSoundMode !== "function" || !document.getElementById("sndmode")) return setTimeout(w, 200); document.getElementById("sndmode").onclick = () => toggleSoundMode(); document.getElementById("sndexp").onclick = () => exportSound(); }; w(); });</script>
 </body>
 </html>

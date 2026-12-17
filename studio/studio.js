@@ -328,9 +328,9 @@ async function syncAux() {
   }
 }
 let PLAYSEG = 0;
-function seek(t) { T = Math.max(0, Math.min(END(), t)); if (!keepAt(T)) T = SRC(OUT(T)); PLAYSEG = Math.max(0, segOf(T)); vTake.currentTime = T; syncAux(); placePlayhead(); draw(); }
-function play() { if (!keepAt(T)) seek(ED.keep[0][0]); PLAYSEG = Math.max(0, segOf(T)); playing = true; vTake.play(); syncAux(); $("play").textContent = "Pause"; }
-function pause() { playing = false; vTake.pause(); syncAux(); $("play").textContent = "Play"; }
+function seek(t) { T = Math.max(0, Math.min(END(), t)); if (!keepAt(T)) T = SRC(OUT(T)); PLAYSEG = Math.max(0, segOf(T)); vTake.currentTime = T; syncAux(); placePlayhead(); draw(); if (playing && typeof sndPlay === "function") sndPlay(); }
+function play() { if (!keepAt(T)) seek(ED.keep[0][0]); PLAYSEG = Math.max(0, segOf(T)); playing = true; vTake.play(); syncAux(); $("play").textContent = "Pause"; if (typeof sndPlay === "function") sndPlay(); }
+function pause() { playing = false; vTake.pause(); syncAux(); $("play").textContent = "Play"; if (typeof sndStop === "function") sndStop(); }
 vTake.addEventListener("seeked", () => draw()); vAlpha.addEventListener("seeked", () => draw());
 function loop() {
   if (playing) {
@@ -370,7 +370,7 @@ function change(fn, label) {
 }
 function undo() { if (!UNDO.length) return; REDO.push(JSON.stringify(ED)); ED = JSON.parse(UNDO.pop()); dirty = true; autosave(); renderCapPanel(true); loadRunner(); renderTL(); renderInsp(); checks(); draw(); msg("Undone"); }
 function redo() { if (!REDO.length) return; UNDO.push(JSON.stringify(ED)); ED = JSON.parse(REDO.pop()); dirty = true; autosave(); renderCapPanel(true); renderTL(); renderInsp(); checks(); draw(); msg("Redone"); }
-const listOf = kind => kind === "bg" ? ED.bg : kind === "him" ? ED.him : kind === "cap" ? ED.captions : ED.takeovers;
+const listOf = kind => kind === "bg" ? ED.bg : kind === "him" ? ED.him : kind === "cap" ? ED.captions : kind === "mus" ? (ED.music = ED.music || []) : kind === "sfx" ? (ED.sfx = ED.sfx || []) : ED.takeovers;
 const selItem = () => SEL ? listOf(SEL.kind)[SEL.i] : null;
 
 function splitAt() {
@@ -409,7 +409,7 @@ function checks() {
 }
 
 // ---------------------------------------------------------------- timeline
-const LANES = [["ruler", 20, ""], ["voice", 54, "Voice"], ["cap", 32, "Captions"], ["tk", 34, "Takeovers"], ["bg", 46, "Backgrounds"], ["him", 34, "You"]];
+const LANES = [["ruler", 20, ""], ["voice", 54, "Voice"], ["cap", 32, "Captions"], ["tk", 34, "Takeovers"], ["bg", 46, "Backgrounds"], ["him", 34, "You"], ["mus", 20, "Music"], ["sfx", 18, "SFX"]];   // sound.js setLanes() resizes these
 // The timeline shows the reel as it will play: parts of the take that were ripple-deleted are gone and everything after slides left.
 // Items keep SOURCE times (seconds of the take); OUT/SRC convert. ED.keep = the parts of the take that stay.
 // sections of the take play in ED.keep's order (they can be moved around); a time inside a cut maps to where the next part (by take time) starts
@@ -546,6 +546,7 @@ function renderTL() {
       else { if (src) insertImage(i, z, src); else if (e.dataTransfer.files.length) dropFiles(e.dataTransfer.files, i, z); } };
     lane.bg.appendChild(d);
   });
+  if (typeof renderSoundLanes === "function") renderSoundLanes(lane);
   ED.him.forEach((x, i) => { const d = blk("him", i, x.s, x.e, "youb", x.mode === "full" ? "full frame (camera)" : `size ${x.scale} · x ${x.x}`); handles(d, "him", i, i > 0, false); lane.him.appendChild(d); });
   const ph = document.createElement("div"); ph.id = "ph"; content.appendChild(ph); placePlayhead();
   drawRange();
@@ -693,6 +694,7 @@ function slider(label, val, min, max, step, on) {
 let tlTimer = null; const renderTLSoon = () => { clearTimeout(tlTimer); tlTimer = setTimeout(renderTL, 250); };
 function renderInsp() {
   const box = $("insp"), it = selItem();
+  if (it && (SEL.kind === "mus" || SEL.kind === "sfx")) { soundInsp(box, it); return; }
   if (!it) {
     box.innerHTML = capStyleUI() + youUI(null) + credUI() + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
@@ -1012,6 +1014,7 @@ async function showSource() {
   const g = $("libgrid"), more = $("libmore"); $("srchrow").style.display = SRCMODE === "search" ? "" : "none";
   $("ytshorts").style.display = SRCMODE === "yt" ? "" : "none"; $("srchrow").style.display = SRCMODE === "search" || SRCMODE === "yt" ? "" : "none";
   if (SRCMODE === "reel") { more.innerHTML = ""; return buildLib(); }
+  if (SRCMODE === "snd") { $("srchrow").style.display = "none"; return showSounds(); }
   g.innerHTML = ""; more.innerHTML = "";
   if (SRCMODE === "yt") { YTR.forEach(e => g.appendChild(ytTile(e))); if (!YTR.length) more.innerHTML = `<span class="src">Type keywords and press Enter: your laptop searches YouTube (20-40 s). Click a result to pick the part you want.</span>`; return; }
   let list = SRCMODE === "lib" ? await loadLib() : SRCH; if (GIFONLY) list = list.filter(isGif);
@@ -1068,7 +1071,7 @@ function clipPicker(e) {   // watch it, set In/Out, Get clip
   ov.innerHTML = `<div><div class="row" style="justify-content:space-between"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.title}</b><button id="ytX">Close</button></div>
     <div id="ytp" class="pl${e.short ? " short" : ""}"></div>
     <div class="row" style="margin-top:8px"><button id="ytIn">Set In</button><span class="t" id="ytA">0:00.0</span><button id="ytOut">Set Out</button><span class="t" id="ytB"></span><span class="t" id="ytL"></span>
-      <button id="ytPrev">Play In→Out</button><span style="flex:1"></span><button id="ytGet" class="big">Get clip</button></div>
+      <button id="ytPrev">Play In→Out</button><span style="flex:1"></span><button id="ytSnd" title="Audio only, into Sounds">Get as sound</button><button id="ytGet" class="big">Get clip</button></div>
     <div class="note">${e.channel} · the clip goes into your reel as a background (credited "${e.channel} · YouTube"). Keep it short: under ~20 s.</div></div>`;
   document.body.appendChild(ov);
   const show = () => { $("ytA").textContent = fmt(A); $("ytB").textContent = fmt(B); $("ytL").textContent = `= ${(B - A).toFixed(1)} s`; }; show();
@@ -1082,6 +1085,7 @@ function clipPicker(e) {   // watch it, set In/Out, Get clip
     if (B - A > 60 && !confirm(`${(B - A).toFixed(0)} s is long for a background. Get it anyway?`)) return;
     player.pauseVideo(); ov.remove(); getClip(e, A, B);
   };
+  $("ytSnd").onclick = () => { player.pauseVideo(); ov.remove(); getSound(e, A, B); };
 }
 // one clip: the laptop downloads only A..B, it lands in Clips & images (+ Drive), with a progress card and a notification.
 // Also called by the SYMBIOZE picker extension from youtube.com (window.studio.fetchClip).
@@ -1401,5 +1405,5 @@ async function boot() {
 }
 window.studio = { renderHimLayer, get ED() { return ED; }, seek, draw, get T() { return T; }, ANIM, IMGS,
   get ready() { return !!(ED && SHA); }, project: PROJ,
-  fetchClip(r) { getClip({ id: r.vid, title: r.title, channel: r.channel }, +r.a, +r.b); return true; } };   // for tests and the headless renderer
+  fetchClip(r) { (r.audio ? getSound : getClip)({ id: r.vid, title: r.title, channel: r.channel }, +r.a, +r.b); return true; } };   // for tests and the headless renderer
 boot();
