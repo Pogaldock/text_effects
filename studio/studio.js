@@ -757,10 +757,10 @@ async function renderCaptionLayer() {
   await w.headless.load(st); let last = null; RUNKEY = ""; RUN = null;   // the preview reloads at its small size afterwards
   const pk = document.createElement("canvas"); pk.width = CW * 2; pk.height = CH; const g = pk.getContext("2d");
   const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 2, height: CH }, fastStart: "in-memory" });
-  let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 8e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
+  let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 2.5e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
   if (!codec) { msg("This browser can't encode the caption layer"); return false; }
   const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg("Caption encode error: " + e.message) });
-  enc.configure({ codec, width: CW * 2, height: CH, bitrate: 8e6, framerate: FPS });
+  enc.configure({ codec, width: CW * 2, height: CH, bitrate: 2.5e6, framerate: FPS });
   const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing the captions with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
   const bar = ov.querySelector("i"), lab = ov.querySelector("span"), t0 = performance.now();
   for (let fi = 0; fi < NF; fi++) {
