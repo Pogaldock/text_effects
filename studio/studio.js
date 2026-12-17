@@ -159,7 +159,7 @@ let HIM_BOX = null, CAP_Y = 0;
 
 function cover(iw, ih) { const s = Math.max(W / iw, H / ih); return [iw * s, ih * s]; }
 function drawImageItem(it) {
-  const f = imgFrame(it.src, T - it.s + (it.in || 0));
+  const f = imgFrame(it.src, bgClock(it, T));
   ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H);
   if (!f) return; const im = f.d, iw = f.w, ih = f.h;
   const mode = it.crop ?? [.5, .5];
@@ -183,8 +183,8 @@ const HIMLOOK = () => ({ move: 0, ...(ED.look.him || {}) });
 function himAt(t) {   // size/position of the cut-out at t, gliding from the previous block over "move" seconds (same maths as reel.py him_at)
   const i = ED.him.findIndex(x => x.s <= t && t < x.e), h = ED.him[i] || { scale: .6, x: .5 }, mv = HIMLOOK().move, p = ED.him[i - 1];
   const cur = { scale: h.scale ?? .56, x: h.x ?? .5, y: h.y || 0 };
-  if (!(mv > 0) || !p || p.mode === "full" || h.mode === "full" || t - h.s >= mv) return cur;
-  const k = (t - h.s) / mv, e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+  if (!(mv > 0) || !p || p.mode === "full" || h.mode === "full" || CLK(h.s, t) >= mv) return cur;
+  const k = CLK(h.s, t) / mv, e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
   return { scale: p.scale + (cur.scale - p.scale) * e, x: p.x + (cur.x - p.x) * e, y: (p.y || 0) + (cur.y - (p.y || 0)) * e };
 }
 function drawHim(scale, xc, lift = 0) {
@@ -299,7 +299,7 @@ function draw() {
   const tk = activeTk(T);
   if (tk) {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-    if (tk.fx) { if (TKRUN.key === JSON.stringify(tk.fx) && TKRUN.w) { TKRUN.w.headless.frame((T - tk.s) / tk.dur * tkSpan(tk, TKRUN.D) + (tk.offset || 0)); ctx.drawImage(TKRUN.w.E.cv, 0, 0, W, H); } else loadTk(tk); }
+    if (tk.fx) { if (TKRUN.key === JSON.stringify(tk.fx) && TKRUN.w) { TKRUN.w.headless.frame(CLK(tk.s, T) / tk.dur * tkSpan(tk, TKRUN.D) + (tk.offset || 0)); ctx.drawImage(TKRUN.w.E.cv, 0, 0, W, H); } else loadTk(tk); }
     else { const v = TKV[tk.clip]; if (v && v.readyState >= 2) ctx.drawImage(v, 0, 0, W, H); }
     { const g = himAt(T); drawHim(g.scale, g.x, g.y); } finish(ED.look.takeover_filter); if (tk.caps) drawCaption(); return;
   }
@@ -321,7 +321,7 @@ async function syncAux() {
   const tk = activeTk(T);
   for (const [c, v] of Object.entries(TKV)) if (!tk || tk.fx || tk.clip !== c) { if (!v.paused) v.pause(); }
   if (tk && !tk.fx) {
-    const v = await tkVid(tk.clip), rate = tkSpan(tk) / tk.dur, want = (tk.offset ?? .15) + (T - tk.s) * rate, hold = !playing;
+    const v = await tkVid(tk.clip), rate = tkSpan(tk) / tk.dur, want = (tk.offset ?? .15) + CLK(tk.s, T) * rate, hold = !playing;
     if (Math.abs(v.playbackRate - rate) > .01) v.playbackRate = Math.min(16, Math.max(.0625, rate));
     if (hold) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .03) v.currentTime = Math.max(0, want); }
     else { if (Math.abs(v.currentTime - want) > .2) v.currentTime = Math.max(0, want); if (v.paused) v.play().catch(() => {}); }
@@ -416,6 +416,15 @@ const LANES = [["ruler", 20, ""], ["voice", 54, "Voice"], ["cap", 32, "Captions"
 const OUT = t => { let o = 0; for (const [a, b] of ED.keep) { if (a <= t && t < b) return o + t - a; o += b - a; }
   let best = null, ob = 0, o2 = 0; for (const [a, b] of ED.keep) { if (a >= t && (best === null || a < best)) { best = a; ob = o2; } o2 += b - a; } return best === null ? OUTLEN() : ob; };
 const SRC = o => { for (const [a, b] of ED.keep) { if (o < b - a) return a + o; o -= b - a; } return ED.keep.at(-1)[1]; };
+// Clocks inside blocks run on REEL time: a clip/GIF/takeover starts from its beginning where it first shows, and plays on
+// smoothly across your cuts instead of skipping what was cut. A block split from the same clip (same picture, touching)
+// carries on from the first part. pipeline/compositor/reel.py does the same (clock / bg_clock): keep them in step.
+const CLK = (s, t) => Math.max(0, OUT(t) - OUT(s));
+function bgClock(it, t) {
+  let i = ED.bg.indexOf(it), h = it;
+  while (i > 0 && ED.bg[i - 1].src === h.src && Math.abs(ED.bg[i - 1].e - h.s) < 1e-3) { i--; h = ED.bg[i]; }
+  return CLK(h.s, t) + (h.in || 0);
+}
 const OUTLEN = () => ED.keep.reduce((n, [a, b]) => n + b - a, 0);
 const TAKELEN = () => ED.len || vTake.duration || ED.keep.at(-1)[1];
 const X = t => OUT(t) * PXS, TX = x => SRC(Math.max(0, x) / PXS);
@@ -1034,7 +1043,7 @@ async function laptopJob(req, label, card) {
     if (card) { const p = await gh(`contents/results/${req.id}.progress.json?ref=studio-results`, { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" });
       if (p.ok) { const q = await p.json(); last = q.pc; card.set(q.pc, q.text); } else card.set(Math.min(8, last + 1), s > 75 ? "waiting… is the laptop on, its runner open?" : `waiting for your laptop (${s} s)`); }
     else msg(`${label}: your laptop is on it (${s} s)` + (s > 75 ? " · is the laptop on and its runner open?" : ""));
-    if (s > 600) throw new Error("no answer from the laptop after 10 min");
+    if (s > (req.kind === "himfx" ? 2400 : 600)) throw new Error(`no answer from the laptop after ${req.kind === "himfx" ? 40 : 10} min`);
   }
 }
 async function searchYT(q) { const j = await laptopJob({ kind: "search", q, shorts: YTSHORT }, `Searching YouTube for "${q}"`); msg(`${j.items.length} YouTube results`); return j.items; }
@@ -1151,7 +1160,7 @@ async function renderCaptionLayer() {
     const t = SRC(fi / FPS); g.fillStyle = "#000"; g.fillRect(0, 0, CW * 3, CH);
     const tk = activeTk(t);
     if (tk && tk.fx) { const key = JSON.stringify(tk.fx); if (tkLoaded !== key) { D = (await w2.headless.load(await resolveFin(w2, fxState(tk.fx, CW, false)))).duration || 1; tkLoaded = key; }
-      w2.headless.frame((t - tk.s) / tk.dur * tkSpan(tk, D) + (tk.offset || 0)); g.drawImage(w2.E.cv, 0, 0, CW, CH); }
+      w2.headless.frame(CLK(tk.s, t) / tk.dur * tkSpan(tk, D) + (tk.offset || 0)); g.drawImage(w2.E.cv, 0, 0, CW, CH); }
     const c = fx && (!tk || tk.caps) ? capAt(t) : null;
     if (c) {
       if (!capLoaded) { await w.headless.load(await resolveFin(w, { ...fxState(fx, CW, true), text: "WORD" })); capLoaded = true; last = null; }
@@ -1188,6 +1197,11 @@ async function render() {
   if (ISSUES.some(x => x.m !== "image without a credit" && !x.m.startsWith("on screen only")) && !confirm(`${ISSUES.length} rule problems. Render anyway?`)) return;
   if (!(await save())) return;
   if (needsLayer() && !(await renderCaptionLayer())) return;
+  if (HIMFX().preset !== "Off" && HIMFX().amount > 0) {   // the filter on you: made at full size on the laptop's graphics chip (pipeline/studio/him_fx.py)
+    const card = dlCard(`Filter on you: ${HIMFX().preset}`);
+    try { const j = await laptopJob({ kind: "himfx", project: PROJ }, "Filtering you on your laptop", card); card.done(true, j.cached ? "already up to date" : `ready (${j.seconds} s)`); }
+    catch (e) { card.done(false, e.message); msg("Filter on you failed: " + e.message + ". Render stopped."); return; }
+  }
   msg("Starting the render on GitHub…");
   let sha = null; const r0 = await gh(`contents/reels/${PROJ}/render-request.json?ref=main`); if (r0.ok) sha = (await r0.json()).sha;
   try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio", captions: needsLayer() ? `captions:${PROJ}/captions.mp4` : null }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
