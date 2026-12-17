@@ -739,6 +739,7 @@ async function buildLib() {
     const im = document.createElement("img"); im.draggable = true; im.title = n; im.dataset.n = n; g.appendChild(im);
     media("thumbs/" + n + ".jpg").then(u => { if (u) { im.src = u; THUMB[n] = u; document.querySelectorAll(`.bgb`).forEach(() => {}); } });
     im.ondragstart = e => e.dataTransfer.setData("text/studio-img", n);
+    if (/\.gif$/i.test(n)) { im.title = n + " (GIF: hover to play)"; im.onmouseenter = () => media("imgs/" + n).then(u => { if (u && im.matches(":hover")) im.src = u; }); im.onmouseleave = () => { if (THUMB[n]) im.src = THUMB[n]; }; }
     im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, n); else msg("Select a background block first, or drag the image onto one"); };
   }
   setTimeout(renderTL, 1500);
