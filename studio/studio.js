@@ -1269,15 +1269,17 @@ async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no
       const pump = F => { while (F.i <= F.end && F.d.decodeQueueSize < 8 && got[F.tag].size < 6) { const x = F.V.samples[F.i++]; F.d.decode(new EncodedVideoChunk({ type: x.is_sync ? "key" : "delta", timestamp: Math.round(x.cts / x.timescale * 1e6), duration: Math.round(x.duration / x.timescale * 1e6), data: x.data })); } if (F.i > F.end && !F.flushed) { F.flushed = true; F.p = F.d.flush(); } };
       while (next < ks.length) {
         pump(fT); pump(fA); if (encErr) throw encErr;
-        const [f, k, t] = ks[next], ft = got.T.get(k), fa = got.A.get(k);
-        if (!(ft && fa)) { if (fT.flushed && fA.flushed) { await Promise.all([fT.p, fA.p]); if (!got.T.get(k) || !got.A.get(k)) { // a frame the files don't have: repeat the last one
-              const lt = [...got.T.keys()].filter(x => x < k).pop(), la = [...got.A.keys()].filter(x => x < k).pop(); if (lt === undefined || la === undefined) throw new Error("missing frame " + k);
-              got.T.set(k, got.T.get(lt).clone()); got.A.set(k, got.A.get(la).clone()); } } else { await tick(); } continue; }
+        // phone video has uneven frame times: use the decoded frame nearest to this reel frame (like ffmpeg does for the render)
+        const [f, k, t] = ks[next], pick = (M, F) => { let best = null, bd = 1e9, past = false; for (const kk of M.keys()) { if (kk >= k) past = true; const d = Math.abs(kk - k); if (d < bd) { bd = d; best = kk; } } return (past || F.flushed) && best !== null ? M.get(best) : null; };
+        for (const M of [got.T, got.A]) { const below = [...M.keys()].filter(x => x < k).sort((x, y) => x - y); for (const kk of below.slice(0, -1)) { M.get(kk).close(); M.delete(kk); } }   // only the nearest earlier frame is worth keeping
+        if (fT.flushed && fA.flushed) await Promise.all([fT.p, fA.p]);
+        const ft = pick(got.T, fT), fa = pick(got.A, fA);
+        if (!(ft && fa)) { if (fT.flushed && fA.flushed && !got.T.size && !got.A.size) throw new Error("no video frames near " + k); await tick(); continue; }
         MG.run(ft, fa, isFull(t) ? 1 : 0);
         HW.headless.filterFrame(MG.c, fin, t, CW, CH, false);
         PK.run(HE.cv, null);
         const vf = new VideoFrame(pk, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: f % 30 === 0 }); vf.close();
-        for (const M of [got.T, got.A]) for (const [kk, fr] of M) if (kk <= k) { fr.close(); M.delete(kk); }
+        const keepT = ft, keepA = fa; for (const M of [got.T, got.A]) for (const [kk, fr] of M) if (kk < k && fr !== keepT && fr !== keepA) { fr.close(); M.delete(kk); }
         next++; while (enc.encodeQueueSize > 6) await tick();
         if (f % 15 === 0) { const el = (performance.now() - t0) / 1000, eta = el / (f + 1) * (NF - f - 1); say(20 + 70 * f / NF, `frame ${f} of ${NF} · about ${Math.ceil(eta)} s left`); await tick(); }
       }
