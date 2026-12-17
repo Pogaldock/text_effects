@@ -68,13 +68,18 @@ input[type=color]{width:100%;height:26px;border:1px solid var(--line);border-rad
 label.file{cursor:pointer;display:inline-block}label.file input{display:none}
 .note{color:var(--dim);font-size:11.5px;margin:6px 0 0}
 @media(max-width:1000px){html,body{overflow:auto}.app{grid-template-columns:1fr;height:auto}#fxlist{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}.stage{height:68vh}}
+.tabs button{font-size:12.5px!important;padding-left:6px!important;padding-right:6px!important}
+.tabs button i{font-style:normal;display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#2a2a2e;font-size:10px;margin-right:5px;vertical-align:1px}
+.tabs button.on i{background:var(--acc);color:#000}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 10px}.chips button{background:#18181b;border:1px solid var(--line);border-radius:20px;padding:4px 10px;font-size:12px;cursor:pointer;color:inherit}
+.chips button.on{border-color:var(--acc);background:#230f0c}.sw{font-size:12px;font-weight:400;margin-left:8px;cursor:pointer}
 </style>
 </head>
 <body>
 <div class="app">
   <nav class="list">
     <h1>TEXT EFFECTS</h1>
-    <p>Pick an effect. It plays your text in the middle.</p>
+    <p><b>1</b> Pick a base effect, then work through the steps on the right: <b>2</b> text, <b>3</b> tweak (and the timing strip under the picture), <b>4</b> colour, <b>5</b> finish, <b>6</b> save.</p>
     <div id="fxlist"></div>
   </nav>
   <main class="stage">
@@ -85,7 +90,7 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
   </main>
   <aside class="side">
     <div class="tabs" role="tablist">
-      <button class="on" data-tab="t-text">Text</button><button data-tab="t-fx">Effect</button><button data-tab="t-look">Look</button><button data-tab="t-out">Save / Share</button>
+      <button class="on" data-tab="t-text"><i>2</i>Text</button><button data-tab="t-fx"><i>3</i>Tweak</button><button data-tab="t-look"><i>4</i>Colour</button><button data-tab="t-fin"><i>5</i>Finish</button><button data-tab="t-out"><i>6</i>Save</button>
     </div>
     <div style="min-height:0;display:grid">
     <section class="pane on" id="t-text">
@@ -113,6 +118,12 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
       <div id="lookCtl"></div>
       <p class="note">Transparent background: the PNG exports keep a see-through background, to drop the text over footage.</p>
     </section>
+    <section class="pane" id="t-fin">
+      <h2>Finish: the analog layer on top <label class="sw"><input type="checkbox" id="finOn"> on</label></h2>
+      <p class="note">Stays the same when you switch effects. Pick a starting point, then adjust.</p>
+      <div id="finPresets" class="chips"></div>
+      <div id="finCtl"></div>
+    </section>
     <section class="pane" id="t-out">
       <h2>Save a file</h2>
       <div class="row"><label for="exres">size</label><select id="exres"><option value="720">720 px</option><option value="1080" selected>1080 px</option><option value="1440">1440 px</option><option value="2160">2160 px (4K)</option></select><output></output></div>
@@ -131,6 +142,7 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
 <script src="lib/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script src="fxlib.js"></script>
+<script src="finish.js"></script>
 <script src="effects/batch1.js"></script>
 <script src="effects/batch2.js"></script>
 <script src="effects/batch3.js"></script>

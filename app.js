@@ -5,8 +5,7 @@ const $ = id => document.getElementById(id);
 const FONTS = ["Anton", "Antonio", "Archivo Black", "Inter", "Space Grotesk", "Space Mono", "Instrument Serif", "Unbounded", "Syne", "DM Serif Display", "Bebas Neue", "Oswald", "Barlow Condensed", "Source Sans 3", "Rubik Mono One", "Major Mono Display", "Pinyon Script", "UnifrakturMaguntia", "Grenze Gotisch", "Jacquard 24", "IBM Plex Mono"];
 const ASPECTS = { "9:16": [9, 16], "1:1": [1, 1], "4:5": [4, 5], "4:3": [4, 3], "16:9": [16, 9] };
 const DEF = { effect: "", text: "ETERNAL\nHUNGER", font: "Anton", weight: 400, italic: false, size: 0.16, leading: 0.95, tracking: 0, upper: true, margin: 0.88, offsetY: 0,
-  ink: "#ffffff", bg: "#000000", transparent: false, aspect: "9:16", preview: 720, exportRes: 1080, fps: 30, speed: 1, loops: 1, seed: 7, params: {},
-  film: 0.7, grain: 0.6, halation: 0.5, weave: 0.6, warmth: 0.6, vignette: 0.5, dither: 0, stepFps: 0 };
+  ink: "#ffffff", bg: "#000000", transparent: false, aspect: "9:16", preview: 720, exportRes: 1080, fps: 30, speed: 1, loops: 1, seed: 7, params: {}, stepFps: 0 };
 let S = JSON.parse(JSON.stringify(DEF));
 const mix3 = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
 const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -16,8 +15,8 @@ const P = () => ({ ...defaults(FX.byId[S.effect]), ...(S.params[S.effect] || {})
 // ---------- share: state <-> link ----------
 const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, "");
 const dec = s => JSON.parse(decodeURIComponent(escape(atob(s))));
-function shareState() { const fx = FX.byId[S.effect]; return { ...S, params: { [S.effect]: P() }, look: fx.look || undefined }; }
-function loadFromHash() { const m = location.hash.match(/#s=([^&]+)/); if (!m) return false; try { const o = dec(m[1]); S = { ...DEF, ...o, params: { ...o.params } }; return true; } catch (e) { return false; } }
+function shareState() { const fx = FX.byId[S.effect]; return { ...S, params: { [S.effect]: P() }, look: fx.look || undefined, fin: FIN }; }
+function loadFromHash() { const m = location.hash.match(/#s=([^&]+)/); if (!m) return false; try { const o = dec(m[1]); if (o.fin) FIN = { ...FINISH_DEF, ...o.fin }; delete o.fin; S = { ...DEF, ...o, params: { ...o.params } }; return true; } catch (e) { return false; } }
 let hashTimer; function writeHash() { clearTimeout(hashTimer); hashTimer = setTimeout(() => history.replaceState(null, "", "#s=" + enc(shareState())), 300); }
 
 // ---------- engine ----------
@@ -28,19 +27,19 @@ function size(short) { const [a, b] = ASPECTS[S.aspect]; return a < b ? [short, 
 function apply(short) {
   const [w, h] = size(short); E.setSize(w, h);
   E.ink = hex3(S.ink); E.inkHex = S.ink; E.atlasScale = (FX.byId[S.effect] || {}).atlasScale || 1; E.bg = hex3(S.bg); E.transparent = S.transparent; E.seed = S.seed; E.scale = Math.min(w, h) / 1080;
-  E.finish = { film: S.film, grain: S.grain, halation: S.halation, weave: S.weave, warmth: S.warmth, vignette: S.vignette, dither: S.dither };
+  E.finish = FIN;
   E.layout({ text: S.text || " ", font: S.font, weight: S.weight, italic: S.italic, size: S.size, leading: S.leading, tracking: S.tracking, upper: S.upper, margin: S.margin, offsetY: S.offsetY });
   E.clearPrev();
 }
 const fxDur = () => { const fx = FX.byId[S.effect]; const D = fx.phases ? TL(fx, P()).D * (fx.perLine ? Math.max(1, E.wordCount || 1) : 1) : (fx.duration || 3); return D / S.speed; };
-function renderAt(t) { if (S.stepFps > 0) t = Math.floor(t * S.stepFps + 1e-6) / S.stepFps; const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
+function renderAt(t) { E.finish = FIN; if (FIN.on && FIN.handFps > 0) t = handTime(t, FIN); else if (S.stepFps > 0) t = Math.floor(t * S.stepFps + 1e-6) / S.stepFps; const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
 
 // ---------- UI ----------
 const NICE = { size: "text size", leading: "line spacing", tracking: "letter spacing", margin: "max width", offsetY: "move up/down", upper: "UPPERCASE",
-  ink: "text colour", bg: "background", transparent: "transparent background", aspect: "frame shape", speed: "speed", seed: "variation", weight: "weight", italic: "italic", stepFps: "hand-animated fps", film: "analog look" };
+  ink: "text colour", bg: "background", transparent: "transparent background", aspect: "frame shape", speed: "speed", seed: "variation", weight: "weight", italic: "italic", stepFps: "hand-animated fps" };
 const nice = k => NICE[k] || k.replace(/([A-Z])/g, " $1").toLowerCase();
 function ctl(id, spec, val, label) {
-  const key = id.replace(/^(p|g)_/, ""), lab = `<label for="${id}">${label || nice(key)}</label>`;
+  const key = id.replace(/^(p|g|f)_/, ""), lab = `<label for="${id}">${label || nice(key)}</label>`;
   const tip = Array.isArray(spec) && typeof spec[4] === "string" ? `<span class="tip">${spec[4]}</span>` : "";
   if (typeof spec === "string" && spec[0] === "#") return `<div class="row">${lab}<input type="color" id="${id}" value="${val}"><output></output></div>`;
   if (spec === "bool") return `<div class="row">${lab}<input type="checkbox" id="${id}"${val ? " checked" : ""}><output></output></div>`;
@@ -64,7 +63,7 @@ function renderList() {
 }
 function selectFx(id, keepLook) {
   S.effect = id; const fx = FX.byId[id];
-  if (!keepLook) for (const k of ["film", "grain", "halation", "weave", "warmth", "vignette", "dither", "stepFps"]) S[k] = DEF[k];
+  if (!keepLook) S.stepFps = 0;
   if (!keepLook && fx.look) { const { text, ...rest } = fx.look; Object.assign(S, rest); if (!S.ownText && text) S.text = text; $("txt").value = S.text; } // the GIF's colours/font; your text stays once you've typed
   renderList(); renderParams(); renderGlobals(); dirtyLayout = true; t0 = performance.now(); E.clearPrev?.(); writeHash();
   $("fxname").textContent = fx.name; $("fxdesc").textContent = fx.desc || ""; tlSel = null; renderTimeline();
@@ -75,10 +74,19 @@ function renderParams() {
   bindInputs($("params"), k => P()[k], (k, v) => { (S.params[S.effect] = S.params[S.effect] || {})[k] = v; });
 }
 const TYPE = { weight: [100, 900, 400, 100], size: [0.03, 0.45, 0.16, 0.005], tracking: [-0.1, 0.4, 0, 0.005], leading: [0.6, 1.6, 0.95, 0.01], margin: [0.3, 1, 0.88, 0.01], offsetY: [-0.4, 0.4, 0, 0.005], upper: "bool", italic: "bool" };
-const LOOK = { ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1],
-  film: [0, 1, 0.7, 0.01, "overall analog / film look (0 = clean digital)"], grain: [0, 1.5, 0.6, 0.01, "film grain"], halation: [0, 1.5, 0.5, 0.01, "warm red glow bleeding around bright parts, like film"],
-  weave: [0, 2, 0.6, 0.01, "frame wobble, like film running through a gate"], warmth: [0, 1.5, 0.6, 0.01, "warm colour grade, soft highlights, lifted blacks"], vignette: [0, 1, 0.5, 0.01, "darker corners"],
-  dither: [0, 1, 0, 0.01, "flickering pixel dither (fewer colour steps)"], stepFps: [0, 30, 0, 1, "animate on fewer frames per second, like hand animation (0 = smooth)"] };
+const LOOK = { ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1] };
+// the finish is global: kept across effects and sessions (in this browser), and travels in share links
+let FIN = { ...FINISH_DEF }; try { Object.assign(FIN, JSON.parse(localStorage.getItem("finish") || "{}")); } catch (e) {}
+const saveFin = () => { try { localStorage.setItem("finish", JSON.stringify(FIN)); } catch (e) {} };
+function renderFinish() {
+  $("finOn").onchange = e => { FIN.on = e.target.checked; FIN.preset = FIN.on ? FIN.preset : "Off"; saveFin(); renderFinish(); writeHash(); };
+  $("finOn").checked = !!FIN.on;
+  $("finPresets").innerHTML = Object.keys(FINISH_PRESETS).map(k => `<button data-p="${k}" class="${FIN.preset === k ? "on" : ""}">${k}</button>`).join("");
+  $("finPresets").querySelectorAll("button").forEach(b => b.onclick = () => { const pr = FINISH_PRESETS[b.dataset.p]; FIN = { ...FIN, ...FINISH_DEF, ...pr, on: pr.on !== false, preset: b.dataset.p }; saveFin(); renderFinish(); writeHash(); });
+  $("finCtl").innerHTML = Object.entries(FINISH_UI).map(([k, sp]) => ctl("f_" + k, sp, FIN[k], FINISH_NICE[k])).join("");
+  $("finCtl").style.opacity = FIN.on ? 1 : .45;
+  bindInputs($("finCtl"), k => FIN[k], (k, v) => { FIN[k] = v; FIN.preset = ""; saveFin(); $("finPresets").querySelectorAll("button").forEach(b => b.classList.remove("on")); });
+}
 function renderGlobals() {
   const q = ($("fontq").value || "").toLowerCase();
   const mine = fontCat === "Mine", cats = FONT_CATS.filter(c => fontCat === "All" || mine || c === fontCat);
@@ -234,7 +242,7 @@ $("exseq").onclick = async () => {
 // ---------- headless hook (tools/render.py drives this) ----------
 window.headless = {
   loadImage(dataUrl) { return new Promise(r => { const im = new Image(); im.onload = () => { E.image = im; r(true); }; im.src = dataUrl; }); },
-  load(state) { loadGFonts(state.gfonts); const lk = (FX.byId[state.effect] || {}).look || {}; S = { ...DEF, ...lk, ...state, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return new Promise(r => setTimeout(r, (state.gfonts || []).length ? 1500 : 0)).then(() => document.fonts.load(`${S.weight} 80px "${S.font}"`)).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
+  load(state) { loadGFonts(state.gfonts); const lk = (FX.byId[state.effect] || {}).look || {}; FIN = { ...FINISH_DEF, ...(state.fin || {}) }; const st2 = { ...state }; delete st2.fin; S = { ...DEF, ...lk, ...st2, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return new Promise(r => setTimeout(r, (state.gfonts || []).length ? 1500 : 0)).then(() => document.fonts.load(`${S.weight} 80px "${S.font}"`)).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
   frame(t) { renderAt(t); return true; },
   effects() { return FX.list.map(f => ({ id: f.id, name: f.name, from: f.from, desc: f.desc, duration: f.duration, params: f.params, look: f.look })); },
 };
@@ -245,7 +253,7 @@ window.headless = {
   if (!S.effect || !FX.byId[S.effect]) S.effect = FX.list[0].id;
   $("txt").value = S.text;
   await Promise.all(FONTS.map(f => document.fonts.load(`400 60px "${f}"`).catch(() => {})));
-  selectFx(S.effect, fromHash);
+  selectFx(S.effect, fromHash); renderFinish();
   requestAnimationFrame(loop);
 })();
 

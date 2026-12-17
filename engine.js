@@ -228,7 +228,7 @@ class Engine {
   frame(fx, P, t, p) {
     this.time = t; this.p = p; this.freeAll();
     let res = fx.render(this, P, t, p) || this.tmp();
-    if (this.finish && this.finish.film > 0) res = F.analog(this, res, this.finish, t);
+    if (this.finish && this.finish.on && typeof F.finish === "function") res = F.finish(this, res, this.finish, t);
     // show on screen + keep as previous frame for trails
     this.run(`void main(){ o=texture(uA,vUv); }`, { uA: res }, null);
     this.run(`void main(){ o=texture(uA,vUv); }`, { uA: res }, this.prevT === this.prevA ? this.prevB : this.prevA);

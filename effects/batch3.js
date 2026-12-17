@@ -7,7 +7,7 @@ const layer = (E, t) => E.letters(() => ({}), t);
 // so edges seen side-on pile up into bright rims. Loose dust drifts in the volume. Depth grows from flat (readable) to deep and back.
 FX.register({ id: "point-scan", name: "3D point scan", from: "GIF #23", duration: 6,
   desc: "Your text or image becomes a lidar-style cloud of points in vertical scan lines: it sits flat and readable, grows into a deep 3D block, turns so the edges pile up into glowing rims, then flattens back.",
-  look: { bg: "#02070b", ink: "#a9dcff", font: "Archivo Black", weight: 400, upper: true, text: "SCAN", size: 0.2, aspect: "1:1", film: 0.6, halation: 0.9, grain: 0.5 },
+  look: { bg: "#02070b", ink: "#a9dcff", font: "Archivo Black", weight: 400, upper: true, text: "SCAN", size: 0.2, aspect: "1:1" },
   phases: [{ id: "flat", label: "flat, readable", dur: 1, ease: "linear" }, { id: "deepen", label: "grows deep", dur: 0.9, ease: "smooth" },
     { id: "turn", label: "turns", dur: 2.4, ease: "smooth+" }, { id: "flatten", label: "flattens", dur: 0.9, ease: "smooth" }, { id: "rest", label: "rest", dur: 0.8, ease: "linear" }],
   params: { depth: [0, 1.5, 0.7, 0.01, "how deep the block gets"], turn: [0, 12.57, 6.283, 0.01, "how far it turns (6.28 = one full turn)"], sway: [0, 1, 0.35, 0.01, "extra wobble while it turns"],
@@ -254,7 +254,7 @@ FX.register({ id: "wave-capsule", name: "Lens ring readout", from: "GIF #21", du
 // it's taken apart in reverse, hard cut back to the black squiggle.
 FX.register({ id: "stencil-build", name: "Stencil build", from: "GIF #27", duration: 7.8,
   desc: "On black, a thick acid-yellow squiggle wriggles; hard cut to yellow and your word gets built out of black stencil pieces a few strokes at a time, pieces flicker during the hold, then it comes apart in reverse and cuts back to the squiggle.",
-  look: { bg: "#000000", ink: "#d4ea00", font: "Rubik Mono One", weight: 400, upper: true, text: "NOISE", size: 0.28, aspect: "1:1", stepFps: 12, film: 0.35, warmth: 0.15 },
+  look: { bg: "#000000", ink: "#d4ea00", font: "Rubik Mono One", weight: 400, upper: true, text: "NOISE", size: 0.28, aspect: "1:1", stepFps: 12 },
   phases: [{ id: "black", label: "black", dur: 0.4, ease: "linear" }, { id: "squig", label: "squiggle", dur: 1.3, ease: "linear" }, { id: "build", label: "builds up", dur: 0.9, ease: "slow start" },
     { id: "hold", label: "hold (pieces flicker)", dur: 2.4, ease: "linear" }, { id: "unbuild", label: "comes apart", dur: 1.0, ease: "fast start" }, { id: "squig2", label: "squiggle", dur: 1.4, ease: "linear" },
     { id: "black2", label: "black", dur: 0.4, ease: "linear" }],
@@ -291,7 +291,7 @@ FX.register({ id: "stencil-build", name: "Stencil build", from: "GIF #27", durat
 // Pale paper grey, soft dark ink.
 FX.register({ id: "squash-scan", name: "Scanner squash", from: "GIF #10", duration: 1.6,
   desc: "Like a flatbed scanner dragged over moving letters: every frame jump-cuts to new panels where crops of your word are stretched very wide, squashed, doubled and going out of focus, soft dark ink on pale grey.",
-  look: { bg: "#e0e1e1", ink: "#0b0b0b", font: "Inter", weight: 600, upper: false, text: "scan", size: 0.42, aspect: "4:3", film: 0.7, grain: 0.8, warmth: 0.05, halation: 0.1 },
+  look: { bg: "#e0e1e1", ink: "#0b0b0b", font: "Inter", weight: 600, upper: false, text: "scan", size: 0.42, aspect: "4:3" },
   params: { fps2: [2, 30, 12, 1, "new composition this many times a second"], stretch: [1, 40, 5, 0.1, "how wide the crops get stretched"], squash: [0, 1, 0.5, 0.01, "vertical squash / doubling"],
     panels: [1, 4, 3, 1, "most panels per frame"], focus: [0, 1, 0.7, 0.01, "out-of-focus falloff"], warp: [0, 1, 0.6, 0.01, "uneven scan speed"] },
   render(E, P, t) {
