@@ -300,6 +300,24 @@ window.headless = {
   // Reel Studio captions: swap the words without reloading the effect (fast), and read the current design back
   setText(t) { if (S.text === t) return; S.text = t; apply(S.exportRes); },
   state() { const o = shareState(); delete o.text; return JSON.parse(JSON.stringify(o)); },
+  // Reel Studio "filter on you": run a finish preset on any picture (canvas or video frame), no effect.
+  // fin = finish settings (or {preset, amount}); straight = opaque output with plain colours (for encoding).
+  presets() { return Object.keys(FINISH_PRESETS); },
+  finFor(preset, amount = 1) {
+    const base = { ...FINISH_DEF, ...(FINISH_PRESETS[preset] || {}), on: preset !== "Off" && amount > 0, textOnly: 0 };
+    for (const k of ["focus", "cnoise", "scatter", "stipple", "tv", "grain", "halation", "bloom", "warmth", "fade", "tape", "round", "dither", "soft", "vignette", "weave", "flicker", "boil"]) if (typeof base[k] === "number") base[k] *= amount;
+    return base;
+  },
+  filterFrame(src, fin, t, w, h, straight) {
+    busy = true; E.setSize(w, h); E.transparent = !straight; E.scale = Math.min(w, h) / 1080; E.finish = fin; E.time = t; E.freeAll();
+    const gl = E.gl, tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
+    let res = E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.rgb*c.a,c.a); }`, { uA: tex });
+    if (fin && fin.on) res = F.finish(E, res, fin, t);
+    E.run(straight ? `void main(){ vec4 c=texture(uA,vUv); o=vec4(c.a>.004?c.rgb/c.a:vec3(0),1.); }` : `void main(){ o=texture(uA,vUv); }`, { uA: res }, null);
+    gl.deleteTexture(tex); return true;
+  },
   effects() { return FX.list.map(f => ({ id: f.id, name: f.name, from: f.from, desc: f.desc, duration: f.duration, params: f.params, look: f.look })); },
 };
 

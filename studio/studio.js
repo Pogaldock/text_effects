@@ -199,8 +199,23 @@ function drawHim(scale, xc, lift = 0) {
   yctx.globalCompositeOperation = "copy"; yctx.drawImage(vTake, 0, 0, W, H);
   yctx.globalCompositeOperation = "destination-in"; yctx.drawImage(maskC, 0, 0); yctx.globalCompositeOperation = "source-over";
   const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh - lift * H;
-  ctx.drawImage(youC, bx, by, bw, bh, px, py, nw, nh);
+  ctx.drawImage(himFx(youC), bx, by, bw, bh, px, py, nw, nh);
   HIM_BOX = { px, py, nw, nh };
+}
+// ---- the filter on you: a finish preset from the effects site, run by a hidden copy of it (same shaders as the site).
+// look.himfx = {preset, amount}. The render does the same on the laptop's graphics chip (pipeline/studio/him_fx.py).
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const HIMFX = () => ({ preset: "Off", amount: 1, ...(ED.look.himfx || {}) });
+const himrun = document.createElement("iframe"); himrun.style.cssText = "position:fixed;left:-3000px;top:0;width:600px;height:1000px;border:0"; document.body.appendChild(himrun);
+let HW = null, HE = null, HFIN = null, HKEY = "", HLOADING = false, HPRESETS = null;
+function himWin() { if (HW || HLOADING) return; HLOADING = true; himrun.src = "../index.html#view=1";
+  const chk = () => { const w = himrun.contentWindow; if (w && w.headless && w.headless.filterFrame && w.FX && w.FX.list.length) { HW = w; HE = w.eval("E"); HPRESETS = w.headless.presets(); HLOADING = false; if (!selItem() || SEL.kind === "him") renderInsp(); draw(); } else setTimeout(chk, 150); };
+  himrun.onload = chk; }
+function himFx(src) {   // returns the filtered picture of you (or src untouched when the filter is off / not loaded yet)
+  const f = HIMFX(); if (f.preset === "Off" || !(f.amount > 0)) return src;
+  if (!HW) { himWin(); return src; }
+  const key = f.preset + "|" + f.amount; if (key !== HKEY) { HKEY = key; HFIN = HW.headless.finFor(f.preset, f.amount); }
+  try { HW.headless.filterFrame(src, HFIN, T, W, H, false); return HE.cv; } catch (e) { console.warn("him filter", e); return src; }
 }
 let FI = 0;
 function finish(k) {   // preview of the subtle finish: colour speckle + vignette (halation only shows in the render)
@@ -286,10 +301,10 @@ function draw() {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     if (tk.fx) { if (TKRUN.key === JSON.stringify(tk.fx) && TKRUN.w) { TKRUN.w.headless.frame((T - tk.s) / tk.dur * tkSpan(tk, TKRUN.D) + (tk.offset || 0)); ctx.drawImage(TKRUN.w.E.cv, 0, 0, W, H); } else loadTk(tk); }
     else { const v = TKV[tk.clip]; if (v && v.readyState >= 2) ctx.drawImage(v, 0, 0, W, H); }
-    drawHim(.42, tk.him_x); finish(ED.look.takeover_filter); if (tk.caps) drawCaption(); return;
+    { const g = himAt(T); drawHim(g.scale, g.x, g.y); } finish(ED.look.takeover_filter); if (tk.caps) drawCaption(); return;
   }
   const b = find(ED.bg, T), hm = find(ED.him, T) || { mode: "cutout", scale: .6, x: .5 };
-  if ((b && b.src === "camera") || hm.mode === "full") { if (vTake.readyState >= 2) ctx.drawImage(vTake, 0, 0, W, H); HIM_BOX = null; finish(ED.look.filter); }
+  if ((b && b.src === "camera") || hm.mode === "full") { if (vTake.readyState >= 2) { yctx.globalCompositeOperation = "copy"; yctx.drawImage(vTake, 0, 0, W, H); yctx.globalCompositeOperation = "source-over"; ctx.drawImage(himFx(youC), 0, 0); } HIM_BOX = null; finish(ED.look.filter); }
   else {
     if (!b || b.src === "black") { ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H); } else drawImageItem(b);
     const g = himAt(T); drawHim(g.scale, g.x, g.y); finish(ED.look.filter);
@@ -673,7 +688,7 @@ function renderInsp() {
     box.innerHTML = capStyleUI() + youUI(null) + credUI() + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
       `<div class="note">Click any block on the timeline to change it. Everything slides freely; edges stick to a word only when you're right next to one (hold Alt to stop that).</div>`;
-    wireCapStyle(); wireCred(); return;
+    wireCapStyle(); wireCred(); wireYou(); return;
   }
   if (SEL.kind === "cap") {
     box.innerHTML = `<h3>Caption · ${fmt(it.s)} to ${fmt(it.e)}</h3>
@@ -720,7 +735,7 @@ function renderInsp() {
       `<div class="note">Resizing stretches what's shown (now ${span.toFixed(2)} s of the ${live ? "effect" : "clip"}, ${(span / it.dur).toFixed(2)}× speed).</div>
       <div class="row"><div class="seg"><button id="tkWhole">play the whole ${live ? "effect" : "clip"}</button><button id="tkReal">normal speed</button></div></div>` +
       `<div class="row"><label>captions</label><div class="seg"><button id="tkCaps" class="${it.caps ? "on" : ""}">${it.caps ? "on top of it" : "hidden by it"}</button></div></div>` +
-      slider(`start into ${live ? "effect" : "clip"} (s)`, it.offset ?? (live ? 0 : .15), 0, 4, .05, v => it.offset = +v.toFixed(2)) + slider("you left–right", it.him_x, 0, 1, .01, v => it.him_x = +v.toFixed(3));
+      slider(`start into ${live ? "effect" : "clip"} (s)`, it.offset ?? (live ? 0 : .15), 0, 4, .05, v => it.offset = +v.toFixed(2)) + `<div class="note">You keep your size and place from the You panel here too.</div>`;
     if ($("clip")) $("clip").onchange = e => change(() => { it.clip = e.target.value; const o = ED.takeovers.find(x => x.clip === it.clip && x !== it); if (o) { it.effect = o.effect; it.text = o.text; } }, "Clip changed");
     if ($("tkText")) $("tkText").onchange = e => change(() => { it.fx = { ...it.fx, text: e.target.value }; }, "Takeover text changed");
     if ($("tkClip")) $("tkClip").onclick = e => { e.preventDefault(); change(() => { delete it.fx; delete it.span; it.offset = .15; }, "Back to the rendered clip"); };
@@ -736,15 +751,25 @@ function renderInsp() {
 
 let YOUALL = true;   // the You sliders change every cut-out block, or just the one selected
 function youUI(it) {
+  if (!it) it = ED.him.find(h => h.s <= T && T < h.e && h.mode !== "full") || null;   // whole-reel panel: "this block" = the one under the playhead
   const ref = it || ED.him.find(h => h.mode !== "full") || { scale: .56, x: .5 }, set = (k, v) => { for (const h of (YOUALL || !it ? ED.him.filter(h => h.mode !== "full") : [it])) h[k] = v; };
   return `<h3 style="margin-top:12px">You${it ? "" : " (all clips)"}</h3>` +
-    (it ? `<div class="row"><label>change</label><div class="seg"><button id="youAll" class="${YOUALL ? "on" : ""}">all cut-outs</button><button id="youOne" class="${YOUALL ? "" : "on"}">this block</button></div></div>` : "") +
+    (true ? `<div class="row"><label>change</label><div class="seg"><button id="youAll" class="${YOUALL ? "on" : ""}">all cut-outs</button><button id="youOne" class="${YOUALL ? "" : "on"}">this block</button></div></div>` : "") +
     slider("size", ref.scale ?? .56, .2, 1.2, .01, v => set("scale", +v.toFixed(3))) + slider("left–right", ref.x ?? .5, 0, 1, .01, v => set("x", +v.toFixed(3))) +
     slider("height (lift)", ref.y || 0, -.3, .6, .01, v => set("y", +v.toFixed(3))) +
     slider("move speed (s, 0 = cut)", HIMLOOK().move, 0, 2, .05, v => ED.look.him = { ...HIMLOOK(), move: +v.toFixed(2) }) +
-    `<div class="note">Move speed = how long you glide from one block's size/place to the next (all blocks). Or drag yourself on the picture; scroll on yourself to resize.</div>`;
+    himFxUI() + `<div class="note">Move speed = how long you glide from one block's size/place to the next (all blocks). Or drag yourself on the picture; scroll on yourself to resize.</div>`;
 }
-function wireYou() { if ($("youAll")) { $("youAll").onclick = () => { YOUALL = true; renderInsp(); }; $("youOne").onclick = () => { YOUALL = false; renderInsp(); }; } }
+function himFxUI() {
+  const f = HIMFX(), list = HPRESETS || [f.preset];
+  if (!HW && f.preset !== "Off") himWin();
+  return `<div class="row"><label>filter on you</label><select id="hfxP"><option${f.preset === "Off" ? " selected" : ""}>Off</option>${list.filter(k => k !== "Off").map(k => `<option${k === f.preset ? " selected" : ""}>${esc(k)}</option>`).join("")}</select></div>` +
+    (HPRESETS ? "" : `<div class="note"><a href="#" id="hfxLoad">Load the effects-site filters</a></div>`) +
+    slider("filter amount", f.amount, 0, 2, .05, v => ED.look.himfx = { ...HIMFX(), amount: +v.toFixed(2) });
+}
+function wireYou() {
+  if ($("hfxP")) $("hfxP").onchange = e => change(() => { ED.look.himfx = { ...HIMFX(), preset: e.target.value }; }, "Filter on you: " + e.target.value);
+  if ($("hfxLoad")) $("hfxLoad").onclick = e => { e.preventDefault(); himWin(); }; if ($("youAll")) { $("youAll").onclick = () => { YOUALL = true; renderInsp(); }; $("youOne").onclick = () => { YOUALL = false; renderInsp(); }; } }
 const CAP_FONTS = ["Anton", "Bebas Neue", "Oswald", "Archivo Black", "Antonio", "Barlow Condensed", "Unbounded", "Syne", "Space Grotesk", "Rubik Mono One", "DM Serif Display", "Instrument Serif", "Grenze Gotisch", "IBM Plex Mono"];
 function capStyleUI() {
   const st = CS(), sel = (id, v, opts) => `<select id="${id}">${opts.map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`;
@@ -807,7 +832,7 @@ cv.addEventListener("pointerdown", e => {
   const [x, y] = cvPt(e), tk = activeTk(T), b = find(ED.bg, T), hm = find(ED.him, T), hi = HIM_BOX && x > HIM_BOX.px && x < HIM_BOX.px + HIM_BOX.nw && y > HIM_BOX.py;
   UNDO.push(JSON.stringify(ED)); REDO.length = 0; cv.setPointerCapture(e.pointerId);
   if (Math.abs(y - CAP_Y) < 45 && !tk) drag = { k: "cap", y0: y, v0: CS().y };
-  else if (hi && tk) { drag = { k: "tkx", x0: x, v0: tk.him_x, it: tk }; SEL = { kind: "tk", i: ED.takeovers.indexOf(tk) }; }
+  else if (hi && tk) { const h2 = ED.him.find(h => h.s <= T && T < h.e); if (h2) { drag = { k: "him", x0: x, v0: h2.x ?? .5, it: h2 }; SEL = { kind: "him", i: ED.him.indexOf(h2) }; } }
   else if (hi && hm && hm.mode !== "full") { drag = { k: "him", x0: x, v0: hm.x, it: hm }; SEL = { kind: "him", i: ED.him.indexOf(hm) }; }
   else if (b && Array.isArray(b.crop ?? [.5, .5]) && !["camera", "black"].includes(b.src) && !tk) { b.crop = b.crop ?? [.5, .5]; drag = { k: "crop", x0: x, y0: y, v0: [...b.crop], it: b }; SEL = { kind: "bg", i: ED.bg.indexOf(b) }; }
   else { UNDO.pop(); drag = null; return; }
