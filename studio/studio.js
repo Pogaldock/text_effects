@@ -1167,9 +1167,14 @@ async function renderCaptionLayer() {
   enc.configure({ codec, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS, bitrateMode: "variable", hardwareAcceleration: HWACC });
   const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing captions and live takeovers with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
   const bar = ov.querySelector("i"), lab = ov.querySelector("span"), t0 = performance.now();
+  let lastKey = null;
   for (let fi = 0; fi < NF; fi++) {
-    const t = SRC(fi / FPS); g.fillStyle = "#000"; g.fillRect(0, 0, CW * 3, CH);
-    const tk = activeTk(t);
+    const t = SRC(fi / FPS), tk = activeTk(t);
+    // frames that look exactly like the previous one (no caption, or a word held after "freeze", no live takeover): reuse the last picture
+    const c0 = fx && (!tk || tk.caps) ? capAt(t) : null, age0 = c0 ? (fx.freeze > 0 ? Math.min(t - c0.s, fx.freeze) : null) : -1;
+    const sameKey = (tk && tk.fx) ? null : (c0 ? (age0 !== null ? c0.s + "|" + age0 : null) : "blank");
+    if (sameKey && sameKey === lastKey) { const vf = new VideoFrame(pk, { timestamp: Math.round(fi * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: fi % 60 === 0 }); vf.close(); if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5)); if (fi % 60 === 0) { bar.style.width = (fi / NF * 100) + "%"; lab.textContent = `frame ${fi} of ${NF}`; await new Promise(r => setTimeout(r)); } continue; }
+    lastKey = sameKey; g.fillStyle = "#000"; g.fillRect(0, 0, CW * 3, CH);
     if (tk && tk.fx) { const key = JSON.stringify(tk.fx); if (tkLoaded !== key) { D = (await w2.headless.load(await resolveFin(w2, fxState(tk.fx, CW, false)))).duration || 1; tkLoaded = key; }
       w2.headless.frame(CLK(tk.s, t) / tk.dur * tkSpan(tk, D) + (tk.offset || 0)); g.drawImage(w2.E.cv, 0, 0, CW, CH); }
     const c = fx && (!tk || tk.caps) ? capAt(t) : null;
