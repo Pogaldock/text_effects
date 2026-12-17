@@ -149,6 +149,16 @@ const F = {
           acc.r+=texture(uA,(vUv-uCen)/(1.+uAx*uAm*uSp.r*f)+uCen).a; acc.g+=texture(uA,(vUv-uCen)/(1.+uAx*uAm*uSp.g*f)+uCen).a; acc.b+=texture(uA,(vUv-uCen)/(1.+uAx*uAm*uSp.b*f)+uCen).a; }
         acc/=${taps}.; float a=max(acc.r,max(acc.g,acc.b)); o=vec4(acc,a); }`, { uA: src, uCen: center, uAx: axis, uAm: amount, uSp: spread });
   },
+  // Bend (AE "CC Bend It"/Warp "Arc"): rows shifted vertically by a power of the horizontal distance from centre
+  bend(E, src, amount, power = 4, cx = 0.5) {
+    if (Math.abs(amount) < 1e-4) return src;
+    return E.run(`uniform float uAm,uPw,uCx; void main(){ float x=(vUv.x-uCx)/max(1e-4,(uBox.z-uBox.x)*.5); float dy=uAm*pow(abs(x),uPw);
+        o=texture(uA,vUv-vec2(0.,dy)); }`, { uA: src, uAm: amount, uPw: power, uCx: cx });
+  },
+  // Tint a layer to a colour (keeps alpha)
+  tint(E, src, color, k = 1) { return E.run(`uniform vec3 uCol; uniform float uK; void main(){ vec4 c=texture(uA,vUv); vec3 b=c.a>0.?c.rgb/c.a:vec3(0); o=vec4(mix(b,uCol,uK)*c.a,c.a); }`, { uA: src, uCol: color, uK: k }); },
+  // Scale a layer's opacity
+  fade(E, src, k) { return E.run(`uniform float uK; void main(){ o=texture(uA,vUv)*uK; }`, { uA: src, uK: k }); },
   blur(E, src, r) { return E.blur(src, r * E.scale); },
   // Glow (AE "Glow"): blurred copy added on top, tinted
   glow(E, src, radius, intensity, color = null) {
@@ -190,4 +200,20 @@ const F = {
   out(E, src) { return E.run(`void main(){ vec4 c=texture(uA,vUv); vec3 col=c.a>0.?c.rgb/c.a:vec3(0); o=outc(col,c.a); }`, { uA: src }); },
   over(E, top, bottom) { return E.run(`void main(){ vec4 a=texture(uA,vUv), b=texture(uB,vUv); o=a+b*(1.-a.a); }`, { uA: top, uB: bottom }); },
   add(E, a, b, k = 1) { return E.run(`uniform float uK; void main(){ vec4 x=texture(uA,vUv), y=texture(uB,vUv)*uK; o=vec4(x.rgb+y.rgb, clamp(max(x.a,y.a),0.,1.)); }`, { uA: a, uB: b, uK: k }); },
+};
+
+// ---------- reusable timing helpers ----------
+const A = {
+  // loop time (seconds) with optional frame stepping (GIFs often run at 10-25 fps)
+  time(t, D, fps = 0) { let x = ((t % D) + D) % D; if (fps > 0) x = Math.floor(x * fps + 1e-6) / fps; return x; },
+  // one line of text at a time: which line, progress inside its slot, is it the last one
+  wordCycle(tt, D, N) { const L = D / N, w = Math.min(N - 1, Math.floor(tt / L)); return { w, s: (tt - w * L) / L, last: w === N - 1, L }; },
+  // stagger: delay (0..1 of the move) for letter g, "left" | "right" | "center" | "random"
+  delay(g, amount, mode = "left") {
+    const n = Math.max(1, g.lineLen - 1), i = g.li;
+    const k = mode === "right" ? (n - i) / n : mode === "center" ? Math.abs(i - n / 2) / (n / 2 || 1) : mode === "random" ? rnd(g.k, 3) : i / n;
+    return k * amount;
+  },
+  // in -> hold -> out envelope (0..1) over s in [0,1]
+  env(s, inEnd, outStart, outEnd = 1, ease = Ease.inOutCubic) { return ease(seg(s, 0, inEnd)) * (1 - ease(seg(s, outStart, outEnd))); },
 };

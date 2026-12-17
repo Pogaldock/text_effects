@@ -7,6 +7,7 @@ const ASPECTS = { "9:16": [9, 16], "1:1": [1, 1], "4:5": [4, 5], "16:9": [16, 9]
 const DEF = { effect: "", text: "ETERNAL\nHUNGER", font: "Anton", weight: 400, italic: false, size: 0.16, leading: 0.95, tracking: 0, upper: true, margin: 0.88, offsetY: 0,
   ink: "#ffffff", bg: "#000000", transparent: false, aspect: "9:16", preview: 720, exportRes: 1080, fps: 30, speed: 1, loops: 1, seed: 7, params: {} };
 let S = JSON.parse(JSON.stringify(DEF));
+const mix3 = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
 const hex3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 const defaults = fx => Object.fromEntries(Object.entries(fx.params || {}).map(([k, v]) => [k, Array.isArray(v) ? (typeof v[0] === "number" ? v[2] : v[0]) : v]));
 const P = () => ({ ...defaults(FX.byId[S.effect]), ...(S.params[S.effect] || {}) });
@@ -25,7 +26,7 @@ let dirtyLayout = true;
 function size(short) { const [a, b] = ASPECTS[S.aspect]; return a < b ? [short, Math.round(short * b / a)] : [Math.round(short * a / b), short]; }
 function apply(short) {
   const [w, h] = size(short); E.setSize(w, h);
-  E.ink = hex3(S.ink); E.bg = hex3(S.bg); E.transparent = S.transparent; E.seed = S.seed; E.scale = Math.min(w, h) / 1080;
+  E.ink = hex3(S.ink); E.inkHex = S.ink; E.bg = hex3(S.bg); E.transparent = S.transparent; E.seed = S.seed; E.scale = Math.min(w, h) / 1080;
   E.layout({ text: S.text || " ", font: S.font, weight: S.weight, italic: S.italic, size: S.size, leading: S.leading, tracking: S.tracking, upper: S.upper, margin: S.margin, offsetY: S.offsetY });
   E.clearPrev();
 }
@@ -33,13 +34,16 @@ const fxDur = () => (FX.byId[S.effect].duration || 3) / S.speed;
 function renderAt(t) { const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
 
 // ---------- UI ----------
+const NICE = { size: "text size", leading: "line spacing", tracking: "letter spacing", margin: "max width", offsetY: "move up/down", upper: "UPPERCASE",
+  ink: "text colour", bg: "background", transparent: "transparent background", aspect: "frame shape", speed: "speed", seed: "variation", weight: "weight", italic: "italic", stepFps: "choppiness (fps)" };
+const nice = k => NICE[k] || k.replace(/([A-Z])/g, " $1").toLowerCase();
 function ctl(id, spec, val, label) {
-  const lab = `<label for="${id}">${label || id.replace(/^(p|g)_/, "").replace(/([A-Z])/g, " $1").toLowerCase()}</label>`;
+  const key = id.replace(/^(p|g)_/, ""), lab = `<label for="${id}">${label || nice(key)}</label>`;
+  const tip = Array.isArray(spec) && typeof spec[4] === "string" ? `<span class="tip">${spec[4]}</span>` : "";
   if (typeof spec === "string" && spec[0] === "#") return `<div class="row">${lab}<input type="color" id="${id}" value="${val}"><output></output></div>`;
   if (spec === "bool") return `<div class="row">${lab}<input type="checkbox" id="${id}"${val ? " checked" : ""}><output></output></div>`;
-  if (spec === "text") return `<div class="row">${lab}<input type="text" id="${id}" value="${String(val).replace(/"/g, "&quot;")}"><output></output></div>`;
-  if (typeof spec[0] === "string") return `<div class="row">${lab}<select id="${id}">${spec.map(o => `<option${o == val ? " selected" : ""}>${o}</option>`).join("")}</select><output></output></div>`;
-  return `<div class="row">${lab}<input type="range" id="${id}" min="${spec[0]}" max="${spec[1]}" step="${spec[3] || (spec[1] - spec[0]) / 200}" value="${val}"><output>${fmt(val)}</output></div>`;
+  if (typeof spec[0] === "string") return `<div class="row">${lab}<select id="${id}">${spec.map(o => `<option${o == val ? " selected" : ""}>${o}</option>`).join("")}</select><output></output>${tip}</div>`;
+  return `<div class="row">${lab}<input type="range" id="${id}" min="${spec[0]}" max="${spec[1]}" step="${spec[3] || (spec[1] - spec[0]) / 200}" value="${val}"><output>${fmt(val)}</output>${tip}</div>`;
 }
 const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? v : (+v).toFixed(Math.abs(v) < 1 ? 3 : 2)) : "";
 function bindInputs(root, get, set) {
@@ -50,12 +54,12 @@ function bindInputs(root, get, set) {
   });
 }
 function renderList() {
-  $("fxlist").innerHTML = FX.list.map(f => `<button data-id="${f.id}" class="${f.id === S.effect ? "on" : ""}"><b>${f.name}</b><span>${f.from || ""}</span></button>`).join("");
+  $("fxlist").innerHTML = FX.list.map(f => `<button data-id="${f.id}" class="${f.id === S.effect ? "on" : ""}" title="${(f.desc || "").replace(/"/g, "&quot;")}"><b>${f.name}</b><span>${f.from || ""}</span></button>`).join("");
   $("fxlist").querySelectorAll("button").forEach(b => b.onclick = () => selectFx(b.dataset.id));
 }
 function selectFx(id, keepLook) {
   S.effect = id; const fx = FX.byId[id];
-  if (!keepLook && fx.look) Object.assign(S, fx.look); // effect's own colours / font, like the GIF
+  if (!keepLook && fx.look) { const { text, ...rest } = fx.look; Object.assign(S, rest); if (!S.ownText && text) S.text = text; $("txt").value = S.text; } // the GIF's colours/font; your text stays once you've typed
   renderList(); renderParams(); renderGlobals(); dirtyLayout = true; t0 = performance.now(); E.clearPrev?.(); writeHash();
   $("fxname").textContent = fx.name; $("fxdesc").textContent = fx.desc || "";
 }
@@ -64,17 +68,25 @@ function renderParams() {
   $("params").innerHTML = Object.entries(fx.params || {}).map(([k, s]) => ctl("p_" + k, s, cur[k])).join("") || `<p class="note">No extra controls.</p>`;
   bindInputs($("params"), k => P()[k], (k, v) => { (S.params[S.effect] = S.params[S.effect] || {})[k] = v; });
 }
-const G = { text: null, font: FONTS, weight: [100, 900, 400, 100], italic: "bool", upper: "bool", size: [0.03, 0.45, 0.16, 0.005], leading: [0.6, 1.6, 0.95, 0.01], tracking: [-0.1, 0.4, 0, 0.005],
-  margin: [0.3, 1, 0.88, 0.01], offsetY: [-0.4, 0.4, 0, 0.005], ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1] };
+const TYPE = { weight: [100, 900, 400, 100], size: [0.03, 0.45, 0.16, 0.005], tracking: [-0.1, 0.4, 0, 0.005], leading: [0.6, 1.6, 0.95, 0.01], margin: [0.3, 1, 0.88, 0.01], offsetY: [-0.4, 0.4, 0, 0.005], upper: "bool", italic: "bool" };
+const LOOK = { ink: "#", bg: "#", transparent: "bool", aspect: Object.keys(ASPECTS), speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1] };
 function renderGlobals() {
-  $("globals").innerHTML = Object.entries(G).filter(([k]) => k !== "text").map(([k, s]) => ctl("g_" + k, s === "#" ? "#" : s, S[k])).join("");
-  bindInputs($("globals"), k => S[k], (k, v) => { S[k] = k === "weight" ? +v : v; if (!["speed", "seed"].includes(k)) dirtyLayout = true; else E.seed = S.seed; });
+  $("fonts").innerHTML = FONTS.map(f => `<button data-f="${f}" class="${f === S.font ? "on" : ""}" style="font-family:'${f}'">${f}</button>`).join("");
+  $("fonts").querySelectorAll("button").forEach(b => b.onclick = () => { S.font = b.dataset.f; renderGlobals(); dirtyLayout = true; writeHash(); msg("Font: " + S.font); });
+  $("typeCtl").innerHTML = Object.entries(TYPE).map(([k, s]) => ctl("g_" + k, s, S[k])).join("");
+  $("lookCtl").innerHTML = Object.entries(LOOK).map(([k, s]) => ctl("g_" + k, s, S[k])).join("");
+  const set = (k, v) => { S[k] = k === "weight" ? +v : v; if (!["speed", "seed"].includes(k)) dirtyLayout = true; else E.seed = S.seed; };
+  bindInputs($("typeCtl"), k => S[k], set); bindInputs($("lookCtl"), k => S[k], set);
 }
-$("txt").addEventListener("input", () => { S.text = $("txt").value; dirtyLayout = true; writeHash(); });
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === b.dataset.tab)); });
+$("gifText").onclick = () => { const lk = FX.byId[S.effect].look || {}; if (lk.text) { S.text = lk.text; S.ownText = false; $("txt").value = S.text; dirtyLayout = true; writeHash(); } };
+$("txt").addEventListener("input", () => { S.text = $("txt").value; S.ownText = true; dirtyLayout = true; writeHash(); });
 $("fontfile").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return; const name = f.name.replace(/\.[^.]+$/, "");
   const face = new FontFace(name, await f.arrayBuffer()); await face.load(); document.fonts.add(face);
-  if (!FONTS.includes(name)) FONTS.push(name); S.font = name; renderGlobals(); dirtyLayout = true; msg(`Using your font "${name}" (only in this browser; tell Claude the file name to use it headless).`);
+  if (!FONTS.includes(name)) FONTS.unshift(name); S.font = name; renderGlobals(); dirtyLayout = true; msg(`Using your font "${name}" (only in this browser; tell Claude the file name to use it headless).`);
 });
 
 // ---------- playback ----------
@@ -106,8 +118,8 @@ const fileBase = () => (S.text.trim().split(/\s+/).slice(0, 3).join("-") || "tex
 async function exportFrames(onFrame) {
   busy = true; const res = +$("exres").value, fps = +$("exfps").value, n = Math.max(1, Math.round(fxDur() * fps * +$("exloops").value));
   apply(res);
-  for (let i = 0; i < n; i++) { renderAt(i / fps); await onFrame(i, n, fps); if (i % 5 === 0) { msg(`Rendering frame ${i + 1} of ${n}…`); await new Promise(r => setTimeout(r)); } }
-  busy = false; dirtyLayout = true; return { n, fps };
+  for (let i = 0; i < n; i++) { renderAt(i / fps); await onFrame(i, n, fps); if (i % 5 === 0) { msg(`Rendering frame ${i + 1} of ${n}…`); $("busy").textContent = `Saving: frame ${i + 1} of ${n}`; await new Promise(r => setTimeout(r)); } }
+  busy = false; dirtyLayout = true; $("busy").textContent = ""; return { n, fps };
 }
 $("expng").onclick = () => { busy = true; apply(+$("exres").value); renderAt(tNow); $("cv").toBlob(b => { download(b, fileBase() + ".png"); busy = false; dirtyLayout = true; }, "image/png"); };
 $("exmp4").onclick = async () => {

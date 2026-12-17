@@ -5,8 +5,8 @@
 FX.register({ id: "stretch-echo", name: "Stretch echo swap", from: "GIF #1", duration: 0.96,
   desc: "Each line shoots up tall letter by letter, dragging stepped grey echoes, then explodes into a purple/green prism smear that cross-fades into the next line; the last line lands tall and white and eases back down.",
   look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 500, upper: false, text: "Power\nyour\npulse", size: 0.11 },
-  params: { tall: [1, 5, 3, 0.05], stagger: [0, 0.15, 0.05, 0.005], echoes: [0, 30, 16, 1], echoGap: [0.002, 0.03, 0.01, 0.001], echoDecay: [0.5, 0.98, 0.86, 0.01],
-    smear: [0, 5, 2.6, 0.01], redSpread: [0, 2, 0.85, 0.01], greenSpread: [0, 2, 0.45, 0.01], blueSpread: [0, 2, 1.1, 0.01], softness: [0, 60, 22, 1], glow: [0, 2, 0.6, 0.01], stepFps: [0, 60, 25, 1] },
+  params: { tall: [1, 5, 3, 0.05, "how tall the letters stretch"], stagger: [0, 0.15, 0.05, 0.005, "delay between letters, left to right"], echoes: [0, 30, 16, 1, "number of grey trailing copies"], echoGap: [0.002, 0.03, 0.01, 0.001, "time between copies: bigger = more spread-out steps"], echoDecay: [0.5, 0.98, 0.86, 0.01, "how fast the copies fade"],
+    smear: [0, 5, 2.6, 0.01, "length of the colour smear"], redSpread: [0, 2, 0.85, 0.01, "colour split: red channel reach"], greenSpread: [0, 2, 0.45, 0.01, "green reach (less = more green near the core)"], blueSpread: [0, 2, 1.1, 0.01, "blue reach (with red = the purple edges)"], softness: [0, 60, 22, 1, "blur on the smear"], glow: [0, 2, 0.6, 0.01], stepFps: [0, 60, 25, 1, "0 = smooth, low = choppy like the GIF"] },
   render(E, P, t) {
     const D = 0.96, N = Math.max(1, E.wordCount);
     const q = x => P.stepFps > 0 ? Math.floor(x * P.stepFps + 1e-6) / P.stepFps : x;
@@ -46,7 +46,7 @@ FX.register({ id: "stretch-echo", name: "Stretch echo swap", from: "GIF #1", dur
 FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration: 1.8,
   desc: "A liquid lens swells through the word: inside it the letters melt pink with a violet glow, the word throbs, violet oval rings ripple out to the sides, then it settles clean.",
   look: { bg: "#000000", ink: "#e9e9ee", font: "Inter", weight: 500, upper: false, text: "Pulse", size: 0.28 },
-  params: { bulge: [0, 2, 0.7, 0.01], radius: [0.05, 0.8, 0.36, 0.005], melt: [0, 60, 26, 1], travel: [0, 1, 0.5, 0.01], pink: "#ff9be6", violet: "#6c5cff", glow: [0, 2, 1, 0.01], rings: [0, 1, 0.8, 0.01], stepFps: [0, 30, 10, 1] },
+  params: { bulge: [0, 2, 0.7, 0.01, "how much the liquid lens magnifies"], radius: [0.05, 0.8, 0.36, 0.005, "size of the liquid lens"], melt: [0, 60, 26, 1, "how much letters melt together inside the lens"], travel: [0, 1, 0.5, 0.01, "how far the lens moves across the word"], pink: "#ff9be6", violet: "#6c5cff", glow: [0, 2, 1, 0.01], rings: [0, 1, 0.8, 0.01, "brightness of the ripple rings"], stepFps: [0, 30, 10, 1] },
   render(E, P, t) {
     const D = 1.8; let tt = ((t % D) + D) % D; if (P.stepFps > 0) tt = Math.floor(tt * P.stepFps) / P.stepFps; const s = tt / D;
     const env = Ease.inOutCubic(seg(s, .06, .3)) * (1 - Ease.inOutCubic(seg(s, .55, .78)));
@@ -77,27 +77,24 @@ FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration
     return F.out(E, E.blur(out, 0));
   } });
 
-// #25 ANCESTRA
+// #25 ANCESTRA: letters scale up from a squashed line (eased) + horizontal directional blur while squashed + Bend on the ends + red glow
 FX.register({ id: "ember-streak", name: "Ember streak title", from: "GIF #25", duration: 7.3,
-  desc: "The title starts as a thin red streak of light, opens vertically with flared ends into glowing cream letters, holds, and collapses back into the line.",
-  look: { bg: "#0b0507", ink: "#ffe4cc", font: "Syne", weight: 700, upper: true, text: "ANCESTRA", size: 0.13, tracking: 0.08 },
-  params: { open: [0.1, 0.5, 0.22, 0.01], hold: [0, 0.8, 0.55, 0.01], flare: [0, 1, 0.5, 0.01], glow: [0, 3, 1.3, 0.01], halo: [0, 80, 26, 1], red: "#c4122a", streakBlur: [0, 120, 60, 1] },
-  render(E, P) {
-    const op = P.open, hd = P.hold;
-    const shape = `float openAmt(float p){ float a=smoothstep(0.,${op.toFixed(3)},p); float b=1.-smoothstep(${(op + hd).toFixed(3)},${Math.min(0.999, op * 2 + hd).toFixed(3)},p); return a*b; }`;
-    const sq = E.run(shape + `uniform float uFlare;
-      void main(){ float a=openAmt(uP); float cx=(uBox.x+uBox.z)*.5, cy=(uBox.y+uBox.w)*.5, hw=(uBox.z-uBox.x)*.5;
-        float xn=(vUv.x-cx)/hw; float lift=uFlare*(1.-a)*.06*pow(abs(xn),6.)*(xn*xn<1.?1.:0.);
-        float sy=max(.015,a); vec2 q=vec2(vUv.x,(vUv.y-cy-lift)/sy+cy);
-        o=vec4(txt(q)*(.25+.75*a)); }`, { uFlare: P.flare });
-    const streak = E.blur(sq, P.streakBlur * E.scale, [1, 0.12]);
-    const halo = E.blur(sq, P.halo * E.scale);
-    return E.run(shape + `uniform float uGlow; uniform vec3 uRed;
-      void main(){ float a=openAmt(uP); float core=texture(uA,vUv).a, st=texture(uB,vUv).a, h=texture(uC,vUv).a;
-        float closed=1.-a;
-        vec3 col=uInk*core*(.8+.4*a) + uRed*(h*uGlow + st*closed*2.2) + vec3(1.,.55,.45)*st*closed*.6;
-        float al=clamp(core + h*uGlow*.8 + st*closed*1.5,0.,1.);
-        o=outc(col/max(al,.001),al); }`, { uA: sq, uB: streak, uC: halo, uGlow: P.glow, uRed: hex3(P.red) });
+  desc: "The title starts as a long red streak of light, opens vertically into glowing cream letters with the ends flaring up, holds, and collapses back into the streak.",
+  look: { bg: "#0b0507", ink: "#ffe6cf", font: "Syne", weight: 700, upper: true, text: "ANCESTRA", size: 0.15, tracking: 0.06 },
+  params: { openAt: [0.02, 0.4, 0.27, 0.005, "when the title finishes opening (share of the loop)"], closeAt: [0.5, 0.98, 0.8, 0.005, "when it starts closing"], streak: [0, 600, 320, 1, "length of the light streak when closed"], streakWidth: [1, 3, 1.8, 0.01], flare: [0, 0.2, 0.07, 0.001, "how much the ends curl up"], glow: [0, 3, 1.2, 0.01], red: "#d0142c", core: [0, 1, 0.85, 0.01] },
+  render(E, P, t) {
+    const D = 7.3, tt = A.time(t, D), s = tt / D;
+    const open = Ease.inOutCubic(seg(s, P.openAt * .4, P.openAt)) * (1 - Ease.inOutCubic(seg(s, P.closeAt, Math.min(.999, P.closeAt + (1 - P.closeAt) * .8))));
+    const closed = 1 - open;
+    const sy = Math.max(.03, open); const letters = E.letters(g => ({ sx: 1 + closed * (P.streakWidth - 1), sy, op: Math.min(8, .9 / sy) }), tt);
+    let L = F.dirBlur(E, letters, 0, P.streak * Math.pow(closed, 1.5));
+    L = F.bend(E, L, -P.flare * closed * (open > .02 ? 1 : .6), 5);
+    const red = hex3(P.red);
+    const halo = F.tint(E, E.blur(L, (26 + 40 * closed) * E.scale, null, 0.5), red);
+    const core = F.tint(E, L, mix3(hex3(E.inkHex || "#ffe6cf"), red, closed * (1 - P.core)), 1);
+    const out = E.run(`uniform float uG,uCl; void main(){ vec4 h=texture(uA,vUv)*uG, c=texture(uB,vUv); vec3 col=c.rgb+h.rgb*(1.-c.a*.6)+h.rgb*uCl*.8; float a=clamp(c.a+h.a*.9,0.,1.); o=vec4(col,a); }`,
+      { uA: halo, uB: core, uG: P.glow * (1 + closed), uCl: closed });
+    return F.out(E, out);
   } });
 
 // #26 W
