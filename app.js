@@ -75,7 +75,7 @@ function selectFx(id, keepLook) {
   // each effect starts from clean typography (so letter spacing etc. from the last effect doesn't leak), then its own look
   if (!keepLook) for (const k of ["size", "tracking", "leading", "margin", "weight", "italic", "upper", "offsetY", "wrap"]) S[k] = DEF[k];
   if (!keepLook && fx.look) { const { text, ...rest } = fx.look; if (S.userAspect) delete rest.aspect; Object.assign(S, rest); if (!S.ownText && text) S.text = text; $("txt").value = S.text; } // the GIF's colours/font; your text stays once you've typed
-  renderList(); renderParams(); renderGlobals(); renderAspects(); summaries(); dirtyLayout = true; t0 = performance.now(); E.clearPrev?.(); writeHash();
+  renderList(); renderParams(); renderGlobals(); renderAspects(); renderTransport(); summaries(); dirtyLayout = true; t0 = performance.now(); E.clearPrev?.(); writeHash();
   $("fxname").textContent = fx.name; $("fxdesc").textContent = fx.desc || ""; tlSel = null; renderTimeline();
 }
 function renderParams() {
@@ -84,7 +84,7 @@ function renderParams() {
   bindInputs($("params"), k => P()[k], (k, v) => { (S.params[S.effect] = S.params[S.effect] || {})[k] = v; });
 }
 const TYPE = { weight: [100, 900, 400, 100], size: [0.03, 0.45, 0.16, 0.005], tracking: [-0.1, 0.4, 0, 0.005], leading: [0.6, 1.6, 0.95, 0.01], margin: [0.3, 1, 0.88, 0.01], offsetY: [-0.4, 0.4, 0, 0.005], upper: "bool", italic: "bool", wrap: "bool" };
-const LOOK = { ink: "#", bg: "#", transparent: "bool", speed: [0.1, 3, 1, 0.05], seed: [1, 999, 7, 1] };
+const LOOK = { ink: "#", bg: "#", transparent: "bool", seed: [1, 999, 7, 1] };
 // the finish is global: kept across effects and sessions (in this browser), and travels in share links
 let FIN = { ...FINISH_DEF }; try { Object.assign(FIN, JSON.parse(localStorage.getItem("finish") || "{}")); } catch (e) {}
 const saveFin = () => { try { localStorage.setItem("finish", JSON.stringify(FIN)); } catch (e) {} };
@@ -119,6 +119,18 @@ function renderGlobals() {
 // inspector sections: one open at a time, so the panel always fits without scrolling
 document.querySelectorAll(".acc>h3").forEach(h => h.onclick = () => { const a = h.parentNode, was = a.classList.contains("open");
   document.querySelectorAll(".acc").forEach(x => x.classList.remove("open")); if (!was) a.classList.add("open"); });
+// speed and view size, always under the picture
+let VIEW = "Fit"; try { VIEW = localStorage.getItem("view") || "Fit"; } catch (e) {}
+function renderTransport() {
+  const sp = [0.25, 0.5, 0.75, 1, 1.5, 2];
+  $("speeds").innerHTML = sp.map(v => `<button data-v="${v}" class="${Math.abs(S.speed - v) < 1e-3 ? "on" : ""}">${v}×</button>`).join("");
+  $("speeds").querySelectorAll("button").forEach(b => b.onclick = () => { S.speed = +b.dataset.v; renderTransport(); writeHash(); });
+  const vs = { "50%": .5, "75%": .75, "Fit": 1, "HQ": 1 };
+  $("views").innerHTML = Object.keys(vs).map(k => `<button data-k="${k}" class="${k === VIEW ? "on" : ""}" title="${k === "HQ" ? "fit, rendered sharper (slower)" : k}">${k}</button>`).join("");
+  $("views").querySelectorAll("button").forEach(b => b.onclick = () => { VIEW = b.dataset.k; try { localStorage.setItem("view", VIEW); } catch (e) {} applyView(); renderTransport(); });
+  applyView();
+}
+function applyView() { const z = { "50%": .5, "75%": .75, "Fit": 1, "HQ": 1 }[VIEW] || 1; $("cv").style.setProperty("--zoom", z); const q = VIEW === "HQ" ? 1080 : 720; if (S.preview !== q) { S.preview = q; dirtyLayout = true; } }
 // frame shape, always visible in the top bar
 function renderAspects() {
   $("aspects").innerHTML = Object.entries(ASPECTS).map(([k, [a, b]]) => { const m = 14 / Math.max(a, b); return `<button data-a="${k}" class="${k === S.aspect ? "on" : ""}" title="${k}"><i style="width:${Math.round(a * m)}px;height:${Math.round(b * m)}px"></i>${k}</button>`; }).join("");

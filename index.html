@@ -41,7 +41,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 .stage{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0;background:repeating-conic-gradient(#161618 0 25%,#111113 0 50%) 0 0/24px 24px}
 .head{padding:7px 14px;background:#0a0a0bdd;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline;white-space:nowrap;overflow:hidden}.head b{font-size:14px;flex:none}.head p{margin:0;color:var(--dim);font-size:12px;overflow:hidden;text-overflow:ellipsis}
 .view{position:relative;min-height:0;overflow:hidden}
-#cv{position:absolute;inset:12px;margin:auto;max-width:calc(100% - 24px);max-height:calc(100% - 24px);width:auto;height:auto;box-shadow:0 0 0 1px #2a2a2e,0 20px 60px #000a}
+#cv{position:absolute;inset:12px;margin:auto;max-width:calc((100% - 24px) * var(--zoom,1));max-height:calc((100% - 24px) * var(--zoom,1));width:auto;height:auto;box-shadow:0 0 0 1px #2a2a2e,0 20px 60px #000a}
 #busy{position:absolute;inset:auto 0 18px 0;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 6px #000;pointer-events:none}
 .bar{display:flex;gap:10px;align-items:center;padding:6px 14px;background:#0a0a0bdd;border-top:1px solid var(--line)}
 .bar input{flex:1;accent-color:var(--acc)}#tc{color:var(--dim);font-variant-numeric:tabular-nums;min-width:90px;text-align:right}
@@ -112,7 +112,9 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
     <div class="head"><b id="fxname"></b><p id="fxdesc"></p></div>
     <div class="view"><canvas id="cv"></canvas><div id="busy"></div></div>
     <div id="tlwrap"><div class="lab"><span id="tlTitle">Timing: drag the edges to change how long each part lasts, click a part for its speed curve</span><span id="tlTotal"></span></div><div id="tl"></div><div id="tlEdit"></div></div>
-    <div class="bar"><button class="btn" id="play">Pause</button><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline"><span id="tc"></span><span class="hint">Space: play/pause</span></div>
+    <div class="bar"><button class="btn" id="play">Pause</button><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline"><span id="tc"></span>
+      <span class="lbl" style="color:var(--dim);font-size:11px">Speed</span><div class="seg2" id="speeds"></div>
+      <span class="lbl" style="color:var(--dim);font-size:11px">View</span><div class="seg2" id="views"></div></div>
   </main>
   <aside class="side">
     <div class="txtbox">

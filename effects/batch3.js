@@ -35,26 +35,42 @@ FX.register({ id: "point-scan", name: "3D point scan", from: "GIF #23", duration
     return F.out(E, out);
   } });
 
-// #0 oil chrome: the layer becomes liquid chrome with thin-film rainbow, flowing, with defocused copies behind
-FX.register({ id: "oil-chrome", name: "Liquid chrome", from: "GIF #0", duration: 0.96,
-  desc: "The letters become flowing liquid chrome with oily rainbow reflections, soft out-of-focus copies drifting behind.",
-  look: { bg: "#0d0f14", ink: "#c9ccd4", font: "Unbounded", weight: 900, upper: true, text: "FLOW", size: 0.26 },
-  params: { round: [2, 60, 22, 1, "how rounded/puffy the metal is"], flow: [0, 1, 0.45, 0.01, "how much the surface ripples"], flowSize: [0.5, 10, 3, 0.1, "size of the ripples"], rainbow: [0, 1, 0.75, 0.01, "oily rainbow amount"], bokeh: [0, 1, 0.5, 0.01, "blurry copies in the background"], speed2: [0, 4, 1, 0.05, "flow speed"] },
+// #0 wet chrome (from the GIF frame by frame): soft silver-grey blobs like melted glossy plastic seen through wet glass, fine dark
+// creases, saturated rainbow fringes (orange / blue / red / green) along the creases and edges, out-of-focus warm and blue copies
+// floating behind on dark brown, faint vertical streaking; the shapes re-form every couple of frames.
+FX.register({ id: "oil-chrome", name: "Wet chrome", from: "GIF #0", duration: 1,
+  desc: "Your letters melt into soft silver-grey glossy blobs with fine dark creases and saturated rainbow fringes, blurry warm and blue copies floating behind on dark brown, re-forming every couple of frames.",
+  look: { bg: "#120d09", ink: "#c8c6c4", font: "Unbounded", weight: 900, upper: true, text: "FLOW", size: 0.4, margin: 1, aspect: "1:1" },
+  params: { melt: [0, 3, 1.6, 0.01, "how much the letters melt out of shape"], round: [2, 60, 26, 0.5, "how rounded / puffy"], creases: [0, 2, 1, 0.01, "fine dark creases"],
+    rainbow: [0, 2, 0.8, 0.01, "rainbow fringes"], behind: [0, 1.5, 0.8, 0.01, "blurry copies behind"], streak: [0, 1, 0.4, 0.01, "vertical streaks"],
+    boil: [1, 24, 12, 1, "new shape this many times a second"], flow: [0, 1, 0.4, 0.01, "how much each new shape follows the last"] },
   render(E, P, t) {
+    const st = Math.floor(t * P.boil), ph = (st * (1 - P.flow) * 5.17 + t * P.flow * 2.1) % 97;
     const L = layer(E, t);
-    const H = E.blur(L, P.round * E.scale);
-    const mat = E.run(`uniform float uFl,uFs,uRb,uT; void main(){ vec2 px=1./uRes; vec2 p=vUv*aspect()*uFs;
-        vec2 w=vec2(fbm(p+uT*.6),fbm(p+vec2(3.,7.)-uT*.5));
-        float hc=texture(uA,vUv).a; float hx=texture(uA,vUv+vec2(px.x,0)).a-texture(uA,vUv-vec2(px.x,0)).a, hy=texture(uA,vUv+vec2(0,px.y)).a-texture(uA,vUv-vec2(0,px.y)).a;
-        vec3 n=normalize(vec3(-hx*40.-(w.x-.5)*uFl*2.,-hy*40.-(w.y-.5)*uFl*2.,1.));
-        float fres=pow(1.-n.z,1.5); float env=.5+.5*sin(n.x*4.+n.y*6.+uT*2.);
-        vec3 chrome=mix(vec3(.1,.11,.13),vec3(.92,.93,.96),smoothstep(.2,.9,env))*(.6+.6*n.z);
-        vec3 irid=film(n.x*1.3+n.y*.8+hc+uT*.2);
-        vec3 col=mix(chrome,chrome*.5+irid*.8,uRb*fres*1.4); col+=pow(max(0.,dot(n,normalize(vec3(-.4,.5,.8)))),30.)*.9;
-        float a=texture(uB,vUv).a; o=vec4(col*a,a); }`, { uA: H, uB: L, uFl: P.flow, uFs: P.flowSize, uRb: P.rainbow, uT: t * P.speed2 });
-    let out = mat;
-    if (P.bokeh > 0) { const b = E.blur(F.displace(E, mat, .3, 1.5, t * .5, .5), 40 * E.scale); out = F.over(E, mat, E.run(`uniform float uK; void main(){ vec2 q=(vUv-.5)*1.35+.5+vec2(.05*sin(uTime),.03*cos(uTime*.7)); o=texture(uA,q)*uK; }`, { uA: b, uK: P.bokeh })); }
-    return F.out(E, out);
+    // melt: push the letters around with smooth noise, then soften into a height field
+    const M = E.run(`uniform float uM,uPh; void main(){ vec2 p=vUv*vec2(uRes.x/uRes.y,1.)*3.; vec2 d=vec2(fbm(p+uPh),fbm(p+vec2(3.1,7.7)-uPh*.8))-.5;
+        o=texture(uA,vUv+d*uM*.09); }`, { uA: L, uM: P.melt, uPh: ph });
+    const H = E.blur(M, P.round * E.scale);
+    const back = E.blur(E.run(`uniform float uPh; void main(){ vec2 q=(vUv-.5)*1.6+.5+vec2(sin(uPh*1.3),cos(uPh*.7))*.06; float a=texture(uA,q).a; float b=texture(uA,(vUv-.5)*.7+.5+vec2(.2,-.1)).a;
+        o=vec4(vec3(1.,.55,.25)*a*.6+vec3(.25,.5,1.)*b*.5,max(a,b)*.6); }`, { uA: H, uPh: ph }), 40 * E.scale);
+    return F.out(E, E.run(`uniform sampler2D uBk,uM2; uniform float uCr,uRb,uBh,uSt,uPh;
+      float hgt(vec2 uv){ return texture(uA,uv).a; }
+      void main(){ vec2 px=1.5/uRes; float h=hgt(vUv); float hx=hgt(vUv+vec2(px.x,0))-hgt(vUv-vec2(px.x,0)), hy=hgt(vUv+vec2(0,px.y))-hgt(vUv-vec2(0,px.y));
+        vec3 n=normalize(vec3(-hx*9.,-hy*9.,1.)); float edge=1.-n.z;
+        float m=smoothstep(.12,.42,h);                                                 // inside the blob
+        // creases: thin dark lines following a noise field inside the shape, bunched where the surface bends
+        float cn=fbm(vUv*vec2(uRes.x/uRes.y,1.)*2.2+uPh*.6+n.xy*1.2); float cr=smoothstep(.05,0.,abs(sin(cn*7.)))*uCr*smoothstep(.35,.7,h)*(.4+edge*2.);
+        // matte-gloss silver: soft light from above, broad sheen
+        float dif=.55+.45*dot(n,normalize(vec3(-.3,.6,.75))); vec3 silver=uInk*dif + pow(max(0.,dot(reflect(normalize(vec3(.3,-.6,-1.)),n),vec3(0,0,1))),8.)*.35;
+        // rainbow fringes: thin-film colour along creases and edges, split per channel
+        vec3 irid=film(cn*1.2+n.x*.8+uPh*.1); float fr=clamp(smoothstep(.3,.85,edge)*1.2+cr*.9,0.,1.)*uRb;
+        vec3 col=mix(silver,irid*1.25,fr*.75); col*=1.-cr*.85;
+        // background: dark brown + blurry copies
+        vec3 bg=uBg+texture(uBk,vUv).rgb*uBh;
+        vec3 outc2=mix(bg,col,m);
+        // faint vertical streaking
+        float sl=hash(vec2(floor(gl_FragCoord.x/2.),floor(uPh*3.)))-.5; outc2*=1.+sl*uSt*.18; outc2+=texture(uA,vUv+vec2(0.,.03)).a*uSt*.04;
+        o=uTransparent>.5?vec4(col*m,m):vec4(outc2,1.); }`, { uA: H, uBk: back, uCr: P.creases, uRb: P.rainbow, uBh: P.behind, uSt: P.streak, uPh: ph }));
   } });
 
 // #28 relief (from the GIF frame by frame): a field of rounded cells and fine cracked ridges, embossed and lit from the top
