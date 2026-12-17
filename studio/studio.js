@@ -85,6 +85,7 @@ const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`
 const find = (lst, t) => lst.find(x => x.s <= t && t < x.e);
 const activeTk = t => ED.takeovers.find(x => x.s <= t && t < x.s + x.dur);
 const capAt = t => ED.captions.find(c => c.s <= t && t < c.e);
+const underTk = c => ED.takeovers.some(x => x.s < c.e && c.s < x.s + x.dur);   // captions are switched off while a takeover is on screen
 function wordAt(t) { let wd = null; for (const w of WD()) { if (w.s <= t + .02) wd = w; else break; } return wd; }
 
 // ---------------------------------------------------------------- media elements
@@ -98,11 +99,36 @@ async function tkVid(clip) {
   const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.playsInline = true; TKV[clip] = v;
   const u = await media("takeovers/" + clip); if (u) v.src = u; v.addEventListener("seeked", () => draw()); return v;
 }
+// Animated GIF/WebP are decoded frame by frame (ImageDecoder) and drawn at the frame for the playhead time,
+// so they move when you play AND when you scrub, timed like the render (from the start of their block).
+const ANIM = {};
 function img(name) {
   if (IMGS[name]) return IMGS[name];
   const im = new Image(); IMGS[name] = im; gifHolder.appendChild(im);
-  media("imgs/" + name).then(u => { if (u) { im.onload = () => draw(); im.src = u; } });
+  media("imgs/" + name).then(async u => {
+    if (!u) return; im.onload = () => draw(); im.src = u;
+    if (!/\.(gif|webp|png)$/i.test(name) || !("ImageDecoder" in window)) return;
+    try {
+      const buf = await (await fetch(u)).arrayBuffer(), b = new Uint8Array(buf, 0, 12);
+      const type = b[0] === 0x47 && b[1] === 0x49 ? "image/gif" : b[8] === 0x57 && b[9] === 0x45 ? "image/webp" : b[1] === 0x50 && b[2] === 0x4e ? "image/png" : null;
+      if (!type || !(await ImageDecoder.isTypeSupported(type))) return;
+      const dec = new ImageDecoder({ data: buf, type }); await dec.tracks.ready;
+      const n = Math.min(160, dec.tracks.selectedTrack.frameCount); if (n < 2) { dec.close(); return; }
+      const frames = [], cum = []; let tot = 0;
+      for (let i = 0; i < n; i++) {
+        const { image } = await dec.decode({ frameIndex: i }); const sc = Math.min(1, 720 / image.displayWidth);
+        frames.push(await createImageBitmap(image, { resizeWidth: Math.round(image.displayWidth * sc), resizeHeight: Math.round(image.displayHeight * sc) }));
+        tot += Math.max(.02, (image.duration || 1e5) / 1e6); cum.push(tot); image.close();
+      }
+      dec.close(); ANIM[name] = { frames, cum, w: frames[0].width, h: frames[0].height }; draw();
+    } catch (e) { console.warn("animation decode", name, e); }
+  });
   return im;
+}
+function imgFrame(name, t) {   // what to draw for an image at t seconds into its block
+  const a = ANIM[name];
+  if (a) { const tt = ((t % a.cum.at(-1)) + a.cum.at(-1)) % a.cum.at(-1); let i = 0; while (i < a.cum.length - 1 && a.cum[i] <= tt) i++; return { d: a.frames[i], w: a.w, h: a.h }; }
+  const im = img(name); return im.naturalWidth ? { d: im, w: im.naturalWidth, h: im.naturalHeight } : null;
 }
 
 // ---------------------------------------------------------------- the picture (same rules as pipeline/compositor/reel.py)
@@ -114,9 +140,9 @@ let HIM_BOX = null, CAP_Y = 0;
 
 function cover(iw, ih) { const s = Math.max(W / iw, H / ih); return [iw * s, ih * s]; }
 function drawImageItem(it) {
-  const im = img(it.src), iw = im.naturalWidth, ih = im.naturalHeight;
+  const f = imgFrame(it.src, T - it.s);
   ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H);
-  if (!iw) return;
+  if (!f) return; const im = f.d, iw = f.w, ih = f.h;
   const mode = it.crop ?? [.5, .5];
   ctx.save(); ctx.filter = "brightness(.74) saturate(.8)";
   if (mode === "tile") {
@@ -397,7 +423,7 @@ function renderTL() {
   waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, dur * PXS); waveC.height = 62; lane.voice.appendChild(waveC); drawWave();
   if (PXS >= 30) for (const w of WD()) { if (!keepAt(w.s + .01)) continue; const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
   // captions = script words
-  ED.captions.forEach((c, i) => { const d = blk("cap", i, c.s, c.e, "capb" + (c.check ? " chk" : ""), c.text); d.title = "Drag to move · drag the ends to resize · double-click to retype · M merges with the next"; d.ondblclick = () => editCap(i); handles(d, "cap", i, true, true); lane.cap.appendChild(d); });
+  ED.captions.forEach((c, i) => { const hid = underTk(c), d = blk("cap", i, c.s, c.e, "capb" + (c.check ? " chk" : "") + (hid ? " hid" : ""), c.text); d.title = hid ? "Hidden: a takeover is on screen here (the takeover's own text replaces captions)" : "Drag to move · drag the ends to resize · double-click to retype · M merges with the next"; d.ondblclick = () => editCap(i); handles(d, "cap", i, true, true); lane.cap.appendChild(d); });
   // takeovers
   ED.takeovers.forEach((x, i) => { const d = blk("tk", i, x.s, tkEnd(x), "tkb", (x.text || x.clip).replace(/\n/g, " ")); handles(d, "tk", i, false, true); lane.tk.appendChild(d); });
   // backgrounds (chained: dragging an edge moves the cut between two images)
@@ -477,7 +503,7 @@ function dragMove(e, k, i) {   // slide a takeover or a caption (keeps its lengt
     if (k === "cap") { const C = ED.captions; if (C[i - 1]) t = Math.max(t, C[i - 1].e); if (C[i + 1]) t = Math.min(t, C[i + 1].s - L); t = +Math.max(0, t).toFixed(3); }
     if (t === it.s) return;
     if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } it.s = t; if (k === "cap") it.e = +(t + L).toFixed(3); dirty = true; seek(t + .02); renderTL(); msg(`Starts at ${fmt(t)}`); };
-  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (started) { ED.takeovers.sort((a, b) => a.s - b.s); renderTL(); renderInsp(); } };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (started) { ED.takeovers.sort((a, b) => a.s - b.s); renderTL(); renderInsp(); renderCapPanel(true); autosave(); } };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function dragDur(e, i) {   // takeover length, in seconds of talking (pauses don't count)
@@ -518,6 +544,7 @@ function renderInsp() {
     box.innerHTML = `<h3>Caption · ${fmt(it.s)} to ${fmt(it.e)}</h3>
       <div class="row"><label>text</label><input type="text" id="capt" value="${it.text.replace(/"/g, "&quot;")}"></div>` +
       (it.check ? `<div class="warn">Differs from the script, or I'm not sure of the word. <button id="capok">It's right</button></div>` : "") +
+      (underTk(it) ? `<div class="note" style="color:#c9a0ff">Not shown: a takeover is on screen here, and its own text replaces the captions. Move the takeover or this caption if you want it seen.</div>` : "") +
       `<div class="note">Drag the block to move it, its ends to change when it shows. S splits it at the playhead (2+ words), M merges it with the next one, Delete removes it.</div>` + capStyleUI() + `<div class="note">The style applies to all captions.</div>`;
     $("capt").onchange = e => change(() => { it.text = e.target.value.trim() || it.text; delete it.check; }, "Caption changed");
     if ($("capok")) $("capok").onclick = () => change(() => { delete it.check; }, "Caption checked");
@@ -600,7 +627,7 @@ cv.addEventListener("pointermove", e => {
   if (drag.k === "him") drag.it.x = +Math.min(1, Math.max(0, drag.v0 + (x - drag.x0) / W)).toFixed(3);
   if (drag.k === "tkx") drag.it.him_x = +Math.min(1, Math.max(0, drag.v0 + (x - drag.x0) / W)).toFixed(3);
   if (drag.k === "crop") {   // the picture follows the hand
-    const im = img(drag.it.src), [sw, sh] = cover(im.naturalWidth || W, im.naturalHeight || H);
+    const f = imgFrame(drag.it.src, 0), [sw, sh] = cover(f ? f.w : W, f ? f.h : H);
     drag.it.crop = [+Math.min(1, Math.max(0, drag.v0[0] - (x - drag.x0) / sw)).toFixed(3), +Math.min(1, Math.max(0, drag.v0[1] - (y - drag.y0) / sh)).toFixed(3)];
   }
   draw();
@@ -620,7 +647,7 @@ function renderCapPanel(force) {
   flow.innerHTML = "";
   ED.captions.forEach((c, i) => {
     const inp = document.createElement("input"); inp.value = c.text; inp.size = Math.max(1, c.text.length); inp.dataset.i = i; inp.spellcheck = false;
-    if (c.check) inp.classList.add("chk"); if (SEL && SEL.kind === "cap" && SEL.i === i) inp.classList.add("sel");
+    if (c.check) inp.classList.add("chk"); if (underTk(c)) { inp.classList.add("hid"); inp.title = "Hidden: a takeover is on screen here"; } if (SEL && SEL.kind === "cap" && SEL.i === i) inp.classList.add("sel");
     if (!keepAt(c.s + .01) && !keepAt(c.e - .01)) inp.style.display = "none";   // removed with the dead space
     inp.onfocus = () => { SEL = { kind: "cap", i }; capInputs().forEach(x => x.classList.toggle("sel", x === inp)); if (!playing) seek(Math.max(c.s, SRC(OUT(c.s))) + .001); renderInsp(); markSelBlock(); };
     inp.oninput = () => { if (!inp.dataset.u) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; inp.dataset.u = 1; }

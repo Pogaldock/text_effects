@@ -25,7 +25,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #capflow input { font:12px Inter, sans-serif; color:var(--text); background:#1d1d23; border:1px solid transparent; border-radius:5px; padding:2px 4px; margin:0 2px 0 0; min-width:14px; field-sizing:content; }
 #capflow input:focus { outline:none; border-color:var(--acc); background:#26262d; }
 #capflow input.now { background:var(--acc); color:#111; } #capflow input.sel { border-color:#88889a; }
-#capflow input.chk { color:#ffb860; } #capflow input.now.chk { color:#111; }
+#capflow input.chk { color:#ffb860; } #capflow input.hid { opacity:.4; text-decoration:line-through; text-decoration-color:#7a3fd1; } #capflow input.now.chk { color:#111; }
 #libgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
 #libgrid img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:6px; border:1px solid var(--line); cursor:grab; display:block; }
 #libgrid img.used { outline:2px solid #3a3a44; opacity:.75; }
@@ -53,7 +53,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 .blk .h.l { left:0; } .blk .h.r { right:0; }
 .bgb { background:var(--bgc); display:flex; align-items:center; gap:5px; padding-left:9px; } .bgb img { height:34px; width:34px; object-fit:cover; border-radius:3px; flex:none; }
 .bgb.drop { outline:2px dashed var(--acc); }
-.tkb { background:var(--tk); } .youb { background:var(--you); } .capb { background:#3a3326; color:#f1e2bd; padding:2px 7px; font-size:11px; } .capb.chk { background:#7a4b12; color:#ffd9a0; }
+.tkb { background:var(--tk); } .youb { background:var(--you); } .capb { background:#3a3326; color:#f1e2bd; padding:2px 7px; font-size:11px; } .capb.chk { background:#7a4b12; color:#ffd9a0; } .capb.hid { opacity:.35; background:repeating-linear-gradient(135deg,#3a3326 0 4px,#2a2533 4px 8px); }
 #rng { position:absolute; top:0; bottom:0; background:rgba(255,90,78,.22); border-left:1px solid #ff5a4e; border-right:1px solid #ff5a4e; z-index:4; pointer-events:none; }
 #rng .re { position:absolute; top:0; bottom:0; width:10px; pointer-events:auto; cursor:ew-resize; } #rng .re.l { left:-5px; } #rng .re.r { right:-5px; } #rng .re:hover { background:rgba(255,90,78,.7); }
 #rng span { position:absolute; top:2px; left:4px; font-size:11px; color:#fff; background:#ff5a4e; border-radius:4px; padding:0 5px; white-space:nowrap; }
@@ -87,7 +87,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
   </header>
   <aside id="lib">
     <div id="libtabs"><button data-t="cap" class="on">Captions</button><button data-t="img">Images</button></div>
-    <div id="cappane"><div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 8px">Click a word to jump to it, type to fix it, Enter = next word. Esc, then Space plays · ←/→ nudge (Shift = more) · [ start here · ] end here</div><div id="capflow"></div></div>
+    <div id="cappane"><div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 8px">Orange = differs from the script or unsure. Struck through = hidden by a takeover. Click a word to jump to it, type to fix it, Enter = next word. Esc, then Space plays · ←/→ nudge (Shift = more) · [ start here · ] end here</div><div id="capflow"></div></div>
     <div id="imgpane" style="display:none"><h3>Your images (drag onto a background)</h3><div id="libgrid"></div></div>
   </aside>
   <main id="stage"><canvas id="cv" width="540" height="960"></canvas><div id="hint">Drag the picture to move the crop · drag yourself to move you · scroll on yourself to resize · drag the caption up/down</div></main>
