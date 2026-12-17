@@ -1178,6 +1178,102 @@ async function renderCaptionLayer() {
   catch (e) { ov.remove(); msg("Layer upload failed: " + e.message); return false; }
   ov.remove(); loadRunner(); return true;
 }
+// ---- the filter on you, at full size, in this browser (your graphics chip): no laptop job, no background render.
+// Decodes the full-size take + alpha with the browser's video decoder (WebCodecs, every frame, no seeking), masks you
+// exactly like the preview, runs the effects-site filter (himrun), encodes a 2*1080 x 1920 layer (left colour, right
+// alpha) in reel order and puts it on branch him-layer. pipeline/compositor/reel.py --himvid uses it for you.
+const himDeps = () => ({ keep: ED.keep, himfx: HIMFX(), him: ED.him.map(h => [h.s, h.e, h.mode || "cutout"]),
+  cam: ED.bg.filter(b => b.src === "camera").map(b => [b.s, b.e]), tk: ED.takeovers.map(t => [t.s, t.dur]) });
+async function hiresBlob(name, onp) {   // full-size file stored in pieces on studio-media <project>/hires/, cached in the browser
+  const pre = ED.media.dir + "/hires/" + name + ".part", parts = Object.keys(TREE).filter(k => k.startsWith(pre)).sort(), out = [];
+  if (!parts.length) throw new Error("the full-size " + name + " isn't uploaded for this project yet (ask Claude)");
+  const cache = await caches.open("reel-studio");
+  for (let i = 0; i < parts.length; i++) { const key = "https://studio.cache/" + TREE[parts[i]]; let res = await cache.match(key);
+    if (!res) { const r = await gh(`contents/${encPath(parts[i])}?ref=${ED.media.branch}`, { headers: { Accept: "application/vnd.github.raw" } }); if (!r.ok) throw new Error("download failed: " + parts[i]);
+      await cache.put(key, new Response(await r.blob())); res = await cache.match(key); }
+    out.push(await res.blob()); onp && onp((i + 1) / parts.length); }
+  return new Blob(out, { type: "video/mp4" });
+}
+async function loadScript(src) { if ([...document.scripts].some(x => x.src.endsWith(src))) return; await new Promise((r, j) => { const sc = document.createElement("script"); sc.src = src; sc.onload = r; sc.onerror = j; document.head.appendChild(sc); }); }
+async function demux(blob) {   // mp4 -> {config, samples} with mp4box.js
+  await loadScript("../lib/mp4box.all.min.js");
+  const buf = await blob.arrayBuffer(); buf.fileStart = 0;
+  return await new Promise((res, rej) => {
+    const f = MP4Box.createFile(), samples = []; let tr = null;
+    f.onError = rej;
+    f.onReady = info => { tr = info.videoTracks[0]; f.setExtractionOptions(tr.id, null, { nbSamples: 1e9 }); f.start(); };
+    f.onSamples = (id, u, ss) => { for (const x of ss) samples.push(x);
+      if (samples.length >= tr.nb_samples) {
+        const trak = f.getTrackById(tr.id); let desc = null;
+        for (const e of trak.mdia.minf.stbl.stsd.entries) { const b = e.avcC || e.hvcC; if (b) { const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); b.write(ds); desc = new Uint8Array(ds.buffer, 8); break; } }
+        res({ config: { codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height, description: desc }, samples, ts: tr.timescale });
+      } };
+    f.appendBuffer(buf); f.flush();
+  });
+}
+async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no upload (checks)
+  const deps = JSON.stringify(himDeps());
+  if (!test) try { const r = await gh(`contents/${PROJ}/meta.json?ref=him-layer`, { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" });
+    if (r.ok && JSON.stringify((await r.json()).deps) === deps) { msg("Filter on you: already up to date"); return true; } } catch (e) {}
+  const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Filter on you: ${esc(HIMFX().preset)} (${HIMFX().amount}), full size, on your graphics chip</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
+  const bar = ov.querySelector("i"), lab = ov.querySelector("span"), say = (pc, t) => { bar.style.width = pc + "%"; lab.textContent = t; };
+  try {
+    const CW = 1080, CH = 1920, FPS = 30, NF = test ? test.frames : Math.floor(OUTLEN() * FPS);
+    say(1, "getting your full-size video (first time only: about 270 MB, then it stays in this browser)…");
+    const takeB = await hiresBlob("take.mp4", f => say(1 + f * 12, `getting your full-size video: ${Math.round(f * 100)}%`));
+    const alphaB = await hiresBlob("alpha.mp4", f => say(13 + f * 4, `getting the cut-out mask: ${Math.round(f * 100)}%`));
+    say(18, "reading the video…"); const [TV, AV] = [await demux(takeB), await demux(alphaB)];
+    if (!HW) { himWin(); while (!HW) await new Promise(r => setTimeout(r, 200)); }
+    const fin = HW.headless.finFor(HIMFX().preset, HIMFX().amount);
+    const mk2 = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; };
+    const [you, y] = mk2(CW, CH), [msk, m] = mk2(CW, CH), [pk, g] = mk2(CW * 2, CH);
+    const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 2, height: CH }, fastStart: "in-memory" });
+    let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 10e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
+    if (!codec) throw new Error("this browser can't encode the layer");
+    let encErr = null; const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => encErr = e });
+    enc.configure({ codec, width: CW * 2, height: CH, bitrate: 10e6, framerate: FPS, bitrateMode: "variable" });
+    const isFull = t => { if (activeTk(t)) return false; const b = ED.bg.find(x => x.s <= t && t < x.e), h = ED.him.find(x => x.s <= t && t < x.e); return !!((b && b.src === "camera") || (h && h.mode === "full")); };
+    // reel frames grouped by kept piece (in reel order); each piece is decoded from the keyframe before it
+    const frameOf = (V, k) => { const t = k / FPS; let i = V.samples.findIndex(x => x.cts / x.timescale >= t - 1e-4); return i < 0 ? V.samples.length - 1 : i; };
+    let fi = 0; const t0 = performance.now();
+    for (const [a, b] of ED.keep) {
+      const ks = []; while (fi < NF && ks.length < Math.round((b - a) * FPS) + 1) { const t = SRC(fi / FPS); if (t < a - 1e-6 || t >= b) break; ks.push([fi, Math.round(t * FPS), t]); fi++; }
+      if (!ks.length) continue;
+      const want = new Map(ks.map(([f, k, t]) => [k, { f, t }])), kmin = ks[0][1], kmax = ks.at(-1)[1];
+      const got = { T: new Map(), A: new Map() }; let next = 0;
+      const mkDec = (V, tag) => { const d = new VideoDecoder({ output: fr => { const k = Math.round(fr.timestamp / 1e6 * FPS); if (want.has(k) && !got[tag].has(k)) got[tag].set(k, fr); else fr.close(); }, error: e => encErr = e }); d.configure(V.config); return d; };
+      const dT = mkDec(TV, "T"), dA = mkDec(AV, "A");
+      const feed = (d, V) => { let i = frameOf(V, kmin); while (i > 0 && !V.samples[i].is_sync) i--; const end = Math.min(V.samples.length - 1, frameOf(V, kmax) + 4); return { d, V, i, end, tag: d === dT ? "T" : "A" }; };
+      const fT = feed(dT, TV), fA = feed(dA, AV);
+      const pump = F => { while (F.i <= F.end && F.d.decodeQueueSize < 8 && got[F.tag].size < 6) { const x = F.V.samples[F.i++]; F.d.decode(new EncodedVideoChunk({ type: x.is_sync ? "key" : "delta", timestamp: Math.round(x.cts / x.timescale * 1e6), duration: Math.round(x.duration / x.timescale * 1e6), data: x.data })); } if (F.i > F.end && !F.flushed) { F.flushed = true; F.p = F.d.flush(); } };
+      while (next < ks.length) {
+        pump(fT); pump(fA); if (encErr) throw encErr;
+        const [f, k, t] = ks[next], ft = got.T.get(k), fa = got.A.get(k);
+        if (!(ft && fa)) { if (fT.flushed && fA.flushed) { await Promise.all([fT.p, fA.p]); if (!got.T.get(k) || !got.A.get(k)) { // a frame the files don't have: repeat the last one
+              const lt = [...got.T.keys()].filter(x => x < k).pop(), la = [...got.A.keys()].filter(x => x < k).pop(); if (lt === undefined || la === undefined) throw new Error("missing frame " + k);
+              got.T.set(k, got.T.get(lt).clone()); got.A.set(k, got.A.get(la).clone()); } } else { await new Promise(r => setTimeout(r, 1)); } continue; }
+        y.globalCompositeOperation = "copy"; y.drawImage(ft, 0, 0, CW, CH);
+        if (!isFull(t)) { m.clearRect(0, 0, CW, CH); m.filter = "url(#l2a)"; m.drawImage(fa, 0, 0, CW, CH); m.filter = "none"; y.globalCompositeOperation = "destination-in"; y.drawImage(msk, 0, 0); }
+        y.globalCompositeOperation = "source-over";
+        HW.headless.filterFrame(you, fin, t, CW, CH, false);
+        g.fillStyle = "#000"; g.fillRect(0, 0, CW * 2, CH); g.drawImage(HE.cv, 0, 0, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(HE.cv, CW, 0, CW, CH); g.restore();
+        const vf = new VideoFrame(pk, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: f % 30 === 0 }); vf.close();
+        for (const M of [got.T, got.A]) for (const [kk, fr] of M) if (kk <= k) { fr.close(); M.delete(kk); }
+        next++; if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
+        if (f % 15 === 0) { const el = (performance.now() - t0) / 1000, eta = el / (f + 1) * (NF - f - 1); say(20 + 70 * f / NF, `frame ${f} of ${NF} · about ${Math.ceil(eta)} s left`); await new Promise(r => setTimeout(r)); }
+      }
+      for (const M of [got.T, got.A]) for (const fr of M.values()) fr.close();
+      try { dT.close(); dA.close(); } catch (e) {}
+    }
+    await enc.flush(); muxer.finalize(); const buf = new Uint8Array(muxer.target.buffer), P = 45 * 1024 * 1024, files = [];
+    if (test) { ov.remove(); const r = { frames: NF, seconds: +((performance.now() - t0) / 1000).toFixed(1), mb: +(buf.length / 1e6).toFixed(2) }; window.__himTest = { ...r, url: URL.createObjectURL(new Blob([buf], { type: "video/mp4" })) }; return r; }
+    for (let i = 0; i * P < buf.length; i++) files.push([`${PROJ}/him.mp4.part${String(i).padStart(2, "0")}`, buf.subarray(i * P, (i + 1) * P)]);
+    files.push([`${PROJ}/meta.json`, new TextEncoder().encode(JSON.stringify({ deps: JSON.parse(deps), parts: files.length }))]);
+    say(92, `uploading the layer (${(buf.length / 1e6).toFixed(0)} MB)…`);
+    await uploadToBranch("him-layer", files, `Reel Studio: filter on you (${HIMFX().preset}) ${PROJ}`);
+    ov.remove(); msg(`Filter on you ready (${Math.round((performance.now() - t0) / 1000)} s)`); return true;
+  } catch (e) { ov.remove(); msg("Filter on you failed: " + (e.message || e) + ". Render stopped."); console.error(e); return false; }
+}
 async function uploadToBranch(branch, path, bytes, message) {   // git data API: file(s) onto a branch in one commit (keeps main small). path may be a list of [path, bytes]
   const files = Array.isArray(path) ? path : [[path, bytes]]; if (!Array.isArray(path)) message = message;
   const j = async (u, o) => { const x = await gh(u, o); const d = await x.json(); if (!x.ok) throw new Error(d.message || x.status); return d; };
@@ -1197,11 +1293,7 @@ async function render() {
   if (ISSUES.some(x => x.m !== "image without a credit" && !x.m.startsWith("on screen only")) && !confirm(`${ISSUES.length} rule problems. Render anyway?`)) return;
   if (!(await save())) return;
   if (needsLayer() && !(await renderCaptionLayer())) return;
-  if (HIMFX().preset !== "Off" && HIMFX().amount > 0) {   // the filter on you: made at full size on the laptop's graphics chip (pipeline/studio/him_fx.py)
-    const card = dlCard(`Filter on you: ${HIMFX().preset}`);
-    try { const j = await laptopJob({ kind: "himfx", project: PROJ }, "Filtering you on your laptop", card); card.done(true, j.cached ? "already up to date" : `ready (${j.seconds} s)`); }
-    catch (e) { card.done(false, e.message); msg("Filter on you failed: " + e.message + ". Render stopped."); return; }
-  }
+  if (HIMFX().preset !== "Off" && HIMFX().amount > 0 && !(await renderHimLayer())) return;   // the filter on you, made right here
   msg("Starting the render on GitHub…");
   let sha = null; const r0 = await gh(`contents/reels/${PROJ}/render-request.json?ref=main`); if (r0.ok) sha = (await r0.json()).sha;
   try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio", captions: needsLayer() ? `captions:${PROJ}/captions.mp4` : null }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
@@ -1270,7 +1362,7 @@ async function boot() {
   setTimeout(() => fixAllCredits().catch(e => console.warn("credits", e)), 3000);   // any picture still without its credit gets it now
   requestAnimationFrame(loop);
 }
-window.studio = { get ED() { return ED; }, seek, draw, get T() { return T; }, ANIM, IMGS,
+window.studio = { renderHimLayer, get ED() { return ED; }, seek, draw, get T() { return T; }, ANIM, IMGS,
   get ready() { return !!(ED && SHA); }, project: PROJ,
   fetchClip(r) { getClip({ id: r.vid, title: r.title, channel: r.channel }, +r.a, +r.b); return true; } };   // for tests and the headless renderer
 boot();
