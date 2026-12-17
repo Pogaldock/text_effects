@@ -16,7 +16,7 @@
 //  - Hand motion: frames held on 2s/3s with uneven holds, and "boil" (the whole frame redrawn slightly differently
 //    each held frame, like hand-drawn animation), plus film gate weave and exposure flicker.
 // ======================================================================================================
-const FINISH_DEF = { on: true, preset: "Soft colour grain", focus: 0, cnoise: 0, cnSize: 1.6, scatter: 0, stipple: 0, tv: 0, grain: 0.55, grainSize: 1.6, halation: 0.55, bloom: 0.35, warmth: 0.55, fade: 0.35, tape: 0, round: 0, roundSize: 4,
+const FINISH_DEF = { on: true, preset: "Soft colour grain", textOnly: 1, focus: 0, cnoise: 0, cnSize: 1.6, scatter: 0, stipple: 0, tv: 0, grain: 0.55, grainSize: 1.6, halation: 0.55, bloom: 0.35, warmth: 0.55, fade: 0.35, tape: 0, round: 0, roundSize: 4,
   dither: 0, ditherSize: 3, soft: 0.3, vignette: 0.45, weave: 0.5, flicker: 0.35, boil: 0.4, handFps: 12, uneven: 0.5 };
 const FINISH_PRESETS = {
   "Off": { on: false },
@@ -35,6 +35,7 @@ const FINISH_PRESETS = {
   "Dither print": { grain: 0.2, grainSize: 1.4, halation: 0.2, bloom: 0.15, warmth: 0.5, fade: 0.4, tape: 0, round: 0, dither: 0.85, ditherSize: 3, soft: 0.2, vignette: 0.35, weave: 0.4, flicker: 0.2, boil: 0.5, handFps: 10, uneven: 0.6 },
   "Clean digital": { grain: 0, halation: 0, bloom: 0, warmth: 0, fade: 0, tape: 0, round: 0, dither: 0, soft: 0, vignette: 0, weave: 0, flicker: 0, boil: 0, handFps: 0, uneven: 0 } };
 const FINISH_UI = {
+  textOnly: [0, 1, 1, 0.01, "texture only on the letters (1 = background stays clean, 0 = whole frame)"],
   focus: [0, 1, 0.45, 0.01, "out of focus: soft, dreamy blur under everything"],
   cnoise: [0, 1.5, 0.85, 0.01, "coloured high-ISO noise (red/green/blue speckle)"], cnSize: [0.6, 5, 1.6, 0.05, "size of the colour speckle"],
   scatter: [0, 1.5, 0, 0.01, "pixels sprayed out of place"], stipple: [0, 1, 0, 0.01, "spray-paint dots: one-bit stipple by brightness"],
@@ -48,7 +49,7 @@ const FINISH_UI = {
   vignette: [0, 1, 0.45, 0.01, "darker corners"], weave: [0, 2, 0.5, 0.01, "frame wobble, like film in a gate"], flicker: [0, 1, 0.35, 0.01, "exposure flicker"],
   boil: [0, 1.5, 0.4, 0.01, "each held frame redrawn a little differently, like hand animation"],
   handFps: [0, 24, 12, 1, "hold frames like hand animation (12 = on twos; 0 = smooth)"], uneven: [0, 1, 0.5, 0.01, "uneven holds (some frames held longer)"] };
-const FINISH_NICE = { cnoise: "colour noise", cnSize: "speckle size", focus: "out of focus", grainSize: "grain size", roundSize: "pixel size", ditherSize: "dot size", handFps: "hand fps", round: "round pixels", tape: "tape", soft: "softness" };
+const FINISH_NICE = { textOnly: "letters only", cnoise: "colour noise", cnSize: "speckle size", focus: "out of focus", grainSize: "grain size", roundSize: "pixel size", ditherSize: "dot size", handFps: "hand fps", round: "round pixels", tape: "tape", soft: "softness" };
 
 // hand-animated time: held frames at ~handFps, some held 2-3x longer (uneven), deterministic so renders repeat exactly
 function handTime(t, f) {
@@ -82,7 +83,7 @@ F.finish = function (E, src, f, t) {
   }
   // 3. everything else in one pass
   const w1 = rnd(fr, 1) - .5, w2 = rnd(fr, 2) - .5;
-  return E.run(`uniform sampler2D uH,uBl; uniform float uCn,uCs,uSt,uTv,uHal,uBlm,uWarm,uFade,uSoft,uTape,uRound,uRS,uDith,uDS,uVig,uFl,uGr,uGS,uFr,uHold;
+  return E.run(`uniform sampler2D uH,uBl,uOrig; uniform float uOnly,uCn,uCs,uSt,uTv,uHal,uBlm,uWarm,uFade,uSoft,uTape,uRound,uRS,uDith,uDS,uVig,uFl,uGr,uGS,uFr,uHold;
     uniform vec2 uW;
     vec3 scene(vec2 uv){ vec4 c=texture(uA,uv); return uTransparent>.5?c.rgb:c.rgb+uBg*(1.-c.a); }
     float alphaAt(vec2 uv){ return texture(uA,uv).a; }
@@ -143,9 +144,13 @@ F.finish = function (E, src, f, t) {
       if(uDith>0.){ float s=uDS*uRes.y/1080.; vec2 q=gl_FragCoord.xy/s; q=mat2(.707,-.707,.707,.707)*q; float d=length(fract(q)-.5)*1.41;
         vec3 lv=clamp(g,0.,1.); vec3 dots=step(vec3(d),sqrt(lv)*1.02); g=mix(g, mix(lv*.15+vec3(.02), lv*1.05+.04, dots), uDith); }
       // vignette
-      vec2 dd=(vUv-.5)*vec2(uRes.x/uRes.y,1.); g*=1.-uVig*.5*pow(length(dd)*1.25,2.4);
+      vec2 dd=(vUv-.5)*vec2(uRes.x/uRes.y,1.); float vgn=1.-uVig*.5*pow(length(dd)*1.25,2.4); g*=vgn;
+      // letters only: where the original picture is just background, put back a clean background (with a soft halo around the letters)
+      if(uOnly>0.){ float m=0.; for(int i=0;i<9;i++){ float a=float(i)*.785; vec2 o2=i==8?vec2(0):vec2(cos(a),sin(a))*7.*uRes.y/1080./uRes;
+          vec4 c0=texture(uOrig,vUv+o2); vec3 sc0=uTransparent>.5?c0.rgb:c0.rgb+uBg*(1.-c0.a); m=max(m,uTransparent>.5?c0.a:length(sc0-uBg)*5.); }
+        m=smoothstep(0.,1.,clamp(m,0.,1.)); vec3 cb=uTransparent>.5?vec3(0):uBg*vgn; g=mix(g,mix(cb,g,m),uOnly); }
       if(uTransparent>.5){ float a=alphaAt(uv); o=vec4(clamp(g,0.,1.)*a,a); } else o=vec4(clamp(g,0.,1.),1.);
-    }`, { uA: x, uH: hal || E.empty, uBl: blm || E.empty, uCn: f.cnoise || 0, uCs: f.cnSize || 1.6, uSt: f.stipple || 0, uTv: f.tv || 0, uHal: hal ? f.halation : 0, uBlm: blm ? f.bloom : 0, uWarm: f.warmth, uFade: f.fade, uSoft: f.soft, uTape: f.tape,
+    }`, { uA: x, uOrig: src, uOnly: f.textOnly ?? 1, uH: hal || E.empty, uBl: blm || E.empty, uCn: f.cnoise || 0, uCs: f.cnSize || 1.6, uSt: f.stipple || 0, uTv: f.tv || 0, uHal: hal ? f.halation : 0, uBlm: blm ? f.bloom : 0, uWarm: f.warmth, uFade: f.fade, uSoft: f.soft, uTape: f.tape,
       uRound: f.round, uRS: f.roundSize, uDith: f.dither, uDS: f.ditherSize, uVig: f.vignette, uFl: f.flicker, uGr: f.grain, uGS: f.grainSize, uFr: fr, uHold: hold % 251,
       uW: [w1 * 1.6 * f.weave * sc, (w2 + Math.sin(t * 1.3) * .5) * 1.2 * f.weave * sc] });
 };
