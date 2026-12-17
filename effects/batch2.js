@@ -5,21 +5,42 @@
 FX.register({ id: "ink-erosion", name: "Ink erosion", from: "GIF #2", duration: 3.36,
   desc: "The word cycles through states: smeared sideways, eaten by spiky ink erosion and splatter, clean, glowing, hollow outline, a gooey blob, then breaks into pixel blocks.",
   look: { bg: "#000000", ink: "#8af06c", font: "Space Grotesk", weight: 700, upper: true, text: "MIRA", size: 0.3 },
-  phases: [{ id: "rest", label: "clean", dur: 0.25, ease: "linear" }, { id: "smear", label: "smears", dur: 0.4, ease: "smooth" }, { id: "erode", label: "ink erodes", dur: 0.85, ease: "smooth" },
-    { id: "rest2", label: "clean", dur: 0.2, ease: "linear" }, { id: "glow", label: "glows", dur: 0.35, ease: "smooth" }, { id: "outline", label: "outline", dur: 0.35, ease: "linear" },
-    { id: "blob", label: "blob", dur: 0.45, ease: "smooth" }, { id: "blocks", label: "pixel blocks", dur: 0.45, ease: "smooth" }, { id: "rest3", label: "clean", dur: 0.1, ease: "linear" }],
-  params: { smear: [0, 300, 120, 1, "sideways blur at the start"], erosion: [0, 1.2, 0.55, 0.01, "how spiky the ink edges get"], splatter: [0, 1, 0.45, 0.01, "how far the burst throws ink"], grain: [10, 120, 45, 1, "size of the erosion texture (bigger = finer)"], blob: [0, 80, 40, 1, "how gooey the blob state gets"], blocks: [2, 40, 14, 1, "pixel block size at the end"], stepFps: [0, 30, 25, 1, "0 = smooth, low = choppy"] },
+  phases: [{ id: "smear", label: "smeared sideways", dur: 0.5, ease: "smooth" }, { id: "spikes", label: "spiky ink", dur: 0.55, ease: "smooth" }, { id: "burst", label: "splatter burst", dur: 0.5, ease: "fast start" },
+    { id: "hollow", label: "gooey outline", dur: 0.55, ease: "smooth" }, { id: "blob", label: "fat blob + drips", dur: 0.6, ease: "smooth" }, { id: "blocks", label: "pixel blocks", dur: 0.66, ease: "smooth" }],
+  params: { smear: [0, 400, 220, 1, "sideways blur"], spikes: [0, 2, 1.4, 0.01, "how spiky the ink edges get"], burst: [0, 1, 0.6, 0.01, "how far the splatter flies"],
+    hollow: [0, 80, 44, 1, "how gooey the outline gets"], blob: [0, 100, 52, 1, "how fat the blob gets"], blocks: [2, 40, 16, 1, "pixel block size"], stepFps: [0, 30, 15, 1, "0 = smooth, low = choppy"] },
   render(E, P, t) {
-    const tl = TL(this, P), tt = A.time(t, tl.D, P.stepFps), bell = id => Math.sin(tl.raw(id, tt) * Math.PI);
-    let L = E.letters(() => ({}), tt);
-    const hb = bell("smear"); if (hb > 0) L = F.dirBlur(E, L, 0, P.smear * hb);
-    const er = bell("erode"); if (er > 0) { const burst = Math.exp(-Math.pow((tl.raw("erode", tt) - .6) * 6, 2)); L = F.displace(E, L, P.splatter * burst, 6, tt * 3, 1); L = F.erode(E, L, 6 + 10 * er, P.erosion * er, P.grain, tt * 2); }
-    const gl = bell("glow");
-    if (tl.raw("outline", tt) > 0 && tl.raw("outline", tt) < 1) L = F.outline(E, L, 10);
-    const bl = bell("blob"); if (bl > 0) { L = F.displace(E, L, .25 * bl, 2.5, tt, .4); L = F.goo(E, L, P.blob * bl + .1, .35); }
-    const mo = bell("blocks"); if (mo > 0) L = F.mosaic(E, L, P.blocks * mo, mo, Math.floor(tt * 25));
+    const tl = TL(this, P), tt = A.time(t, tl.D, P.stepFps);
+    // each state ramps in and out within its own phase, so the word never sits clean for long (like the GIF)
+    const st = id => { const r = tl.raw(id, tt); return r <= 0 || r >= 1 ? 0 : Math.min(1, Math.sin(r * Math.PI) * 1.6); };
+    const base = E.letters(() => ({}), tt), S = E.scale;
+    let L = base;
+    const sm = st("smear"); if (sm > 0) L = F.add(E, F.fade(E, L, 1 - .6 * sm), F.dirBlur(E, L, 0, P.smear * sm), 1.4);
+    const sp = st("spikes"); if (sp > 0) {
+      const b = E.blur(base, 9 * S);
+      L = E.run(`uniform float uK,uT; void main(){ vec2 w=vec2(fbm(vUv*aspect()*9.+uT)-.5,fbm(vUv*aspect()*9.+uT+5.)-.5)*.05*uK; float m=texture(uA,vUv+w).a; if(m<.03){o=vec4(0);return;} vec2 q=vUv*aspect();
+          float n=fbm(vec2(q.x*38.,q.y*5.)+uT)-.5, n2=fbm(q*70.+uT*1.7)-.5;   // stretched noise = flame/ink spikes
+          float th=.5+(n*1.4+n2*.5)*uK; float a=smoothstep(th-.02,th+.02,m+.1*uK)*smoothstep(.03,.1,m); o=vec4(vec3(a),a); }`, { uA: b, uK: P.spikes * sp, uT: Math.floor(tt * 12) * 1.37 });
+    }
+    const bu = st("burst"); if (bu > 0) {
+      const [x0, y0, x1, y1] = E.box;
+      L = E.run(`uniform float uK,uT; uniform vec2 uCen; void main(){ vec2 d=vUv-uCen; float ang=atan(d.y,d.x); float ray=pow(hash1(floor(ang*18.)+uT),3.);
+          float m=0.; for(int i=0;i<24;i++){ float f=float(i)/23.; vec2 q=uCen+d*(1.-uK*ray*f*.85); m=max(m,texture(uA,q).a*(1.-f*.5)); }
+          float spl=step(.985-.02*uK,hash(floor(vUv*uRes/6.)+uT))*smoothstep(.45,.0,length(d*aspect()))*uK;   // ink droplets
+          float a=clamp(max(smoothstep(.35,.6,m),spl),0.,1.); o=vec4(vec3(a),a); }`, { uA: E.blur(base, 3 * S), uK: P.burst * bu, uT: Math.floor(tt * 12), uCen: [(x0 + x1) / 2, (y0 + y1) / 2] });
+    }
+    const ho = st("hollow"); if (ho > 0) {
+      const g = E.blur(base, P.hollow * S * ho + 2);
+      L = E.run(`uniform float uK; void main(){ float m=texture(uA,vUv).a; float band=smoothstep(.18,.28,m)*smoothstep(.62,.5,m); o=vec4(vec3(band),band); }`, { uA: F.displace(E, g, .04 * ho, 3, tt, .5), uK: ho });
+    }
+    const bl = st("blob"); if (bl > 0) {
+      const g = E.blur(base, P.blob * S * bl + 2);
+      L = E.run(`uniform float uK; void main(){ float col=floor(vUv.x*40.); float dr=pow(hash1(col*2.3),4.)*.12*uK;
+          float m=0.; for(int i=0;i<16;i++){ float f=float(i)/15.; m=max(m,texture(uA,vUv+vec2(0.,dr*f)).a*(1.-f*.3)); }
+          float a=smoothstep(.2,.26,m); o=vec4(vec3(a),a); }`, { uA: g, uK: bl });
+    }
+    const mo = st("blocks"); if (mo > 0) L = F.mosaic(E, L, P.blocks * (.4 + .6 * mo), 1.4 * mo, Math.floor(tt * 15));
     L = F.colour(E, L, E.ink);
-    if (gl > 0) L = F.glow(E, F.dirBlur(E, L, 0, 60 * gl), 30, 1.4 * gl, E.ink);
     return F.out(E, L);
   } });
 
