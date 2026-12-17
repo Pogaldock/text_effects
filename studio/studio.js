@@ -245,18 +245,18 @@ async function pullRemote(force) {
     UNDO.push(JSON.stringify(ED)); ED = JSON.parse(b64dec(j.content)); SHA = j.sha; dirty = false;
     if (SEL && !listOf(SEL.kind)[SEL.i]) SEL = null;
     for (const x of ED.bg) if (!["camera", "black"].includes(x.src)) img(x.src);
-    renderTL(); renderInsp(); checks(); draw();
+    renderTL(); renderInsp(); checks(); draw(); renderCapPanel();
     msg("Updated by Claude: " + ((c[0]?.commit?.message || "").replace(/^Reel Studio: /, "")) + " (Ctrl+Z to undo)");
   } finally { syncing = false; }
 }
 setInterval(() => pullRemote(), 15000);
 function change(fn, label) {
   UNDO.push(JSON.stringify(ED)); if (UNDO.length > 200) UNDO.shift(); REDO.length = 0;
-  fn(); dirty = true; autosave(); LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); if (label) msg(label + " (unsaved)");
+  fn(); dirty = true; autosave(); setTimeout(() => renderCapPanel(), 0); LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); if (label) msg(label + " (unsaved)");
   renderTL(); renderInsp(); checks(); draw();
 }
-function undo() { if (!UNDO.length) return; REDO.push(JSON.stringify(ED)); ED = JSON.parse(UNDO.pop()); dirty = true; autosave(); renderTL(); renderInsp(); checks(); draw(); msg("Undone"); }
-function redo() { if (!REDO.length) return; UNDO.push(JSON.stringify(ED)); ED = JSON.parse(REDO.pop()); dirty = true; autosave(); renderTL(); renderInsp(); checks(); draw(); msg("Redone"); }
+function undo() { if (!UNDO.length) return; REDO.push(JSON.stringify(ED)); ED = JSON.parse(UNDO.pop()); dirty = true; autosave(); renderCapPanel(true); renderTL(); renderInsp(); checks(); draw(); msg("Undone"); }
+function redo() { if (!REDO.length) return; UNDO.push(JSON.stringify(ED)); ED = JSON.parse(REDO.pop()); dirty = true; autosave(); renderCapPanel(true); renderTL(); renderInsp(); checks(); draw(); msg("Redone"); }
 const listOf = kind => kind === "bg" ? ED.bg : kind === "him" ? ED.him : kind === "cap" ? ED.captions : ED.takeovers;
 const selItem = () => SEL ? listOf(SEL.kind)[SEL.i] : null;
 
@@ -488,6 +488,7 @@ function dragDur(e, i) {   // takeover length, in seconds of talking (pauses don
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function placePlayhead(follow) {
+  if (ED && ED.captions) markNow();
   const ph = $("ph"); if (ph) ph.style.left = X(T) + "px"; $("tc").textContent = fmt(OUT(T)) + " / " + fmt(OUTLEN()) + "  " + (capAt(T)?.text || "");
   if (follow) { const sc = $("scroll"), x = X(T); if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 40) sc.scrollLeft = x - 60; }
 }
@@ -611,6 +612,48 @@ cv.addEventListener("wheel", e => {
   e.preventDefault(); UNDO.push(JSON.stringify(ED)); hm.scale = +Math.min(1.2, Math.max(.2, hm.scale * (e.deltaY < 0 ? 1.03 : .97))).toFixed(3); dirty = true; SEL = { kind: "him", i: ED.him.indexOf(hm) }; draw(); renderInsp(); renderTLSoon();
 }, { passive: false });
 
+// ---------------------------------------------------------------- captions panel: all words in a row to read and type into
+let CAPTAB = true, NOWCAP = -1;
+const capInputs = () => document.querySelectorAll("#capflow input");
+function renderCapPanel(force) {
+  const flow = $("capflow"); if (!flow || (!force && flow.contains(document.activeElement))) return;
+  flow.innerHTML = "";
+  ED.captions.forEach((c, i) => {
+    const inp = document.createElement("input"); inp.value = c.text; inp.size = Math.max(1, c.text.length); inp.dataset.i = i; inp.spellcheck = false;
+    if (c.check) inp.classList.add("chk"); if (SEL && SEL.kind === "cap" && SEL.i === i) inp.classList.add("sel");
+    if (!keepAt(c.s + .01) && !keepAt(c.e - .01)) inp.style.display = "none";   // removed with the dead space
+    inp.onfocus = () => { SEL = { kind: "cap", i }; capInputs().forEach(x => x.classList.toggle("sel", x === inp)); if (!playing) seek(Math.max(c.s, SRC(OUT(c.s))) + .001); renderInsp(); markSelBlock(); };
+    inp.oninput = () => { if (!inp.dataset.u) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; inp.dataset.u = 1; }
+      c.text = inp.value; delete c.check; inp.classList.remove("chk"); inp.size = Math.max(1, inp.value.length); dirty = true; autosave(); draw();
+      const b = document.querySelector(`.blk[data-k="cap"][data-i="${i}"]`); if (b) b.firstChild.textContent = inp.value; };
+    inp.onblur = () => { delete inp.dataset.u; if (!c.text.trim()) { c.text = inp.value = "…"; } checks(); };
+    inp.onkeydown = e => {
+      if (e.key === "Enter") { e.preventDefault(); const all = [...capInputs()].filter(x => x.style.display !== "none"), j = all.indexOf(inp); (all[j + 1] || inp).focus(); all[j + 1]?.select(); }
+      else if (e.key === "Escape") { e.preventDefault(); inp.blur(); }
+    };
+    flow.appendChild(inp);
+  });
+  NOWCAP = -1; markNow();
+}
+function markNow() {   // light up the word being said and keep it in view
+  const i = ED.captions.findIndex(c => c.s <= T && T < c.e); if (i === NOWCAP) return;
+  const ins = capInputs(); ins[NOWCAP]?.classList.remove("now"); NOWCAP = i; const el = ins[i];
+  if (el) { el.classList.add("now"); if (CAPTAB) { const f = $("lib"), r = el.getBoundingClientRect(), fr = f.getBoundingClientRect(); if (r.top < fr.top + 60 || r.bottom > fr.bottom - 30) f.scrollTop += r.top - fr.top - fr.height / 3; } }
+}
+function markSelBlock() { document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); if (SEL) document.querySelector(`.blk[data-k="${SEL.kind}"][data-i="${SEL.i}"]`)?.classList.add("sel"); }
+function setCapEdge(side) {   // [ = selected caption starts at the playhead, ] = it ends there
+  if (!SEL || SEL.kind !== "cap") { msg("Click a caption word first"); return; }
+  const C = ED.captions, i = SEL.i, c = C[i], t = +T.toFixed(3);
+  change(() => {
+    if (side === "s") { c.s = t; if (c.e <= t + .05) c.e = +Math.min(C[i + 1] ? C[i + 1].s : t + .5, t + .5).toFixed(3); if (C[i - 1] && C[i - 1].e > t) C[i - 1].e = t; }
+    else { c.e = Math.max(t, c.s + .05); if (C[i + 1] && C[i + 1].s < c.e) C[i + 1].s = c.e; }
+  }, `"${c.text}" ${side === "s" ? "starts" : "ends"} at ${fmt(OUT(t))}`);
+}
+document.querySelectorAll("#libtabs button").forEach(b => b.onclick = () => {
+  CAPTAB = b.dataset.t === "cap"; document.querySelectorAll("#libtabs button").forEach(x => x.classList.toggle("on", x === b));
+  $("cappane").style.display = CAPTAB ? "" : "none"; $("imgpane").style.display = CAPTAB ? "none" : "";
+});
+
 // ---------------------------------------------------------------- library
 function replaceImage(i, src) {
   const known = CREDITS()[src];
@@ -673,6 +716,8 @@ addEventListener("keydown", e => {
   else if (k === "escape") { SEL = null; RANGE = null; renderTL(); renderInsp(); }
   else if ((k === "arrowright" || k === "arrowleft") && (e.ctrlKey || e.metaKey) && RANGE) { e.preventDefault(); nudgeRange("start", k === "arrowright" ? 1 : -1, e.shiftKey); }
   else if ((k === "arrowright" || k === "arrowleft") && e.altKey && RANGE) { e.preventDefault(); nudgeRange("end", k === "arrowright" ? 1 : -1, e.shiftKey); }
+  else if (k === "[" || k === "]") setCapEdge(k === "[" ? "s" : "e");
+  else if ((k === "arrowright" || k === "arrowleft") && CAPTAB && SEL && SEL.kind === "cap") { e.preventDefault(); const st = (e.shiftKey ? .2 : 1 / 30) * (k === "arrowright" ? 1 : -1); seek(SRC(Math.max(0, OUT(T) + st))); placePlayhead(true); }
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); const ws = WD(), i = ws.findIndex(w => w.s > T + .01); const j = k === "arrowright" ? i : Math.max(0, (i < 0 ? ws.length : i) - 2); if (ws[j]) { seek(ws[j].s + .01); placePlayhead(true); } }
 });
 // Alt+←/→ is also the browser's back/forward: keep the editor on screen if it slips through
@@ -694,7 +739,7 @@ async function boot() {
   media("peaks.json").then(u => u && fetch(u).then(r => r.json()).then(p => { PEAKS = p; drawWave(); }));
   for (const x of ED.takeovers) tkVid(x.clip);
   for (const x of ED.bg) if (!["camera", "black"].includes(x.src)) img(x.src);
-  await buildLib(); renderTL(); renderInsp();
+  await buildLib(); renderTL(); renderInsp(); renderCapPanel(true);
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });
   requestAnimationFrame(loop);
 }
