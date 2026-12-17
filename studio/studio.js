@@ -105,6 +105,7 @@ const ANIM = {};
 const URLS = {};   // images that live on the web (from your library or a search): name -> address; the render downloads them
 const imgURL = async name => { const u = await media("imgs/" + name); if (u) return u; const x = URLS[name] || ED.bg.find(b => b.src === name && b.url)?.url; return x || null; };
 function img(name) {
+  if (isVid(name)) { vid(name); return { naturalWidth: 0 }; }
   if (IMGS[name]) return IMGS[name];
   const im = new Image(); IMGS[name] = im; gifHolder.appendChild(im);
   imgURL(name).then(async u => {
@@ -127,7 +128,22 @@ function img(name) {
   });
   return im;
 }
+const VIDS = {}; let VIDNOW = null;
+function vid(name) {   // a background that is a video clip (YouTube clips, dropped .mp4): plays in step with the playhead
+  if (VIDS[name]) return VIDS[name];
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; VIDS[name] = v;
+  v.addEventListener("seeked", () => draw()); imgURL(name).then(u => { if (u) v.src = u; }); return v;
+}
+function vidFrame(name, t) {
+  const v = vid(name); VIDNOW = name;
+  if (v.duration) { const want = ((t % v.duration) + v.duration) % v.duration;
+    if (playing) { if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - want) > .25) v.currentTime = want; }
+    else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .04) v.currentTime = want; } }
+  return v.readyState >= 2 ? { d: v, w: v.videoWidth, h: v.videoHeight } : null;
+}
+const isVid = n => /\.(mp4|webm|mov)$/i.test(n);
 function imgFrame(name, t) {   // what to draw for an image at t seconds into its block
+  if (isVid(name)) return vidFrame(name, t);
   const a = ANIM[name];
   if (a) { const tt = ((t % a.cum.at(-1)) + a.cum.at(-1)) % a.cum.at(-1); let i = 0; while (i < a.cum.length - 1 && a.cum[i] <= tt) i++; return { d: a.frames[i], w: a.w, h: a.h }; }
   const im = img(name); return im.naturalWidth ? { d: im, w: im.naturalWidth, h: im.naturalHeight } : null;
@@ -142,7 +158,7 @@ let HIM_BOX = null, CAP_Y = 0;
 
 function cover(iw, ih) { const s = Math.max(W / iw, H / ih); return [iw * s, ih * s]; }
 function drawImageItem(it) {
-  const f = imgFrame(it.src, T - it.s);
+  const f = imgFrame(it.src, T - it.s + (it.in || 0));
   ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H);
   if (!f) return; const im = f.d, iw = f.w, ih = f.h;
   const mode = it.crop ?? [.5, .5];
@@ -255,7 +271,7 @@ function drawCredit(c) {   // same placement maths as reel.py credit()
   ctx.fillText(c, left ? 16 * S : W - 16 * S, top ? 16 * S : H - 16 * S); ctx.restore();
 }
 function draw() {
-  if (!ED) return;
+  if (!ED) return; VIDNOW = null;
   const tk = activeTk(T);
   if (tk) {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
@@ -271,6 +287,7 @@ function draw() {
   }
   drawCaption();
   if (b && b.src !== "black" && b.src !== "camera") drawCredit(b.credit);
+  for (const [n, v] of Object.entries(VIDS)) if (n !== VIDNOW && !v.paused) v.pause();
 }
 
 // ---------------------------------------------------------------- playback
@@ -792,7 +809,7 @@ function replaceImage(i, src) {
   let o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src };
   const known = o.credit || CREDITS()[o.name];
   if (o.url) URLS[o.name] = o.url;
-  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; if (o.url) it.url = o.url; else delete it.url; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
+  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; if (o.url) it.url = o.url; else delete it.url; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
 }
 // ---- library (your wall's phone-picks/library.jsonl) and Are.na search
 const safeName = s => s.replace(/[^\w.-]+/g, "_").slice(-80);
@@ -828,8 +845,10 @@ function tile(e) {   // one library/search image you can drag in
 }
 async function showSource() {
   const g = $("libgrid"), more = $("libmore"); $("srchrow").style.display = SRCMODE === "search" ? "" : "none";
+  $("ytshorts").style.display = SRCMODE === "yt" ? "" : "none"; $("srchrow").style.display = SRCMODE === "search" || SRCMODE === "yt" ? "" : "none";
   if (SRCMODE === "reel") { more.innerHTML = ""; return buildLib(); }
   g.innerHTML = ""; more.innerHTML = "";
+  if (SRCMODE === "yt") { YTR.forEach(e => g.appendChild(ytTile(e))); if (!YTR.length) more.innerHTML = `<span class="src">Type keywords and press Enter: your laptop searches YouTube (20-40 s). Click a result to pick the part you want.</span>`; return; }
   let list = SRCMODE === "lib" ? await loadLib() : SRCH; if (GIFONLY) list = list.filter(isGif);
   if (GIFONLY && SRCMODE !== "reel" && !list.length && (SRCMODE === "lib" || LASTQ)) { more.innerHTML = `<span class="src">No GIFs here${SRCMODE === "search" ? ": try other keywords" : ""}</span>`; return; }
   list.slice(0, LIBN).forEach(e => g.appendChild(tile(e)));
@@ -841,16 +860,78 @@ $("gifonly").onclick = async () => { GIFONLY = !GIFONLY; $("gifonly").classList.
   if (SRCMODE === "reel") { SRCMODE = "lib"; document.querySelectorAll("#imgsrc button[data-s]").forEach(x => x.classList.toggle("on", x.dataset.s === "lib")); }
   if (SRCMODE === "search" && LASTQ) { $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(LASTQ); } catch (er) { SRCH = []; } }
   showSource(); };
-$("srch").onkeydown = async e => { if (e.key !== "Enter") return; LASTQ = e.target.value.trim(); $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(e.target.value.trim()); } catch (er) { SRCH = []; msg("Search failed: " + er.message); } LIBN = 60; showSource(); };
+$("ytshorts").onclick = () => { YTSHORT = !YTSHORT; $("ytshorts").classList.toggle("on", YTSHORT); };
+$("srch").onkeydown = async e => { if (e.key !== "Enter") return; LASTQ = e.target.value.trim();
+  if (SRCMODE === "yt") { $("libmore").textContent = "your laptop is searching YouTube…"; try { YTR = await searchYT(LASTQ); } catch (er) { YTR = []; msg("YouTube search failed: " + er.message); } showSource(); return; } $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(e.target.value.trim()); } catch (er) { SRCH = []; msg("Search failed: " + er.message); } LIBN = 60; showSource(); };
+// ---- YouTube: search and section downloads run on Rowan's laptop (studio-yt.yml). Requests = req.json on branch studio-requests.
+let YTSHORT = false, YTR = [];
+async function laptopJob(req, label) {
+  req.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await uploadToBranch("studio-requests", "req.json", new TextEncoder().encode(JSON.stringify(req)), "studio request " + req.id + ": " + label);
+  const t0 = Date.now();
+  for (;;) {
+    await new Promise(r => setTimeout(r, 3000));
+    const r = await gh(`contents/results/${req.id}.json?ref=studio-results`, { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" });
+    if (r.ok) { const j = await r.json(); if (!j.ok) throw new Error(j.error || "failed"); return j; }
+    const s = Math.round((Date.now() - t0) / 1000);
+    msg(`${label}: your laptop is on it (${s} s)` + (s > 75 ? " · is the laptop on and its runner open?" : ""));
+    if (s > 600) throw new Error("no answer from the laptop after 10 min");
+  }
+}
+async function searchYT(q) { const j = await laptopJob({ kind: "search", q, shorts: YTSHORT }, `Searching YouTube for "${q}"`); msg(`${j.items.length} YouTube results`); return j.items; }
+function ytTile(e) {
+  const w = document.createElement("div"); w.className = "ytt";
+  w.innerHTML = `<img src="https://i.ytimg.com/vi/${e.id}/mqdefault.jpg" loading="lazy" title="${(e.title || "").replace(/"/g, "&quot;")} · ${e.channel}"><b>${e.duration ? fmt(e.duration).replace(/\.\d$/, "") : ""}</b>${e.short ? "<i>short</i>" : ""}`;
+  w.onclick = () => clipPicker(e); return w;
+}
+function clipPicker(e) {   // watch it, set In/Out, Get clip
+  const ov = document.createElement("div"); ov.id = "ytov"; let A = 0, B = Math.min(5, e.duration || 5), player = null;
+  ov.innerHTML = `<div><div class="row" style="justify-content:space-between"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.title}</b><button id="ytX">Close</button></div>
+    <div id="ytp" class="pl${e.short ? " short" : ""}"></div>
+    <div class="row" style="margin-top:8px"><button id="ytIn">Set In</button><span class="t" id="ytA">0:00.0</span><button id="ytOut">Set Out</button><span class="t" id="ytB"></span><span class="t" id="ytL"></span>
+      <button id="ytPrev">Play In→Out</button><span style="flex:1"></span><button id="ytGet" class="big">Get clip</button></div>
+    <div class="note">${e.channel} · the clip goes into your reel as a background (credited "${e.channel} · YouTube"). Keep it short: under ~20 s.</div></div>`;
+  document.body.appendChild(ov);
+  const show = () => { $("ytA").textContent = fmt(A); $("ytB").textContent = fmt(B); $("ytL").textContent = `= ${(B - A).toFixed(1)} s`; }; show();
+  const mk = () => { player = new window.YT.Player("ytp", { videoId: e.id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 } }); };
+  if (window.YT && window.YT.Player) mk(); else { window.onYouTubeIframeAPIReady = mk; const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc); }
+  $("ytX").onclick = () => ov.remove();
+  $("ytIn").onclick = () => { A = player.getCurrentTime(); if (B <= A) B = A + 3; show(); };
+  $("ytOut").onclick = () => { B = player.getCurrentTime(); if (B <= A) A = Math.max(0, B - 3); show(); };
+  $("ytPrev").onclick = () => { player.seekTo(A, true); player.playVideo(); const chk = setInterval(() => { if (!document.body.contains(ov)) return clearInterval(chk); if (player.getCurrentTime() >= B) { player.pauseVideo(); clearInterval(chk); } }, 100); };
+  $("ytGet").onclick = async () => {
+    if (B - A > 60 && !confirm(`${(B - A).toFixed(0)} s is long for a background. Get it anyway?`)) return;
+    player.pauseVideo(); const name = `yt_${e.id}_${Math.round(A * 10)}.mp4`, at = T, sel = SEL && SEL.kind === "bg" ? SEL.i : null; ov.remove();
+    try {
+      await laptopJob({ kind: "clip", vid: e.id, a: +A.toFixed(2), b: +B.toFixed(2), project: PROJ, name, title: e.title, channel: e.channel }, `Downloading ${(B - A).toFixed(1)} s from YouTube`);
+      const t = await (await gh(`git/trees/${ED.media.branch}?recursive=1`)).json(); for (const x of t.tree || []) TREE[x.path] = x.sha;
+      media("thumbs/" + name + ".jpg").then(u => { if (u) THUMB[name] = u; });
+      const payload = JSON.stringify({ name, credit: `${e.channel} · YouTube`, len: +(B - A).toFixed(2) });
+      if (sel != null) replaceImage(sel, payload);
+      else { const i = ED.bg.findIndex(x => x.s <= at && at < x.e); if (i >= 0) { seek(at); placeVideoAt(i, payload, B - A); } }
+      msg("YouTube clip added: drag its edges to set the length");
+    } catch (er) { msg("YouTube clip failed: " + er.message); }
+  };
+}
+function placeVideoAt(i, payload, len) {   // new background block from the playhead, as long as the clip (cut into what's there)
+  const it = ED.bg[i], t0 = +T.toFixed(3), t1 = +Math.min(it.e, SRC(OUT(t0) + len)).toFixed(3);
+  if (t0 - it.s < .1) { replaceImage(i, payload); return; }
+  change(() => { const tail = { ...JSON.parse(JSON.stringify(it)), s: t1 }; const nb = { ...JSON.parse(JSON.stringify(it)), s: t0, e: t1 }; it.e = t0; ED.bg.splice(i + 1, 0, nb); if (t1 < tail.e - .05) ED.bg.splice(i + 2, 0, tail); SEL = { kind: "bg", i: i + 1 }; });
+  replaceImage(i + 1, payload); UNDO.pop();
+}
 // ---- files dropped from the computer: uploaded to your private repo (studio-media), full size for the render + a small copy for here
 async function shrink(file, max) { const bm = await createImageBitmap(file); const sc = Math.min(1, max / Math.max(bm.width, bm.height)); const c = document.createElement("canvas"); c.width = Math.round(bm.width * sc); c.height = Math.round(bm.height * sc); c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height); return new Uint8Array(await (await new Promise(r => c.toBlob(r, "image/jpeg", .86))).arrayBuffer()); }
+async function videoThumb(f) { const v = document.createElement("video"); v.muted = true; v.src = URL.createObjectURL(f); await new Promise(r => v.onloadeddata = r); v.currentTime = Math.min(.3, v.duration / 2); await new Promise(r => v.onseeked = r);
+  const c = document.createElement("canvas"); c.width = 160; c.height = Math.round(160 * v.videoHeight / v.videoWidth); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); return new Uint8Array(await (await new Promise(r => c.toBlob(r, "image/jpeg", .8))).arrayBuffer()); }
 async function dropFiles(files, i, side) {
-  const f = [...files].find(x => /^image\//.test(x.type)); if (!f) { msg("Drop an image file"); return; }
+  const f = [...files].find(x => /^(image|video)\//.test(x.type)); if (!f) { msg("Drop an image or video file"); return; }
+  if (/^video\//.test(f.type)) { if (f.size > 90e6) { msg("Videos over 90 MB: trim it first (or use YouTube > Get clip)"); return; } }
   if (BASE) { msg("Uploads need the real project"); return; }
   const name = "up_" + Date.now().toString(36) + "_" + safeName(f.name), gif = /gif|webp/.test(f.type);
   if (f.size > 40e6) { msg("That file is over 40 MB"); return; }
   msg(`Uploading ${f.name}…`);
-  const orig = new Uint8Array(await f.arrayBuffer()), prev = gif || f.size < 1.5e6 ? orig : await shrink(f, 1400), th = await shrink(f, 160);
+  const isV = /^video\//.test(f.type), orig = new Uint8Array(await f.arrayBuffer());
+  const prev = isV || gif || f.size < 1.5e6 ? orig : await shrink(f, 1400), th = isV ? await videoThumb(f) : await shrink(f, 160);
   const d = ED.media.dir;
   try {
     await uploadToBranch(ED.media.branch, [[`${d}/full/${name}`, orig], [`${d}/imgs/${name}`, prev], [`${d}/thumbs/${name}.jpg`, th]], "Reel Studio: image " + name);
