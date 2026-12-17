@@ -245,7 +245,10 @@ function drawCaption() {
     const sh = st.split * S * k; word("rgb(170,60,255)", Math.min(1, .7 * k) * alpha, -sh, 0, sy); word("rgb(80,255,140)", Math.min(1, .7 * k) * alpha, sh, 0, sy); word(st.color, alpha, 0, 0, sy);
   } else word(st.color, alpha);
 }
-const CRED = () => ({ pos: "top-left", size: 21, ...(ED.look.credit || {}) });
+const CRED = () => ({ pos: "top-left", size: 28, ...(ED.look.credit || {}) });
+const credUI = () => `<h3 style="margin-top:14px">Credits (all images)</h3><div class="row"><label>where</label><select id="credpos">${["top-left", "top-right", "bottom-left", "bottom-right"].map(o => `<option ${o === CRED().pos ? "selected" : ""}>${o}</option>`).join("")}</select></div>` +
+  slider("credit size", CRED().size, 10, 60, 1, v => ED.look.credit = { ...CRED(), size: v });
+const wireCred = () => { if ($("credpos")) $("credpos").onchange = e => change(() => { ED.look.credit = { ...CRED(), pos: e.target.value }; }, "Credits: " + e.target.value); };
 function drawCredit(c) {   // same placement maths as reel.py credit()
   if (!c) return; const k = CRED(), top = k.pos.startsWith("top"), left = k.pos.endsWith("left");
   ctx.save(); ctx.font = `${k.size * S}px Anton`; ctx.textAlign = left ? "left" : "right"; ctx.textBaseline = top ? "top" : "bottom"; ctx.fillStyle = "rgba(255,255,255,.53)";
@@ -578,12 +581,10 @@ let tlTimer = null; const renderTLSoon = () => { clearTimeout(tlTimer); tlTimer 
 function renderInsp() {
   const box = $("insp"), it = selItem();
   if (!it) {
-    box.innerHTML = capStyleUI() + `<h3 style="margin-top:16px">Image credits</h3>
-      <div class="row"><label>where</label><select id="credpos">${["top-left", "top-right", "bottom-left", "bottom-right"].map(o => `<option ${o === CRED().pos ? "selected" : ""}>${o}</option>`).join("")}</select></div>` +
-      slider("credit size", CRED().size, 10, 40, 1, v => ED.look.credit = { ...CRED(), size: v }) + `<h3 style="margin-top:16px">Finish</h3>` +
+    box.innerHTML = capStyleUI() + credUI() + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
       `<div class="note">Click any block on the timeline to change it. Everything slides freely; edges stick to a word only when you're right next to one (hold Alt to stop that).</div>`;
-    wireCapStyle(); $("credpos").onchange = e => change(() => { ED.look.credit = { ...CRED(), pos: e.target.value }; }, "Credits: " + e.target.value); return;
+    wireCapStyle(); wireCred(); return;
   }
   if (SEL.kind === "cap") {
     box.innerHTML = `<h3>Caption · ${fmt(it.s)} to ${fmt(it.e)}</h3>
@@ -605,7 +606,8 @@ function renderInsp() {
         `<div class="row"><label>credit</label><input type="text" id="cred" value="${(it.credit || "").replace(/"/g, "&quot;")}" placeholder="who made it · where"></div>` +
         (!(it.credit || "").trim() ? `<div class="warn">Every outside image needs a credit.</div>` : "")) +
       `<div class="row"><label>show</label><div class="seg"><button id="toCam">camera</button><button id="toBlack">black</button></div></div>
-       <div class="note">Drag an image from the left onto this block to swap it.</div>`;
+       <div class="note">Drag an image from the left onto this block to swap it.</div>` + credUI();
+    wireCred();
     box.querySelectorAll("[data-m]").forEach(b => b.onclick = () => change(() => { it.crop = b.dataset.m === "focus" ? [.5, .5] : b.dataset.m; }, "Crop: " + b.textContent));
     const c = $("cred"); if (c) c.onchange = () => change(() => { it.credit = c.value.trim(); }, "Credit changed");
     $("toCam").onclick = () => change(() => { it.src = "camera"; delete it.crop; delete it.credit; }, "Camera");
