@@ -533,7 +533,7 @@ function drawWave() {
 function blk(k, i, s, e, cls, label) {
   const d = document.createElement("div"); d.className = "blk " + cls + (SEL && SEL.kind === k && SEL.i === i ? " sel" : "");
   d.dataset.k = k; d.dataset.i = i; d.style.left = X(s) + "px"; d.style.width = Math.max(3, X(e) - X(s) - 1) + "px"; if (X(e) - X(s) < .5) d.style.display = "none"; if (label) d.textContent = label;
-  d.onpointerdown = ev => { if (ev.target.classList.contains("h")) return; ev.stopPropagation(); SEL = { kind: k, i }; renderInsp(); document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); d.classList.add("sel"); if (!(T >= s && T < e)) seek(s + .01); if (k === "tk" || k === "cap") dragMove(ev, k, i); };
+  d.onpointerdown = ev => { if (ev.target.classList.contains("h")) return; ev.stopPropagation(); SEL = { kind: k, i }; renderInsp(); document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); d.classList.add("sel"); if (!(T >= s && T < e)) seek(s + .01); if (k === "tk" || k === "cap") dragMove(ev, k, i); if (k === "bg") (ev.shiftKey ? slipClip(ev, i) : dragSwap(ev, i, d)); };
   return d;
 }
 function handles(d, kind, i, left, right) {
@@ -563,6 +563,30 @@ function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i
     lst[i - 1].e = t; lst[i].s = t; dirty = true; seek(t + .02); renderTL(); msg(`Cut moved to ${fmt(t)}`);
   };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+}
+const CONTENT = ["src", "crop", "credit", "url", "in"];   // what moves with a background when blocks swap (the time slot stays)
+function dragSwap(e, i, el) {   // drag a background onto another: they trade places
+  const x0 = e.clientX; let ghost = null, target = null;
+  const mv = ev => {
+    if (!ghost && Math.abs(ev.clientX - x0) < 6) return;
+    if (!ghost) { ghost = el.cloneNode(true); ghost.style.cssText += `;position:fixed;top:${el.getBoundingClientRect().top}px;width:${Math.min(160, el.offsetWidth)}px;opacity:.75;pointer-events:none;z-index:50`; document.body.appendChild(ghost); }
+    ghost.style.left = ev.clientX - 20 + "px";
+    const over = document.elementFromPoint(ev.clientX, el.getBoundingClientRect().top + 10)?.closest(".bgb");
+    if (target && target !== over) target.classList.remove("drop"); target = over && over !== el ? over : null; if (target) target.classList.add("drop");
+  };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); ghost?.remove(); if (!target) return; target.classList.remove("drop");
+    const j = +target.dataset.i, A = ED.bg[i], B = ED.bg[j];
+    change(() => { const a = {}, b = {}; for (const k of CONTENT) { a[k] = A[k]; b[k] = B[k]; } for (const k of CONTENT) { if (b[k] === undefined) delete A[k]; else A[k] = b[k]; if (a[k] === undefined) delete B[k]; else B[k] = a[k]; } SEL = { kind: "bg", i: j }; }, "Swapped two backgrounds");
+  };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+}
+function slipClip(e, i) {   // Shift+drag a video background: slide which part of the clip plays (the block stays put)
+  const it = ED.bg[i]; if (!isVid(it.src)) { msg("Shift+drag slides a clip's start: this background is a still image"); return; }
+  const x0 = e.clientX, v0 = it.in || 0, dur = VIDS[it.src]?.duration || 999; let started = false;
+  const mv = ev => { const d = (x0 - ev.clientX) / PXS; if (!started && Math.abs(d) < .01) return; if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; }
+    it.in = +Math.max(0, Math.min(dur - .1, v0 + d)).toFixed(2); dirty = true; draw(); msg(`Clip starts ${it.in.toFixed(2)} s in`); };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (started) { autosave(); renderInsp(); } };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function dragMove(e, k, i) {   // slide a takeover or a caption (keeps its length)
@@ -624,6 +648,7 @@ function renderInsp() {
       (["camera", "black"].includes(it.src) ? `<div class="note">${it.src === "camera" ? "Your camera, full frame." : "Black."}</div>` :
         `<img class="pv" src="${THUMB[it.src] || (it.url ? (/cloudfront/.test(it.url) ? arenaStill(it.url) : it.url) : "")}"><div class="note" style="word-break:break-all">${it.src}</div>
         <div class="row"><label>crop</label><div class="seg">${["focus", "fit", "tile", "rot90"].map(k => `<button data-m="${k}" class="${(focus ? "focus" : m) === k ? "on" : ""}">${k === "fit" ? "whole + blur" : k === "rot90" ? "rotate" : k}</button>`).join("")}</div></div>` +
+        (isVid(it.src) ? slider("start into clip (s)", it.in || 0, 0, Math.max(1, (VIDS[it.src]?.duration || 10) - .1), .05, v => it.in = +v.toFixed(2)) + `<div class="note">Or Shift+drag the block to slide the clip.</div>` : "") +
         (focus ? slider("focus left–right", m[0], 0, 1, .01, v => it.crop = [+v.toFixed(3), it.crop[1]]) + slider("focus up–down", m[1], 0, 1, .01, v => it.crop = [it.crop[0], +v.toFixed(3)]) + `<div class="note">Or drag the picture.</div>` : "") +
         `<div class="row"><label>credit</label><input type="text" id="cred" value="${(it.credit || "").replace(/"/g, "&quot;")}" placeholder="who made it · where"></div>` +
         (!(it.credit || "").trim() ? `<div class="warn">Every outside image needs a credit.</div>` : "")) +
