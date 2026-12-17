@@ -29,7 +29,7 @@ const B = [
 ];
 const SITE = "../index.html";
 let cur = 0; const picks = JSON.parse(localStorage.getItem("attn-picks") || "{}");
-for (const k of [0, 1, 9, 10]) delete picks[k];   // new options for the beats he didn't like
+if (!localStorage.getItem("attn-reset1")) { for (const k of [0, 1, 9, 10]) delete picks[k]; localStorage.setItem("attn-reset1", "1"); }   // once: new options for the beats he didn't like
 function show(i) {
   cur = i; const [name, text, line, fx] = B[i];
   tabs.innerHTML = B.map((b, k) => `<button class="${k === i ? "on" : ""}" onclick="show(${k})">${k + 1}. ${b[0]}${picks[k] ? "<i>✓</i>" : ""}</button>`).join("");
