@@ -808,7 +808,7 @@ function insertImage(i, side, src) {   // halve background i; the new image take
 function replaceImage(i, src) {
   let o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src };
   const known = o.credit || CREDITS()[o.name];
-  if (o.url) URLS[o.name] = o.url;
+  if (o.url) URLS[o.name] = o.url; NEWCLIP.delete(o.name); if (ED.clips?.[o.name]) delete ED.clips[o.name].new;
   change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; if (o.url) it.url = o.url; else delete it.url; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
 }
 // ---- library (your wall's phone-picks/library.jsonl) and Are.na search
@@ -865,16 +865,29 @@ $("srch").onkeydown = async e => { if (e.key !== "Enter") return; LASTQ = e.targ
   if (SRCMODE === "yt") { $("libmore").textContent = "your laptop is searching YouTube…"; try { YTR = await searchYT(LASTQ); } catch (er) { YTR = []; msg("YouTube search failed: " + er.message); } showSource(); return; } $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(e.target.value.trim()); } catch (er) { SRCH = []; msg("Search failed: " + er.message); } LIBN = 60; showSource(); };
 // ---- YouTube: search and section downloads run on Rowan's laptop (studio-yt.yml). Requests = req.json on branch studio-requests.
 let YTSHORT = false, YTR = [];
-async function laptopJob(req, label) {
+function dlCard(label) {   // a little progress card, bottom left
+  let box = $("dl"); if (!box) { box = document.createElement("div"); box.id = "dl"; document.body.appendChild(box); }
+  const c = document.createElement("div"); c.innerHTML = `<b></b><div class="t" style="color:var(--dim)"></div><div class="pbar"><i style="width:3%"></i></div>`; c.querySelector("b").textContent = label; box.appendChild(c);
+  return { set(pc, t) { c.querySelector("i").style.width = Math.max(3, pc) + "%"; c.querySelector(".t").textContent = t; },
+    done(ok, t) { c.className = ok ? "ok" : "bad"; this.set(100, t); setTimeout(() => c.remove(), ok ? 8000 : 20000); } };
+}
+function notify(title, body) {   // a message in the studio + a desktop notification (if allowed)
+  msg(title + (body ? ": " + body : ""));
+  try { if ("Notification" in window) { if (Notification.permission === "granted") new Notification(title, { body }); else if (Notification.permission !== "denied") Notification.requestPermission(); } } catch (e) {}
+}
+async function laptopJob(req, label, card) {
   req.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  card?.set(3, "sending to your laptop…");
   await uploadToBranch("studio-requests", "req.json", new TextEncoder().encode(JSON.stringify(req)), "studio request " + req.id + ": " + label);
-  const t0 = Date.now();
+  const t0 = Date.now(); let last = 5;
   for (;;) {
     await new Promise(r => setTimeout(r, 3000));
     const r = await gh(`contents/results/${req.id}.json?ref=studio-results`, { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" });
     if (r.ok) { const j = await r.json(); if (!j.ok) throw new Error(j.error || "failed"); return j; }
     const s = Math.round((Date.now() - t0) / 1000);
-    msg(`${label}: your laptop is on it (${s} s)` + (s > 75 ? " · is the laptop on and its runner open?" : ""));
+    if (card) { const p = await gh(`contents/results/${req.id}.progress.json?ref=studio-results`, { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" });
+      if (p.ok) { const q = await p.json(); last = q.pc; card.set(q.pc, q.text); } else card.set(Math.min(8, last + 1), s > 75 ? "waiting… is the laptop on, its runner open?" : `waiting for your laptop (${s} s)`); }
+    else msg(`${label}: your laptop is on it (${s} s)` + (s > 75 ? " · is the laptop on and its runner open?" : ""));
     if (s > 600) throw new Error("no answer from the laptop after 10 min");
   }
 }
@@ -901,16 +914,15 @@ function clipPicker(e) {   // watch it, set In/Out, Get clip
   $("ytPrev").onclick = () => { player.seekTo(A, true); player.playVideo(); const chk = setInterval(() => { if (!document.body.contains(ov)) return clearInterval(chk); if (player.getCurrentTime() >= B) { player.pauseVideo(); clearInterval(chk); } }, 100); };
   $("ytGet").onclick = async () => {
     if (B - A > 60 && !confirm(`${(B - A).toFixed(0)} s is long for a background. Get it anyway?`)) return;
-    player.pauseVideo(); const name = `yt_${e.id}_${Math.round(A * 10)}.mp4`, at = T, sel = SEL && SEL.kind === "bg" ? SEL.i : null; ov.remove();
+    player.pauseVideo(); const name = `yt_${e.id}_${Math.round(A * 10)}.mp4`; ov.remove();
+    const card = dlCard(`${(B - A).toFixed(1)} s · ${(e.title || "").slice(0, 40)}`);
     try {
-      await laptopJob({ kind: "clip", vid: e.id, a: +A.toFixed(2), b: +B.toFixed(2), project: PROJ, name, title: e.title, channel: e.channel }, `Downloading ${(B - A).toFixed(1)} s from YouTube`);
+      await laptopJob({ kind: "clip", vid: e.id, a: +A.toFixed(2), b: +B.toFixed(2), project: PROJ, name, title: e.title, channel: e.channel }, `Downloading ${(B - A).toFixed(1)} s from YouTube`, card);
       const t = await (await gh(`git/trees/${ED.media.branch}?recursive=1`)).json(); for (const x of t.tree || []) TREE[x.path] = x.sha;
-      media("thumbs/" + name + ".jpg").then(u => { if (u) THUMB[name] = u; });
-      const payload = JSON.stringify({ name, credit: `${e.channel} · YouTube`, len: +(B - A).toFixed(2) });
-      if (sel != null) replaceImage(sel, payload);
-      else { const i = ED.bg.findIndex(x => x.s <= at && at < x.e); if (i >= 0) { seek(at); placeVideoAt(i, payload, B - A); } }
-      msg("YouTube clip added: drag its edges to set the length");
-    } catch (er) { msg("YouTube clip failed: " + er.message); }
+      change(() => { (ED.clips = ED.clips || {})[name] = { credit: `${e.channel} · YouTube`, title: e.title, url: `https://www.youtube.com/watch?v=${e.id}&t=${Math.floor(A)}`, a: +A.toFixed(2), b: +B.toFixed(2), new: true }; });
+      NEWCLIP.add(name); if (SRCMODE === "reel") buildLib();
+      card.done(true, "in Clips & images (and your Drive library)"); notify("Clip arrived", `${(e.title || "").slice(0, 60)} is in Clips & images`);
+    } catch (er) { card.done(false, er.message); notify("Clip failed", er.message); }
   };
 }
 function placeVideoAt(i, payload, len) {   // new background block from the playhead, as long as the clip (cut into what's there)
@@ -940,15 +952,25 @@ async function dropFiles(files, i, side) {
     if (side) insertImage(i, side, name); else replaceImage(i, name);
   } catch (e) { msg("Upload failed: " + e.message); }
 }
+const NEWCLIP = new Set();
 async function buildLib() {
   const names = BASE ? (await (await fetch(BASE + "/media/list.json")).json()) : Object.keys(TREE).filter(p => p.startsWith(ED.media.dir + "/imgs/")).map(p => p.slice(ED.media.dir.length + 6));
-  const g = $("libgrid"); g.innerHTML = "";
-  for (const n of names.sort().reverse()) {
-    const im = document.createElement("img"); im.draggable = true; im.title = n; im.dataset.n = n; g.appendChild(im);
+  const g = $("libgrid"); g.innerHTML = ""; const clips = ED.clips || {};
+  const order = names.sort().reverse().sort((a, b) => (isVid(b) - isVid(a)) || ((NEWCLIP.has(b) || clips[b]?.new) - (NEWCLIP.has(a) || clips[a]?.new)));
+  for (const n of order) {
+    if (/^yt_test_/.test(n)) continue;
+    const im = document.createElement("img"); im.draggable = true; im.title = n; im.dataset.n = n;
+    if (isVid(n)) {   // clips: thumbnail, plays when you hover, "new" until used
+      const w = document.createElement("div"); w.className = "libv"; w.appendChild(im); g.appendChild(w); const c = clips[n] || {};
+      im.title = (c.title || n) + (c.credit ? " · " + c.credit : "") + " (hover to play)";
+      w.insertAdjacentHTML("beforeend", `<b>${c.a != null ? (c.b - c.a).toFixed(1) + " s" : "clip"}</b>${NEWCLIP.has(n) || c.new ? "<i>new</i>" : ""}`);
+      w.onmouseenter = () => imgURL(n).then(u => { if (!u || !w.matches(":hover")) return; const v = document.createElement("video"); v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.src = u; w.appendChild(v); });
+      w.onmouseleave = () => w.querySelector("video")?.remove();
+    } else g.appendChild(im);
     media("thumbs/" + n + ".jpg").then(u => { if (u) { im.src = u; THUMB[n] = u; document.querySelectorAll(`.bgb`).forEach(() => {}); } });
-    im.ondragstart = e => e.dataTransfer.setData("text/studio-img", n);
+    im.ondragstart = e => e.dataTransfer.setData("text/studio-img", clips[n] ? JSON.stringify({ name: n, credit: clips[n].credit }) : n);
     if (/\.gif$/i.test(n)) { im.title = n + " (GIF: hover to play)"; im.onmouseenter = () => media("imgs/" + n).then(u => { if (u && im.matches(":hover")) im.src = u; }); im.onmouseleave = () => { if (THUMB[n]) im.src = THUMB[n]; }; }
-    im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, n); else msg("Select a background block first, or drag the image onto one"); };
+    im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, clips[n] ? JSON.stringify({ name: n, credit: clips[n].credit }) : n); else msg("Select a background block first, or drag the image onto one"); };
   }
   setTimeout(renderTL, 1500);
 }

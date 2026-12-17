@@ -83,6 +83,13 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #ytov .pl { width:100%; aspect-ratio:16/9; background:#000; } #ytov .pl.short { aspect-ratio:9/16; width:auto; height:62vh; margin:0 auto; display:block; }
 #ytov .row { gap:8px; } #ytov .t { font-variant-numeric:tabular-nums; color:var(--dim); }
 .ytt { position:relative; } .ytt b { position:absolute; left:3px; bottom:3px; font-size:9px; background:#000a; padding:0 3px; border-radius:3px; } .ytt i { position:absolute; right:3px; top:3px; font-size:9px; background:#c00; color:#fff; padding:0 3px; border-radius:3px; font-style:normal; }
+#dl { position:fixed; left:10px; bottom:10px; z-index:25; width:250px; display:flex; flex-direction:column; gap:6px; }
+#dl > div { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:12px; box-shadow:0 4px 20px #0008; }
+#dl .pbar { height:5px; background:#26262d; border-radius:3px; margin-top:6px; overflow:hidden; } #dl .pbar i { display:block; height:100%; background:var(--acc); transition:width .4s; }
+#dl .ok { border-color:var(--acc); } #dl .bad { border-color:var(--bad); }
+.libv { position:relative; } .libv video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:6px; pointer-events:none; }
+.libv b { position:absolute; left:3px; bottom:3px; font-size:9px; background:#000a; color:#fff; padding:0 3px; border-radius:3px; pointer-events:none; }
+.libv i { position:absolute; right:3px; top:3px; font-size:9px; background:var(--acc); color:#111; padding:0 3px; border-radius:3px; font-style:normal; pointer-events:none; }
 #issuelist { position:fixed; top:46px; right:330px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:none; z-index:10; max-width:420px; max-height:60vh; overflow:auto; }
 #issuelist.on { display:block; } #issuelist div { padding:4px 0; cursor:pointer; } #issuelist div:hover { color:var(--acc); }
 #keys { color:var(--dim); font-size:11px; margin-left:auto; }
@@ -106,7 +113,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
     <div id="libtabs"><button data-t="cap" class="on">Captions</button><button data-t="img">Images</button></div>
     <div id="cappane"><div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 8px">Orange = differs from the script or unsure. Struck through = hidden by a takeover. Click a word to jump to it, type to fix it, Enter = next word. Esc, then Space plays · ←/→ nudge (Shift = more) · [ start here · ] end here</div><div id="capflow"></div></div>
     <div id="imgpane" style="display:none">
-      <div class="seg" id="imgsrc" style="margin-bottom:6px"><button data-s="reel" class="on">This reel</button><button data-s="lib">Library</button><button data-s="search">Search</button><button data-s="yt">YouTube</button><button id="gifonly" title="Show only animated GIFs">GIFs only</button></div>
+      <div class="seg" id="imgsrc" style="margin-bottom:6px"><button data-s="reel" class="on">Clips &amp; images</button><button data-s="lib">Library</button><button data-s="search">Search</button><button data-s="yt">YouTube</button><button id="gifonly" title="Show only animated GIFs">GIFs only</button></div>
       <div id="srchrow" style="display:none;margin-bottom:6px"><button id="ytshorts" style="display:none;margin-bottom:4px">Shorts only</button><input id="srch" type="text" placeholder="keywords, Enter" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;color:inherit"></div>
       <div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 6px">Drag an image onto a background block (or onto the picture). You can also drop files from your computer there.</div>
       <div id="libgrid"></div><div id="libmore" style="text-align:center;margin:8px 0"></div>
