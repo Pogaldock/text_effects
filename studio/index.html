@@ -28,6 +28,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #capflow input.chk { color:#ffb860; } #capflow input.hid { opacity:.4; text-decoration:line-through; text-decoration-color:#7a3fd1; } #capflow input.now.chk { color:#111; }
 #libgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
 #libgrid img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:6px; border:1px solid var(--line); cursor:grab; display:block; }
+#libgrid .src { font-size:10px; color:var(--dim); }
 #libgrid img.used { outline:2px solid #3a3a44; opacity:.75; }
 #stage { display:flex; align-items:center; justify-content:center; position:relative; min-height:0; }
 #cv { height:calc(100% - 40px); margin-bottom:24px; aspect-ratio:9/16; background:#000; border-radius:6px; touch-action:none; }
@@ -96,7 +97,12 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
   <aside id="lib">
     <div id="libtabs"><button data-t="cap" class="on">Captions</button><button data-t="img">Images</button></div>
     <div id="cappane"><div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 8px">Orange = differs from the script or unsure. Struck through = hidden by a takeover. Click a word to jump to it, type to fix it, Enter = next word. Esc, then Space plays · ←/→ nudge (Shift = more) · [ start here · ] end here</div><div id="capflow"></div></div>
-    <div id="imgpane" style="display:none"><h3>Your images (drag onto a background)</h3><div id="libgrid"></div></div>
+    <div id="imgpane" style="display:none">
+      <div class="seg" id="imgsrc" style="margin-bottom:6px"><button data-s="reel" class="on">This reel</button><button data-s="lib">Library</button><button data-s="search">Search</button></div>
+      <div id="srchrow" style="display:none;margin-bottom:6px"><input id="srch" type="text" placeholder="keywords, Enter" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;color:inherit"></div>
+      <div class="note" style="color:var(--dim);font-size:11px;margin:0 2px 6px">Drag an image onto a background block (or onto the picture). You can also drop files from your computer there.</div>
+      <div id="libgrid"></div><div id="libmore" style="text-align:center;margin:8px 0"></div>
+    </div>
   </aside>
   <main id="stage"><canvas id="cv" width="540" height="960"></canvas><div id="hint">Drag the picture to move the crop · drag yourself to move you · scroll on yourself to resize · drag the caption up/down</div></main>
   <aside id="insp"></aside>

@@ -102,14 +102,16 @@ async function tkVid(clip) {
 // Animated GIF/WebP are decoded frame by frame (ImageDecoder) and drawn at the frame for the playhead time,
 // so they move when you play AND when you scrub, timed like the render (from the start of their block).
 const ANIM = {};
+const URLS = {};   // images that live on the web (from your library or a search): name -> address; the render downloads them
+const imgURL = async name => { const u = await media("imgs/" + name); if (u) return u; const x = URLS[name] || ED.bg.find(b => b.src === name && b.url)?.url; return x || null; };
 function img(name) {
   if (IMGS[name]) return IMGS[name];
   const im = new Image(); IMGS[name] = im; gifHolder.appendChild(im);
-  media("imgs/" + name).then(async u => {
+  imgURL(name).then(async u => {
     if (!u) return; im.onload = () => draw(); im.src = u;
     if (!/\.(gif|webp|png)$/i.test(name) || !("ImageDecoder" in window)) return;
     try {
-      const buf = await (await fetch(u)).arrayBuffer(), b = new Uint8Array(buf, 0, 12);
+      const buf = await (await fetch(u, { mode: "cors" })).arrayBuffer(), b = new Uint8Array(buf, 0, 12);
       const type = b[0] === 0x47 && b[1] === 0x49 ? "image/gif" : b[8] === 0x57 && b[9] === 0x45 ? "image/webp" : b[1] === 0x50 && b[2] === 0x4e ? "image/png" : null;
       if (!type || !(await ImageDecoder.isTypeSupported(type))) return;
       const dec = new ImageDecoder({ data: buf, type }); await dec.tracks.ready;
@@ -243,8 +245,11 @@ function drawCaption() {
     const sh = st.split * S * k; word("rgb(170,60,255)", Math.min(1, .7 * k) * alpha, -sh, 0, sy); word("rgb(80,255,140)", Math.min(1, .7 * k) * alpha, sh, 0, sy); word(st.color, alpha, 0, 0, sy);
   } else word(st.color, alpha);
 }
-function drawCredit(c) {
-  if (!c) return; ctx.save(); ctx.font = `${17 * S}px Anton`; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillStyle = "rgba(255,255,255,.53)"; ctx.fillText(c, W - 16 * S, H - 16 * S); ctx.restore();
+const CRED = () => ({ pos: "top-left", size: 21, ...(ED.look.credit || {}) });
+function drawCredit(c) {   // same placement maths as reel.py credit()
+  if (!c) return; const k = CRED(), top = k.pos.startsWith("top"), left = k.pos.endsWith("left");
+  ctx.save(); ctx.font = `${k.size * S}px Anton`; ctx.textAlign = left ? "left" : "right"; ctx.textBaseline = top ? "top" : "bottom"; ctx.fillStyle = "rgba(255,255,255,.53)";
+  ctx.fillText(c, left ? 16 * S : W - 16 * S, top ? 16 * S : H - 16 * S); ctx.restore();
 }
 function draw() {
   if (!ED) return;
@@ -466,10 +471,10 @@ function renderTL() {
   // backgrounds (chained: dragging an edge moves the cut between two images)
   ED.bg.forEach((x, i) => {
     const d = blk("bg", i, x.s, x.e, "bgb", ""); const name = x.src === "camera" ? "camera" : x.src === "black" ? "black" : (x.src.replace(/^[\d_r-]+/, "").replace(/\.\w+$/, "") || x.src);
-    if (THUMB[x.src]) d.innerHTML = `<img src="${THUMB[x.src]}">`; d.insertAdjacentHTML("beforeend", `<span>${name}</span>`);
+    const th = THUMB[x.src] || (x.url ? (/cloudfront/.test(x.url) ? arenaStill(x.url) : x.url) : null); if (th) d.innerHTML = `<img src="${th}">`; d.insertAdjacentHTML("beforeend", `<span>${name}</span>`);
     handles(d, "bg", i, i > 0, false);
     d.ondragover = e => { e.preventDefault(); d.classList.add("drop"); }; d.ondragleave = () => d.classList.remove("drop");
-    d.ondrop = e => { e.preventDefault(); d.classList.remove("drop"); const src = e.dataTransfer.getData("text/studio-img"); if (src) replaceImage(i, src); };
+    d.ondrop = e => { e.preventDefault(); d.classList.remove("drop"); const src = e.dataTransfer.getData("text/studio-img"); if (src) replaceImage(i, src); else if (e.dataTransfer.files.length) dropFiles(e.dataTransfer.files, i); };
     lane.bg.appendChild(d);
   });
   ED.him.forEach((x, i) => { const d = blk("him", i, x.s, x.e, "youb", x.mode === "full" ? "full frame (camera)" : `size ${x.scale} · x ${x.x}`); handles(d, "him", i, i > 0, false); lane.him.appendChild(d); });
@@ -573,10 +578,12 @@ let tlTimer = null; const renderTLSoon = () => { clearTimeout(tlTimer); tlTimer 
 function renderInsp() {
   const box = $("insp"), it = selItem();
   if (!it) {
-    box.innerHTML = capStyleUI() + `<h3 style="margin-top:16px">Finish</h3>` +
+    box.innerHTML = capStyleUI() + `<h3 style="margin-top:16px">Image credits</h3>
+      <div class="row"><label>where</label><select id="credpos">${["top-left", "top-right", "bottom-left", "bottom-right"].map(o => `<option ${o === CRED().pos ? "selected" : ""}>${o}</option>`).join("")}</select></div>` +
+      slider("credit size", CRED().size, 10, 40, 1, v => ED.look.credit = { ...CRED(), size: v }) + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
       `<div class="note">Click any block on the timeline to change it. Everything slides freely; edges stick to a word only when you're right next to one (hold Alt to stop that).</div>`;
-    wireCapStyle(); return;
+    wireCapStyle(); $("credpos").onchange = e => change(() => { ED.look.credit = { ...CRED(), pos: e.target.value }; }, "Credits: " + e.target.value); return;
   }
   if (SEL.kind === "cap") {
     box.innerHTML = `<h3>Caption · ${fmt(it.s)} to ${fmt(it.e)}</h3>
@@ -592,7 +599,7 @@ function renderInsp() {
     const m = it.crop ?? [.5, .5], focus = Array.isArray(m);
     box.innerHTML = `<h3>Background · ${fmt(it.s)} to ${fmt(it.e)}</h3>` +
       (["camera", "black"].includes(it.src) ? `<div class="note">${it.src === "camera" ? "Your camera, full frame." : "Black."}</div>` :
-        `<img class="pv" src="${THUMB[it.src] || ""}"><div class="note" style="word-break:break-all">${it.src}</div>
+        `<img class="pv" src="${THUMB[it.src] || (it.url ? (/cloudfront/.test(it.url) ? arenaStill(it.url) : it.url) : "")}"><div class="note" style="word-break:break-all">${it.src}</div>
         <div class="row"><label>crop</label><div class="seg">${["focus", "fit", "tile", "rot90"].map(k => `<button data-m="${k}" class="${(focus ? "focus" : m) === k ? "on" : ""}">${k === "fit" ? "whole + blur" : k === "rot90" ? "rotate" : k}</button>`).join("")}</div></div>` +
         (focus ? slider("focus left–right", m[0], 0, 1, .01, v => it.crop = [+v.toFixed(3), it.crop[1]]) + slider("focus up–down", m[1], 0, 1, .01, v => it.crop = [it.crop[0], +v.toFixed(3)]) + `<div class="note">Or drag the picture.</div>` : "") +
         `<div class="row"><label>credit</label><input type="text" id="cred" value="${(it.credit || "").replace(/"/g, "&quot;")}" placeholder="who made it · where"></div>` +
@@ -716,6 +723,8 @@ cv.addEventListener("pointermove", e => {
   draw();
 });
 cv.addEventListener("pointerup", () => { if (drag) { drag = null; renderInsp(); renderTL(); msg("Changed (unsaved)"); } });
+cv.addEventListener("dragover", e => e.preventDefault());
+cv.addEventListener("drop", e => { e.preventDefault(); const i = ED.bg.findIndex(x => x.s <= T && T < x.e); if (i < 0) return; const src = e.dataTransfer.getData("text/studio-img"); if (src) replaceImage(i, src); else if (e.dataTransfer.files.length) dropFiles(e.dataTransfer.files, i); });
 cv.addEventListener("wheel", e => {
   const [x, y] = cvPt(e), hm = find(ED.him, T);
   if (!(HIM_BOX && x > HIM_BOX.px && x < HIM_BOX.px + HIM_BOX.nw && y > HIM_BOX.py) || !hm || hm.mode === "full" || activeTk(T)) return;
@@ -766,8 +775,69 @@ document.querySelectorAll("#libtabs button").forEach(b => b.onclick = () => {
 
 // ---------------------------------------------------------------- library
 function replaceImage(i, src) {
-  const known = CREDITS()[src];
-  change(() => { const it = ED.bg[i]; it.src = src; it.crop = [.5, .5]; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
+  let o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src };
+  const known = o.credit || CREDITS()[o.name];
+  if (o.url) URLS[o.name] = o.url;
+  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; if (o.url) it.url = o.url; else delete it.url; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
+}
+// ---- library (your wall's phone-picks/library.jsonl) and Are.na search
+const safeName = s => s.replace(/[^\w.-]+/g, "_").slice(-80);
+const arenaStill = u => { const m = /cloudfront\.net\/(\d+)\/(original_[^?]+)/.exec(u || ""); if (!m) return u;
+  return "https://images.are.na/" + btoa(JSON.stringify({ bucket: "arena_images", key: m[1] + "/" + m[2], edits: { resize: { width: 240, fit: "inside" }, toFormat: "jpeg" } })); };
+const arenaSmall = u => { const m = /cloudfront\.net\/(\d+)\/(original_[^?]+)/.exec(u || ""); if (!m) return u;
+  return "https://images.are.na/" + btoa(JSON.stringify({ bucket: "arena_images", key: m[1] + "/" + m[2], edits: { resize: { width: 240, fit: "inside", withoutEnlargement: true } } })); };
+let LIB = null, LIBN = 60, SRCMODE = "reel", SRCH = [];
+async function loadLib() {
+  if (LIB) return LIB;
+  const r = await gh("contents/phone-picks/library.jsonl?ref=main", { headers: { Accept: "application/vnd.github.raw" } });
+  LIB = r.ok ? (await r.text()).split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(e => e && e.img).reverse() : [];
+  return LIB;
+}
+const arenaF = u => { const k = LS.get("arenaKey", ""); return fetch(u, k ? { headers: { Authorization: "Bearer " + k } } : {}); };
+async function searchArena(q) {   // Are.na only returns boards to anonymous visitors: take the best boards, show their images
+  const j = await (await arenaF(`https://api.are.na/v2/search?per=20&q=${encodeURIComponent(q)}`)).json();
+  const bs = (j.channels || []).filter(c => c.length >= 6).sort((a, b) => b.length - a.length).slice(0, 5), out = [];
+  for (const ch of bs) { const c = await (await arenaF(`https://api.are.na/v2/channels/${ch.slug}/contents?per=30`)).json();
+    for (const b of c.contents || []) if (b.class === "Image" && b.image) out.push({ img: b.image.original?.url || b.image.display?.url, credit: `${b.title ? `"${b.title}" · ` : ""}via ${b.user?.full_name || ch.user?.full_name || "Are.na"} on Are.na`, file: "arena_" + b.id + (/(\.gif)/i.test(b.image.original?.url || "") ? ".gif" : ".jpg"), page: "https://www.are.na/block/" + b.id }); }
+  return out;
+}
+function tile(e) {   // one library/search image you can drag in
+  const im = document.createElement("img"), gif = /\.gif(\?|$)/i.test(e.img), still = /cloudfront/.test(e.img) ? arenaStill(e.img) : e.img;
+  im.src = still; im.loading = "lazy"; im.draggable = true; const name = safeName(e.file || e.img.split("/").pop().split("?")[0]);
+  im.title = (e.credit || e.title || name) + (gif ? " (GIF: hover to play)" : "");
+  const payload = JSON.stringify({ name, url: e.img, credit: e.credit || "" });
+  im.ondragstart = ev => ev.dataTransfer.setData("text/studio-img", payload);
+  im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, payload); else msg("Select a background block first, or drag the image onto one"); };
+  if (gif) { im.onmouseenter = () => im.src = /cloudfront/.test(e.img) ? arenaSmall(e.img) : e.img; im.onmouseleave = () => im.src = still; }
+  return im;
+}
+async function showSource() {
+  const g = $("libgrid"), more = $("libmore"); $("srchrow").style.display = SRCMODE === "search" ? "" : "none";
+  if (SRCMODE === "reel") { more.innerHTML = ""; return buildLib(); }
+  g.innerHTML = ""; more.innerHTML = "";
+  const list = SRCMODE === "lib" ? await loadLib() : SRCH;
+  list.slice(0, LIBN).forEach(e => g.appendChild(tile(e)));
+  if (list.length > LIBN) { const b = document.createElement("button"); b.textContent = `more (${list.length - LIBN} left)`; b.onclick = () => { LIBN += 60; showSource(); }; more.appendChild(b); }
+  if (SRCMODE === "search" && !list.length) more.innerHTML = `<span class="src">Type keywords and press Enter</span>`;
+}
+document.querySelectorAll("#imgsrc button").forEach(b => b.onclick = () => { SRCMODE = b.dataset.s; LIBN = 60; document.querySelectorAll("#imgsrc button").forEach(x => x.classList.toggle("on", x === b)); showSource(); });
+$("srch").onkeydown = async e => { if (e.key !== "Enter") return; $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(e.target.value.trim()); } catch (er) { SRCH = []; msg("Search failed: " + er.message); } LIBN = 60; showSource(); };
+// ---- files dropped from the computer: uploaded to your private repo (studio-media), full size for the render + a small copy for here
+async function shrink(file, max) { const bm = await createImageBitmap(file); const sc = Math.min(1, max / Math.max(bm.width, bm.height)); const c = document.createElement("canvas"); c.width = Math.round(bm.width * sc); c.height = Math.round(bm.height * sc); c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height); return new Uint8Array(await (await new Promise(r => c.toBlob(r, "image/jpeg", .86))).arrayBuffer()); }
+async function dropFiles(files, i) {
+  const f = [...files].find(x => /^image\//.test(x.type)); if (!f) { msg("Drop an image file"); return; }
+  if (BASE) { msg("Uploads need the real project"); return; }
+  const name = "up_" + Date.now().toString(36) + "_" + safeName(f.name), gif = /gif|webp/.test(f.type);
+  if (f.size > 40e6) { msg("That file is over 40 MB"); return; }
+  msg(`Uploading ${f.name}…`);
+  const orig = new Uint8Array(await f.arrayBuffer()), prev = gif || f.size < 1.5e6 ? orig : await shrink(f, 1400), th = await shrink(f, 160);
+  const d = ED.media.dir;
+  try {
+    await uploadToBranch(ED.media.branch, [[`${d}/full/${name}`, orig], [`${d}/imgs/${name}`, prev], [`${d}/thumbs/${name}.jpg`, th]], "Reel Studio: image " + name);
+    const t = await (await gh(`git/trees/${ED.media.branch}?recursive=1`)).json(); for (const x of t.tree || []) TREE[x.path] = x.sha;
+    THUMB[name] = URL.createObjectURL(new Blob([th], { type: "image/jpeg" }));
+    replaceImage(i, name);
+  } catch (e) { msg("Upload failed: " + e.message); }
 }
 async function buildLib() {
   const names = BASE ? (await (await fetch(BASE + "/media/list.json")).json()) : Object.keys(TREE).filter(p => p.startsWith(ED.media.dir + "/imgs/")).map(p => p.slice(ED.media.dir.length + 6));
@@ -825,13 +895,15 @@ async function renderCaptionLayer() {
   catch (e) { ov.remove(); msg("Layer upload failed: " + e.message); return false; }
   ov.remove(); loadRunner(); return true;
 }
-async function uploadToBranch(branch, path, bytes, message) {   // git data API: one file onto its own branch (keeps main small)
-  let r = ""; for (let i = 0; i < bytes.length; i += 0x8000) r += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+async function uploadToBranch(branch, path, bytes, message) {   // git data API: file(s) onto a branch in one commit (keeps main small). path may be a list of [path, bytes]
+  const files = Array.isArray(path) ? path : [[path, bytes]]; if (!Array.isArray(path)) message = message;
   const j = async (u, o) => { const x = await gh(u, o); const d = await x.json(); if (!x.ok) throw new Error(d.message || x.status); return d; };
-  const blob = await j("git/blobs", { method: "POST", body: JSON.stringify({ content: btoa(r), encoding: "base64" }) });
+  const items = [];
+  for (const [p2, by] of files) { let r = ""; for (let i = 0; i < by.length; i += 0x8000) r += String.fromCharCode(...by.subarray(i, i + 0x8000));
+    const blob = await j("git/blobs", { method: "POST", body: JSON.stringify({ content: btoa(r), encoding: "base64" }) }); items.push({ path: p2, mode: "100644", type: "blob", sha: blob.sha }); }
   let parent = null, base = null; const ref = await gh(`git/ref/heads/${branch}`);
   if (ref.ok) { parent = (await ref.json()).object.sha; base = (await j(`git/commits/${parent}`)).tree.sha; }
-  const tree = await j("git/trees", { method: "POST", body: JSON.stringify({ ...(base ? { base_tree: base } : {}), tree: [{ path, mode: "100644", type: "blob", sha: blob.sha }] }) });
+  const tree = await j("git/trees", { method: "POST", body: JSON.stringify({ ...(base ? { base_tree: base } : {}), tree: items }) });
   const cm = await j("git/commits", { method: "POST", body: JSON.stringify({ message, tree: tree.sha, parents: parent ? [parent] : [] }) });
   if (parent) await j(`git/refs/heads/${branch}`, { method: "PATCH", body: JSON.stringify({ sha: cm.sha, force: true }) });
   else await j("git/refs", { method: "POST", body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: cm.sha }) });
@@ -903,7 +975,7 @@ async function boot() {
   vTake.src = tu; vAlpha.src = au;
   media("peaks.json").then(u => u && fetch(u).then(r => r.json()).then(p => { PEAKS = p; drawWave(); }));
   for (const x of ED.takeovers) tkVid(x.clip);
-  for (const x of ED.bg) if (!["camera", "black"].includes(x.src)) img(x.src);
+  for (const x of ED.bg) { if (x.url) URLS[x.src] = x.url; if (!["camera", "black"].includes(x.src)) img(x.src); }
   await buildLib(); renderTL(); renderInsp(); renderCapPanel(true); loadRunner();
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });
   requestAnimationFrame(loop);
