@@ -922,11 +922,37 @@ function insertImage(i, side, src) {   // halve background i; the new image take
   replaceImage(SEL.i, src); UNDO.pop();   // split + swap = one undo step
   msg("Image inserted: drag its edges to set the length");
 }
+// ---- credits are automatic: every outside picture gets its author (or, when no author is known, who shared it and where)
+const junkCredit = (c, e) => !c || /\.(jpe?g|png|gif|webp)$/i.test(c.trim()) || (e && c === e.title && !/·|via /.test(c));
+let CREDJSON = null;
+async function creditsJson() { if (CREDJSON) return CREDJSON; try { const r = await gh(`contents/reels/${PROJ}/credits.json?ref=main`, { headers: { Accept: "application/vnd.github.raw" } }); CREDJSON = r.ok ? await r.json() : {}; } catch (e) { CREDJSON = {}; } return CREDJSON; }
+async function findCredit(name, url) {   // known credit for a picture, from everything the studio knows, then the source sites themselves
+  if (ED.clips?.[name]?.credit) return ED.clips[name].credit;
+  const used = CREDITS()[name]; if (used) return used;
+  const cj = await creditsJson(); if (cj[name]) return cj[name];
+  const lib = await loadLib().catch(() => []), e = lib.find(x => x.file === name || (url && x.img === url)) || {};
+  if (!junkCredit(e.credit, e)) return e.credit;
+  const where = [e.page, e.img, url].filter(Boolean).join(" ");
+  let m = /are\.na\/block\/(\d+)/.exec(where) || /cloudfront\.net\/(\d+)\//.exec(where) || /^arena_(\d+)/.exec(name);
+  if (m) try { const b = await (await arenaF("https://api.are.na/v2/blocks/" + m[1])).json(), who = b.user?.full_name;
+    if (who) return `via ${who} on Are.na`; } catch (er) {}
+  m = /flickr\.com\/photos\/[^/]+\/(\d+)/.exec(where) || /staticflickr\.com\/\d+\/(\d+)_/.exec(where);
+  if (m) try { const j = await (await fetch("https://noembed.com/embed?url=" + encodeURIComponent((/flickr\.com\/photos\/[^ ]+/.exec(where) || ["https://www.flickr.com/photos/x/" + m[1]])[0]))).json();
+    if (j.author_name) return `${j.author_name} · Flickr`; } catch (er) {}
+  return "";
+}
+async function autoCredit(it) {   // fills it.credit in place; only says something when nothing at all could be found
+  if (!it || ["camera", "black"].includes(it.src) || ((it.credit || "").trim() && !it.creditCheck)) return;
+  const c = await findCredit(it.src, it.url); if (!c) return;
+  it.credit = c; delete it.creditCheck; dirty = true; checks(); renderTLSoon(); if (selItem() === it) renderInsp(); autosave();
+}
+async function fixAllCredits() { for (const b of ED.bg) await autoCredit(b); }
 function replaceImage(i, src) {
   let o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src };
   const known = o.credit || CREDITS()[o.name];
   if (o.url) URLS[o.name] = o.url; NEWCLIP.delete(o.name); if (ED.clips?.[o.name]) delete ED.clips[o.name].new;
-  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; if (o.url) it.url = o.url; else delete it.url; if (o.check) it.creditCheck = true; else delete it.creditCheck; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
+  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; if (o.url) it.url = o.url; else delete it.url; if (o.check) it.creditCheck = true; else delete it.creditCheck; if (known && !junkCredit(known)) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, "Image swapped");
+  autoCredit(ED.bg[i]);
 }
 // ---- library (your wall's phone-picks/library.jsonl) and Are.na search
 const safeName = s => s.replace(/[^\w.-]+/g, "_").slice(-80);
@@ -956,7 +982,7 @@ function tile(e) {   // one library/search image you can drag in
   im.title = (e.credit || e.title || name) + (gif ? " (GIF: hover to play)" : "");
   let host = ""; try { host = new URL(e.page || e.img).hostname.replace(/^www\./, ""); } catch (er) {}
   const auto = !e.credit && host && !/cloudfront|ytimg|googleusercontent/.test(host);   // nothing saved: say where it came from, and flag it to check
-  const payload = JSON.stringify({ name, url: e.img, credit: e.credit || (auto ? "via " + host : ""), check: auto || undefined });
+  const payload = JSON.stringify({ name, url: e.img, credit: junkCredit(e.credit, e) ? "" : e.credit });
   im.ondragstart = ev => ev.dataTransfer.setData("text/studio-img", payload);
   im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, payload); else msg("Select a background block first, or drag the image onto one"); };
   if (gif) { im.onmouseenter = () => im.src = /cloudfront/.test(e.img) ? arenaSmall(e.img) : e.img; im.onmouseleave = () => im.src = still; }
@@ -1227,6 +1253,7 @@ async function boot() {
   for (const x of ED.bg) { if (x.url) URLS[x.src] = x.url; if (!["camera", "black"].includes(x.src)) img(x.src); }
   await buildLib(); renderTL(); renderInsp(); renderCapPanel(true); loadRunner();
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });
+  setTimeout(() => fixAllCredits().catch(e => console.warn("credits", e)), 3000);   // any picture still without its credit gets it now
   requestAnimationFrame(loop);
 }
 window.studio = { get ED() { return ED; }, seek, draw, get T() { return T; }, ANIM, IMGS,
