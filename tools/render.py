@@ -108,6 +108,10 @@ def main():
             if (i - lo) % 30 == 0: print(f"frame {i+1}/{n}", flush=True)
             if (i - lo) % 3 == 0:
                 done = i - lo + 1; tot = hi - lo; el = time.time() - t_start; eta = el / done * (tot - done)
+                pf = os.environ.get("RENDER_PROGRESS")
+                if pf:
+                    try: open(pf, "w").write(f"{round(done / tot * 100)}|{os.path.basename(out)}: frame {done} of {tot}, about {int(eta)+1} s left")
+                    except Exception: pass
                 pg.evaluate("""([p,t])=>{const b=document.getElementById('busy'); if(b) b.innerHTML=`<div class="pbar"><i style="width:${p}%"></i></div>${t}`; const m=document.getElementById('msg'); if(m) m.textContent=t;}""",
                             [round(done / tot * 100), f"Rendering for Claude: {round(done / tot * 100)}% · frame {done} of {tot} · about {int(eta)+1} s left"])
         if os.path.splitext(out)[1] == "": print("frames:", tmp); return
