@@ -269,8 +269,10 @@ const fileBase = () => (S.text.trim().split(/\s+/).slice(0, 3).join("-") || "tex
 async function exportFrames(onFrame) {
   busy = true; const res = +$("exres").value, fps = +$("exfps").value, n = Math.max(1, Math.round(fxDur() * fps * +$("exloops").value));
   apply(res);
-  for (let i = 0; i < n; i++) { renderAt(i / fps); await onFrame(i, n, fps); if (i % 5 === 0) { msg(`Rendering frame ${i + 1} of ${n}…`); $("busy").textContent = `Saving: frame ${i + 1} of ${n}`; await new Promise(r => setTimeout(r)); } }
-  busy = false; dirtyLayout = true; $("busy").textContent = ""; return { n, fps };
+  const st0 = performance.now();
+  for (let i = 0; i < n; i++) { renderAt(i / fps); await onFrame(i, n, fps); if (i % 3 === 0) { const pc = Math.round((i + 1) / n * 100), el = (performance.now() - st0) / 1000, eta = Math.max(0, el / (i + 1) * (n - i - 1));
+      msg(`Saving: ${pc}%`); $("busy").innerHTML = `<div class="pbar"><i style="width:${pc}%"></i></div>Saving ${pc}% · frame ${i + 1} of ${n} · ${eta < 1 ? "almost done" : "about " + Math.ceil(eta) + " s left"}`; await new Promise(r => setTimeout(r)); } }
+  busy = false; dirtyLayout = true; $("busy").innerHTML = ""; return { n, fps };
 }
 $("expng").onclick = () => { busy = true; apply(+$("exres").value); renderAt(tNow); $("cv").toBlob(b => { download(b, fileBase() + ".png"); busy = false; dirtyLayout = true; }, "image/png"); };
 $("exmp4").onclick = async () => {
