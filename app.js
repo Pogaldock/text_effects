@@ -313,6 +313,7 @@ window.headless = {
     if (fx && FX.byId[fx]) { S.effect = fx; selectFx(fx, false); }
     if (vq.get("t")) { S.text = vq.get("t"); S.ownText = true; $("txt").value = S.text; }
     S.aspect = vq.get("a") || "9:16"; S.userAspect = true; S.preview = 540; dirtyLayout = true;
+    if (vq.get("smooth") === "1") { S.params[S.effect] = { ...(S.params[S.effect] || {}), stepFps: 0 }; }   // smooth motion (no choppy frame holds)
     const fp = vq.get("fin"); if (fp && FINISH_PRESETS[fp]) FIN = { ...FINISH_DEF, ...FINISH_PRESETS[fp], on: FINISH_PRESETS[fp].on !== false, preset: fp };
   } else selectFx(S.effect, fromHash);
   renderFinish();

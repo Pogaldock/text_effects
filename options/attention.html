@@ -34,7 +34,7 @@ function show(i) {
   cur = i; const [name, text, line, fx] = B[i];
   tabs.innerHTML = B.map((b, k) => `<button class="${k === i ? "on" : ""}" onclick="show(${k})">${k + 1}. ${b[0]}${picks[k] ? "<i>✓</i>" : ""}</button>`).join("");
   document.getElementById("line").textContent = "“" + line + "”";
-  opts.innerHTML = fx.map(f => `<div class="o${picks[i] === f ? " pick" : ""}"><iframe loading="lazy" src="${SITE}#view=1&fin=${encodeURIComponent("Rowan glow scatter")}&fx=${f}&t=${encodeURIComponent(text)}"></iframe><b onclick="pick(${i},'${f}')">${f}</b></div>`).join("");
+  opts.innerHTML = fx.map(f => `<div class="o${picks[i] === f ? " pick" : ""}"><iframe loading="lazy" src="${SITE}#view=1&fin=${encodeURIComponent("Rowan glow scatter (readable)")}&smooth=1&fx=${f}&t=${encodeURIComponent(text)}"></iframe><b onclick="pick(${i},'${f}')">${f}</b></div>`).join("");
 }
 // picks also go to the reel repo (reels/attention-capture/effect-picks.json) with the GitHub key the wall already saved on this phone (same site)
 let sha = null, saveT;
