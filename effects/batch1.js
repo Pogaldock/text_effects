@@ -42,45 +42,39 @@ FX.register({ id: "stretch-echo", name: "Stretch echo swap", from: "GIF #1", dur
     return F.out(E, out);
   } });
 
-// #9 liquid pulse
+// #9 liquid pulse: animated Bulge + gooey melt inside the lens (blur + threshold) + pink fill / violet glow + expanding oval rings
 FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration: 1.8,
-  desc: "A pink/violet liquid bulge swells inside the word, the word warps around it, violet ripples ring outward, then it settles clean.",
-  look: { bg: "#000000", ink: "#e8e8ec", font: "Inter", weight: 500, upper: false, text: "Pulse", size: 0.22 },
-  params: { bulge: [0, 0.9, 0.5, 0.01], radius: [0.05, 0.6, 0.16, 0.005], chroma: [0, 0.2, 0.06, 0.005], rings: [0, 1, 0.8, 0.01], pink: "#ff7ad9", violet: "#6f5bff", stepFps: [0, 30, 10, 1] },
-  render(E, P) {
-    // pass 1: magnifying liquid lens over the word with chromatic split; pass 2: violet halo + rings from the warped word
-    const lens = E.run(`uniform float uBulge,uRad,uCh,uFps; uniform vec3 uPink,uVio;
-    void main(){
-      float ph=uP; if(uFps>0.) ph=floor(ph*1.8*uFps)/(1.8*uFps);
-      vec2 ar=aspect(); float cy=(uBox.y+uBox.w)*.5;
-      vec2 bc=vec2(mix(uBox.x,uBox.z,.3+.4*smoothstep(.1,.6,ph)), cy);
-      float env=smoothstep(.04,.28,ph)*(1.-smoothstep(.5,.78,ph));
-      vec2 d=(vUv-bc)*ar; float R=uRad*(.5+.8*env);
-      float g=exp(-dot(d,d)/(R*R));
-      float k=uBulge*env*g;                     // magnification inside the blob
-      float sc=1.+.25*env*sin(ph*30.)*(1.-ph);  // whole word breathes
-      vec2 base=(vUv-vec2(.5,cy))/sc+vec2(.5,cy);
-      vec2 q=bc+(base-bc)*(1.-k);
-      float cr=uCh*env*g*6.;
-      float r=txt(bc+(base-bc)*(1.-k*(1.+cr))), gg=txt(q), b=txt(bc+(base-bc)*(1.-k*(1.-cr)));
-      float liquid=smoothstep(.05,.35,k);
-      vec3 inside=mix(uPink,vec3(1.),pow(gg,6.)*.0)*1.15;
-      vec3 col=mix(uInk*vec3(r,gg,b), mix(uVio,inside,smoothstep(.2,.8,gg))*max(r,b)+vec3(1,.85,1)*pow(g,4.)*gg*.4, liquid);
-      float a=max(r,max(gg,b));
-      o=vec4(col*a,a);
-    }`, { uBulge: P.bulge, uRad: P.radius, uCh: P.chroma, uPink: hex3(P.pink), uVio: hex3(P.violet), uFps: P.stepFps });
-    const halo = E.blur(lens, 28 * E.scale);
-    return E.run(`uniform float uRings,uFps; uniform vec3 uVio;
-      void main(){ float ph=uP; if(uFps>0.) ph=floor(ph*1.8*uFps)/(1.8*uFps);
-        vec4 L=texture(uA,vUv); float h=texture(uB,vUv).a;
-        float env=smoothstep(.15,.35,ph)*(1.-smoothstep(.75,.98,ph));
-        vec2 ar=aspect(); vec2 c=vec2(.5,(uBox.y+uBox.w)*.5); vec2 d=(vUv-c)*ar/vec2((uBox.z-uBox.x)*ar.x*.6,(uBox.w-uBox.y)*.9);
-        float r=length(d); float wave=r-(.6+ph*1.6);
-        float ring=uRings*env*exp(-pow(wave*7.,2.))*smoothstep(.5,1.,r)*(.6+.4*sin(atan(d.y,d.x)*2.));
-        vec3 col=L.rgb+uVio*(h*.9*env+ring)*(1.-L.a);
-        float a=clamp(L.a+(h*.8*env+ring)*(1.-L.a),0.,1.);
-        o=outc(col/max(a,.001),a); }`, { uA: lens, uB: halo, uRings: P.rings, uVio: hex3(P.violet), uFps: P.stepFps });
-  
+  desc: "A liquid lens swells through the word: inside it the letters melt pink with a violet glow, the word throbs, violet oval rings ripple out to the sides, then it settles clean.",
+  look: { bg: "#000000", ink: "#e9e9ee", font: "Inter", weight: 500, upper: false, text: "Pulse", size: 0.28 },
+  params: { bulge: [0, 2, 0.7, 0.01], radius: [0.05, 0.8, 0.36, 0.005], melt: [0, 60, 26, 1], travel: [0, 1, 0.5, 0.01], pink: "#ff9be6", violet: "#6c5cff", glow: [0, 2, 1, 0.01], rings: [0, 1, 0.8, 0.01], stepFps: [0, 30, 10, 1] },
+  render(E, P, t) {
+    const D = 1.8; let tt = ((t % D) + D) % D; if (P.stepFps > 0) tt = Math.floor(tt * P.stepFps) / P.stepFps; const s = tt / D;
+    const env = Ease.inOutCubic(seg(s, .06, .3)) * (1 - Ease.inOutCubic(seg(s, .55, .78)));
+    const throb = 1 - .28 * env * (.5 + .5 * Math.sin(s * 30 - 1.2));
+    const base = E.letters(g => ({ sx: throb, sy: throb }), tt);
+    const [x0, y0, x1, y1] = E.box, cy = (y0 + y1) / 2;
+    const c = [lerp(x0, x1, .28 + P.travel * Ease.inOutCubic(seg(s, .08, .55))), cy];
+    const R = P.radius * (.45 + .7 * env);
+    const bul = F.bulge(E, base, c, R, P.bulge * env);
+    const melted = F.goo(E, bul, P.melt * env + .01, .42);
+    const liquid = E.run(`uniform vec2 uCen; uniform float uR,uEnv; uniform vec3 uPink,uVio; void main(){
+        vec2 d=(vUv-uCen)*aspect(); float g=smoothstep(1.,.35,length(d)/uR)*uEnv;
+        vec4 sharp=texture(uA,vUv), melt=texture(uB,vUv); float inner=texture(uC,vUv).a;
+        float a=mix(sharp.a,melt.a,g);
+        vec3 fill=mix(uVio,uPink,smoothstep(.3,.9,inner)); fill=mix(fill,vec3(1.),smoothstep(.92,1.,inner)*.5);
+        vec3 col=mix(uInk,fill,smoothstep(.05,.5,g));
+        o=vec4(col*a,a); }`, { uA: bul, uB: melted, uC: E.blur(melted, 7 * E.scale), uCen: c, uR: R * 1.2, uEnv: env, uPink: hex3(P.pink), uVio: hex3(P.violet) });
+    // violet glow behind the melted part + oval rings travelling outward
+    const glow = E.blur(E.run(`uniform vec3 uVio; void main(){ float a=texture(uA,vUv).a; o=vec4(uVio*a,a); }`, { uA: melted, uVio: hex3(P.violet) }), 34 * E.scale, null, 0.5);
+    const ringT = seg(s, .38, .78);
+    const out = E.run(`uniform float uEnv,uG,uRings,uRT; uniform vec3 uVio; void main(){ vec4 L=texture(uA,vUv), G=min(texture(uB,vUv)*uG*uEnv*2.2,vec4(1));
+        vec2 cc=vec2((uBox.x+uBox.z)*.5,(uBox.y+uBox.w)*.5); vec2 d=(vUv-cc)/vec2((uBox.z-uBox.x)*.62,(uBox.w-uBox.y)*1.2);
+        float r=length(d); float side=smoothstep(.25,.75,abs(d.x)/max(r,1e-4));
+        float ring=0.; for(int i=0;i<3;i++){ float fi=float(i); float rt=uRT-fi*.18; if(rt<=0.||rt>=1.) continue;
+          float rad=.78+rt*.32; ring+=exp(-pow((r-rad)*14.,2.))*sin(rt*PI)*side; }
+        ring*=uRings; vec4 R=vec4(uVio*ring,ring*.9);
+        vec4 bg=G+R*(1.-G.a); o=L+bg*(1.-L.a); }`, { uA: liquid, uB: glow, uEnv: env, uG: P.glow, uRings: P.rings, uRT: ringT, uVio: hex3(P.violet) });
+    return F.out(E, E.blur(out, 0));
   } });
 
 // #25 ANCESTRA
