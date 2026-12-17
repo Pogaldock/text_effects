@@ -229,11 +229,11 @@ FX.register({ id: "grid-ink", name: "Ink grid", from: "GIF #13", duration: 1.8,
 // #20 colour redaction: blurry painterly colour bars sweep over lines of a paragraph, then the lines come back
 FX.register({ id: "colour-redact", name: "Colour redaction", from: "GIF #20", duration: 6.5,
   desc: "Over a paragraph of small text, soft blurry bars of colour bloom over a few lines at a time like a highlighter made of paint, then fade to reveal the text again.",
-  look: { bg: "#f4f2ee", ink: "#1a1a1a", font: "Inter", weight: 400, upper: false, size: 0.045, leading: 1.25, margin: 0.8,
+  look: { bg: "#f4f2ee", ink: "#1a1a1a", font: "Inter", weight: 400, upper: false, size: 0.045, leading: 1.25, margin: 0.8, wrap: true,
     text: "When I paint I think and see first and\nmost colour, but colour as motion. Colour not\nonly accompanying form of lateral extension\nand after being moved, remaining arrested.\nBut of perpetual inner movement, as\naggression to and from the spectator,\nbesides interaction and interdependence\nwith shape and hue and light." },
   params: { bars: [1, 6, 3, 1, "bars at a time"], softness: [0, 60, 26, 1, "blur of the paint"], coverage: [0, 1, 0.9, 0.01, "how much of each line is covered"], c1: "#ff2e3a", c2: "#2b3cff", c3: "#59c94a", c4: "#4fd8c8" },
   render(E, P, t) {
-    const D = 6.5, s = A.time(t, D) / D, N = Math.max(1, E.wordCount), L = layer(E, t);
+    const D = 6.5, s = A.time(t, D) / D, N = Math.max(1, (E.lines || [1]).length), L = layer(E, t);
     const paint = E.run(`uniform float uBars,uCov,uS,uN; uniform vec3 uC1,uC2,uC3,uC4; void main(){ float h=(uBox.w-uBox.y)/uN; float row=floor((uBox.w-vUv.y)/h);
         vec3 col=vec3(0); float a=0.;
         for(int k=0;k<6;k++){ float fk=float(k); if(fk>=uBars) break; float phase=fract(uS*1.+fk/uBars); float r0=floor(hash1(floor(uS*1.+fk/uBars)*13.+fk)*uN);

@@ -153,18 +153,25 @@ class Engine {
     if (this.image) return this.layoutImage(this.image, o);
     this.imageMode = false;
     const { w, h } = this, gl = this.gl;
-    const lines = (o.upper ? o.text.toUpperCase() : o.text).split("\n").filter((l, i, a) => l.trim() || a.length === 1);
+    let lines = (o.upper ? o.text.toUpperCase() : o.text).split("\n").filter((l, i, a) => l.trim() || a.length === 1);
     const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
     const fs = o.size * Math.min(w, h), lh = fs * o.leading;
     const font = `${o.italic ? "italic " : ""}${o.weight} ${fs}px "${o.font}", sans-serif`;
     x.font = font; x.textBaseline = "middle"; x.textAlign = "center";
     try { x.letterSpacing = (o.tracking * fs) + "px"; } catch (e) {}
-    let maxw = 1; lines.forEach(l => maxw = Math.max(maxw, x.measureText(l).width));
-    const sc = Math.min(1, (w * o.margin) / maxw), totalH = lines.length * lh * sc;
+    // paragraph effects: wrap long lines into a block at the max width (word by word)
+    if (o.wrap) { const maxW = w * o.margin, out = [];
+      for (const l of lines) { let cur = ""; for (const word of l.split(/\s+/)) { const t = cur ? cur + " " + word : word; if (cur && x.measureText(t).width > maxW) { out.push(cur); cur = word; } else cur = t; } out.push(cur); }
+      lines = out; }
+    // letter spacing is added after every letter, the last one too: take it off so lines are truly centred
+    const trail = (o.tracking || 0) * fs;
+    let maxw = 1; lines.forEach(l => maxw = Math.max(maxw, x.measureText(l).width - trail));
+    // always fits: shrink to the max width AND to the frame height (whatever the text, size or frame shape)
+    const sc = Math.min(1, (w * o.margin) / maxw, (h * Math.min(.9, o.margin + .04)) / Math.max(1, lines.length * lh)), totalH = lines.length * lh * sc;
     const draw = (ctx, ls, y0) => {
       ctx.setTransform(sc, 0, 0, sc, w / 2 * (1 - sc), h / 2 * (1 - sc)); ctx.font = font; ctx.textBaseline = "middle"; ctx.textAlign = "center";
       try { ctx.letterSpacing = (o.tracking * fs) + "px"; } catch (e) {}
-      ctx.fillStyle = "#fff"; ls.forEach((l, i) => ctx.fillText(l, w / 2, y0 + i * lh)); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "#fff"; ls.forEach((l, i) => ctx.fillText(l, w / 2 + trail / 2, y0 + i * lh)); ctx.setTransform(1, 0, 0, 1, 0, 0);
     };
     x.clearRect(0, 0, w, h); draw(x, lines, h / 2 - (lines.length - 1) * lh / 2 + o.offsetY * h / sc);
     this.box = [(w / 2 - maxw * sc / 2) / w, (h / 2 - totalH / 2) / h, (w / 2 + maxw * sc / 2) / w, (h / 2 + totalH / 2) / h];

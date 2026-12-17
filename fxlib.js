@@ -31,7 +31,7 @@ Engine.prototype.buildGlyphs = function (o, lines, fs, lh, sc, font) {
   const pad = Math.ceil(fs * 0.35);
   let cellW = 0; const cellH = Math.ceil(lh + pad * 2);
   lines.forEach((line, li) => {
-    const lw = meas.measureText(line).width; let x = w / 2 - lw / 2; const chars = [...line];
+    const lw = meas.measureText(line).width - (o.tracking || 0) * fs; let x = w / 2 - lw / 2; const chars = [...line];
     chars.forEach((ch, ci) => {
       const pre = chars.slice(0, ci).join(""); const adv = meas.measureText(pre + ch).width - meas.measureText(pre).width;
       if (ch.trim()) glyphs.push({ ch, line: li, i: ci, x: x, adv, y: y0 + li * lh, yMid: h / 2 + o.offsetY * h / sc });
