@@ -47,6 +47,9 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 .bgb { background:var(--bgc); display:flex; align-items:center; gap:5px; padding-left:9px; } .bgb img { height:34px; width:34px; object-fit:cover; border-radius:3px; flex:none; }
 .bgb.drop { outline:2px dashed var(--acc); }
 .tkb { background:var(--tk); } .youb { background:var(--you); } .capb { background:#3a3326; color:#f1e2bd; padding:2px 7px; font-size:11px; } .capb.chk { background:#7a4b12; color:#ffd9a0; }
+#rng { position:absolute; top:0; bottom:0; background:rgba(255,90,78,.22); border-left:1px solid #ff5a4e; border-right:1px solid #ff5a4e; z-index:4; pointer-events:none; }
+#rng span { position:absolute; top:2px; left:4px; font-size:11px; color:#fff; background:#ff5a4e; border-radius:4px; padding:0 5px; white-space:nowrap; }
+.cutm { position:absolute; top:0; width:8px; height:20px; background:#ff5a4e; border-radius:2px; cursor:pointer; z-index:6; clip-path:polygon(0 0,100% 0,50% 100%); }
 #ph { position:absolute; top:0; bottom:0; width:2px; background:var(--acc); pointer-events:none; z-index:5; }
 #wave { position:absolute; left:0; top:0; }
 .wl { position:absolute; top:3px; font-size:10px; color:#cfcfd6; pointer-events:none; white-space:nowrap; }
@@ -78,9 +81,9 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
   <section id="tlwrap">
     <div id="tlbar">
       <button id="play">Play</button><span class="t" id="tc">0:00.0</span>
-      <button id="split" title="S">Split at playhead</button><button id="addtk">+ Takeover at playhead</button><button id="del" title="Delete">Delete</button>
+      <button id="gap" title="N">Next silence</button><button id="ripple" title="Delete with a selection">Ripple delete</button><button id="blade" title="B">Cut all layers</button><button id="split" title="S">Split at playhead</button><button id="addtk">+ Takeover at playhead</button><button id="del" title="Delete">Delete</button>
       <button id="zout">−</button><button id="zin">+</button>
-      <span id="keys">Space play · ←/→ word · S split · M merge captions · Del delete · Ctrl+wheel zoom · drag blocks and their edges (Alt = no sticking)</span>
+      <span id="keys">Drag on the voice = select time · Del = remove it from every layer · N next silence · B cut all · Shift+Del removes a block's time · Space play · Ctrl+wheel zoom</span>
     </div>
     <div id="labels"></div>
     <div id="scroll"><div id="content"></div></div>

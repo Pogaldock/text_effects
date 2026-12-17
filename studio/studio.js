@@ -216,7 +216,7 @@ async function syncAux() {
     else { if (Math.abs(v.currentTime - want) > .2) v.currentTime = Math.max(0, want); if (v.paused) v.play().catch(() => {}); }
   }
 }
-function seek(t) { T = Math.max(0, Math.min(END(), t)); vTake.currentTime = T; syncAux(); placePlayhead(); draw(); }
+function seek(t) { T = Math.max(0, Math.min(END(), t)); if (!keepAt(T)) { const nx = ED.keep.find(r => r[0] > T); T = nx ? nx[0] : ED.keep.at(-1)[1] - .01; } vTake.currentTime = T; syncAux(); placePlayhead(); draw(); }
 function play() { if (!keepAt(T)) seek(ED.keep[0][0]); playing = true; vTake.play(); syncAux(); $("play").textContent = "Pause"; }
 function pause() { playing = false; vTake.pause(); syncAux(); $("play").textContent = "Play"; }
 vTake.addEventListener("seeked", () => draw()); vAlpha.addEventListener("seeked", () => draw());
@@ -296,21 +296,57 @@ function checks() {
 
 // ---------------------------------------------------------------- timeline
 const LANES = [["ruler", 20, ""], ["voice", 54, "Voice"], ["cap", 32, "Captions"], ["tk", 34, "Takeovers"], ["bg", 46, "Backgrounds"], ["him", 34, "You"]];
-const X = t => t * PXS, TX = x => x / PXS;
+// The timeline shows the reel as it will play: parts of the take that were ripple-deleted are gone and everything after slides left.
+// Items keep SOURCE times (seconds of the take); OUT/SRC convert. ED.keep = the parts of the take that stay.
+const OUT = t => { let o = 0; for (const [a, b] of ED.keep) { if (t <= a) return o; if (t < b) return o + t - a; o += b - a; } return o; };
+const SRC = o => { for (const [a, b] of ED.keep) { if (o < b - a) return a + o; o -= b - a; } return ED.keep.at(-1)[1]; };
+const OUTLEN = () => ED.keep.reduce((n, [a, b]) => n + b - a, 0);
+const TAKELEN = () => ED.len || vTake.duration || ED.keep.at(-1)[1];
+const X = t => OUT(t) * PXS, TX = x => SRC(Math.max(0, x) / PXS);
+let RANGE = null;   // selected stretch of time [a, b] in source seconds (all layers)
+function rippleDelete(a, b, label) {
+  if (b - a < .01) return;
+  change(() => {
+    const k = [];
+    for (const [x, y] of ED.keep) { if (y <= a || x >= b) k.push([x, y]); else { if (a - x > .01) k.push([x, +a.toFixed(3)]); if (y - b > .01) k.push([+b.toFixed(3), y]); } }
+    if (k.length) ED.keep = k; RANGE = null;
+  }, label || `Removed ${(OUT(b) - OUT(a)).toFixed(2)} s from every layer`);
+  seek(SRC(OUT(a)) + .001);
+}
+function restoreCut(i) {   // bring back what was cut between keep part i-1 and i (i = 0: the start, i = keep.length: the end)
+  change(() => { const K = ED.keep; if (i === 0) K[0][0] = 0; else if (i === K.length) K[K.length - 1][1] = +TAKELEN().toFixed(3); else { K[i - 1][1] = K[i][1]; K.splice(i, 1); } }, "Cut brought back");
+}
+function nextGap() {   // select the next silence between two words (you press Delete to remove it)
+  const ws = WD().filter(w => keepAt(w.s + .01));
+  for (let i = 0; i < ws.length - 1; i++) {
+    const a = ws[i].e + .04, b = ws[i + 1].s - .04;
+    if (ws[i + 1].s <= T + .02 || b <= T - .01) continue;
+    if (OUT(b) - OUT(a) > .15) { RANGE = [Math.max(a, T > a && T < b ? a : a), b]; seek(a); renderTL(); scrollTo(a); msg(`Silence of ${(OUT(b) - OUT(a)).toFixed(2)} s selected: Delete removes it, N skips to the next`); return; }
+  }
+  msg("No more silences after the playhead");
+}
+function bladeAll() {   // cut every layer at the playhead
+  const t = +T.toFixed(3);
+  change(() => { for (const lst of [ED.bg, ED.him]) { const i = lst.findIndex(x => x.s + .03 < t && t < x.e - .03); if (i >= 0) { const b = { ...JSON.parse(JSON.stringify(lst[i])), s: t }; lst[i].e = t; lst.splice(i + 1, 0, b); } } }, "Cut all layers at " + fmt(OUT(t)));
+}
 let waveC = null, PEAKS = null;
 function renderTL() {
-  const content = $("content"), dur = END() + 1;
+  const content = $("content"), dur = OUTLEN() + 1;
   if (!PXS) PXS = Math.max(6, ($("scroll").clientWidth - 20) / 12);   // opens showing ~12 s, so caption words are readable and easy to grab; − / Ctrl+wheel to see more
-  content.style.width = X(dur) + "px"; content.innerHTML = "";
+  content.style.width = dur * PXS + "px"; content.innerHTML = "";
   $("labels").innerHTML = LANES.map(([, h, n]) => `<div style="height:${h}px">${n}</div>`).join("");
   const lane = {}; for (const [k, h] of LANES) { const d = document.createElement("div"); d.className = "lane"; d.style.height = h + "px"; d.dataset.lane = k; content.appendChild(d); lane[k] = d; }
   // ruler: cut parts of the take shaded, seconds marks
   const step = PXS > 60 ? 1 : PXS > 20 ? 5 : 10; let rh = "";
-  for (let s = 0; s <= dur; s += step) rh += `<div class="wl" style="left:${X(s) + 2}px;top:3px;color:#666">${fmt(s).replace(".0", "")}</div><div style="position:absolute;left:${X(s)}px;top:12px;bottom:0;width:1px;background:#333"></div>`;
+  for (let s = 0; s <= dur; s += step) rh += `<div class="wl" style="left:${s * PXS + 2}px;top:3px;color:#666">${fmt(s).replace(".0", "")}</div><div style="position:absolute;left:${s * PXS}px;top:12px;bottom:0;width:1px;background:#333"></div>`;
   lane.ruler.innerHTML = rh; lane.ruler.style.cursor = "pointer";
+  // a red mark where something was cut: double-click it to bring the cut bit back
+  const K = ED.keep, marks = [];
+  if (K[0][0] > .01) marks.push([0, 0]); for (let i = 1; i < K.length; i++) marks.push([i, OUT(K[i][0])]); if (TAKELEN() - K.at(-1)[1] > .05) marks.push([K.length, OUTLEN()]);
+  for (const [i, o] of marks) { const m = document.createElement("div"); m.className = "cutm"; m.style.left = o * PXS - 4 + "px"; m.title = "Cut here. Double-click to bring it back"; m.ondblclick = ev => { ev.stopPropagation(); restoreCut(i); }; m.onpointerdown = ev => ev.stopPropagation(); lane.ruler.appendChild(m); }
   // voice: waveform, pauses hatched, cut parts dark
-  waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, X(dur)); waveC.height = 62; lane.voice.appendChild(waveC); drawWave();
-  if (PXS >= 30) for (const w of WD()) { const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
+  waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, dur * PXS); waveC.height = 62; lane.voice.appendChild(waveC); drawWave();
+  if (PXS >= 30) for (const w of WD()) { if (!keepAt(w.s + .01)) continue; const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
   // captions = script words
   ED.captions.forEach((c, i) => { const d = blk("cap", i, c.s, c.e, "capb" + (c.check ? " chk" : ""), c.text); d.title = "Drag to move · drag the ends to resize · double-click to retype · M merges with the next"; d.ondblclick = () => editCap(i); handles(d, "cap", i, true, true); lane.cap.appendChild(d); });
   // takeovers
@@ -326,9 +362,21 @@ function renderTL() {
   });
   ED.him.forEach((x, i) => { const d = blk("him", i, x.s, x.e, "youb", x.mode === "full" ? "full frame (camera)" : `size ${x.scale} · x ${x.x}`); handles(d, "him", i, i > 0, false); lane.him.appendChild(d); });
   const ph = document.createElement("div"); ph.id = "ph"; content.appendChild(ph); placePlayhead();
-  // click empty lane area / ruler = move playhead
-  content.onpointerdown = e => { if (e.target.closest(".blk")) return; const r = content.getBoundingClientRect(); scrub(e, r); };
+  if (RANGE) { const d = document.createElement("div"); d.id = "rng"; d.style.left = X(RANGE[0]) + "px"; d.style.width = Math.max(2, X(RANGE[1]) - X(RANGE[0])) + "px"; d.innerHTML = `<span>${(OUT(RANGE[1]) - OUT(RANGE[0])).toFixed(2)} s · Delete</span>`; content.appendChild(d); }
+  // ruler: click/drag = move playhead. Voice row (or Shift+drag anywhere empty) = select a stretch of time across all layers
+  content.onpointerdown = e => {
+    if (e.target.closest(".blk")) return; const r = content.getBoundingClientRect(), lane = e.target.closest(".lane")?.dataset.lane;
+    if (lane === "voice" || e.shiftKey) selectRange(e, r); else { RANGE = null; document.getElementById("rng")?.remove(); scrub(e, r); }
+  };
   libUsed(); checks();
+}
+function selectRange(e, r) {
+  const x0 = e.clientX - r.left; let moved = false;
+  const mv = ev => { const x = ev.clientX - r.left; if (!moved && Math.abs(x - x0) < 4) return; moved = true; const a = TX(Math.min(x0, x)), b = TX(Math.max(x0, x));
+    RANGE = [a, b]; let d = $("rng"); if (!d) { d = document.createElement("div"); d.id = "rng"; $("content").appendChild(d); }
+    d.style.left = X(a) + "px"; d.style.width = X(b) - X(a) + "px"; d.innerHTML = `<span>${(OUT(b) - OUT(a)).toFixed(2)} s · Delete</span>`; seek(a); };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (!moved) { RANGE = null; $("rng")?.remove(); seek(TX(x0)); } else msg("Delete removes the selected time from every layer (Esc to cancel)"); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function scrub(e, r) {
   const go = ev => seek(TX(ev.clientX - r.left)); go(e);
@@ -337,13 +385,12 @@ function scrub(e, r) {
 }
 function drawWave() {
   if (!waveC) return; const g = waveC.getContext("2d"), h = waveC.height; g.clearRect(0, 0, waveC.width, h);
-  g.fillStyle = "#000"; let prev = 0; for (const [a, b] of ED.keep) { g.fillRect(X(prev), 0, X(a) - X(prev), h); prev = b; } g.fillRect(X(prev), 0, waveC.width, h);
   if (!PEAKS) return; g.fillStyle = "#6f8a3a"; const r = PEAKS.rate;
-  for (let x = 0; x < waveC.width; x++) { const a = Math.floor(TX(x) * r), b = Math.max(a + 1, Math.floor(TX(x + 1) * r)); let m = 0; for (let i = a; i < b && i < PEAKS.peaks.length; i++) m = Math.max(m, PEAKS.peaks[i]); const y = Math.min(1, m * 1.6) * (h / 2 - 2); g.fillRect(x, h / 2 - y, 1, y * 2 || 1); }
+  for (let x = 0; x < waveC.width; x++) { const s0 = TX(x), s1 = TX(x + 1), a = Math.floor(s0 * r), b = Math.max(a + 1, Math.floor((s1 > s0 ? s1 : s0 + 1 / PXS) * r)); let m = 0; for (let i = a; i < b && i < PEAKS.peaks.length; i++) m = Math.max(m, PEAKS.peaks[i]); const y = Math.min(1, m * 1.6) * (h / 2 - 2); g.fillRect(x, h / 2 - y, 1, y * 2 || 1); }
 }
 function blk(k, i, s, e, cls, label) {
   const d = document.createElement("div"); d.className = "blk " + cls + (SEL && SEL.kind === k && SEL.i === i ? " sel" : "");
-  d.dataset.k = k; d.dataset.i = i; d.style.left = X(s) + "px"; d.style.width = Math.max(3, X(e) - X(s) - 1) + "px"; if (label) d.textContent = label;
+  d.dataset.k = k; d.dataset.i = i; d.style.left = X(s) + "px"; d.style.width = Math.max(3, X(e) - X(s) - 1) + "px"; if (X(e) - X(s) < .5) d.style.display = "none"; if (label) d.textContent = label;
   d.onpointerdown = ev => { if (ev.target.classList.contains("h")) return; ev.stopPropagation(); SEL = { kind: k, i }; renderInsp(); document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); d.classList.add("sel"); if (!(T >= s && T < e)) seek(s + .01); if (k === "tk" || k === "cap") dragMove(ev, k, i); };
   return d;
 }
@@ -393,7 +440,7 @@ function dragDur(e, i) {   // takeover length, in seconds of talking (pauses don
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function placePlayhead(follow) {
-  const ph = $("ph"); if (ph) ph.style.left = X(T) + "px"; $("tc").textContent = fmt(T) + "  " + (capAt(T)?.text || "");
+  const ph = $("ph"); if (ph) ph.style.left = X(T) + "px"; $("tc").textContent = fmt(OUT(T)) + " / " + fmt(OUTLEN()) + "  " + (capAt(T)?.text || "");
   if (follow) { const sc = $("scroll"), x = X(T); if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 40) sc.scrollLeft = x - 60; }
 }
 function scrollTo(t) { const sc = $("scroll"); sc.scrollLeft = Math.max(0, X(t) - sc.clientWidth / 3); }
@@ -555,7 +602,7 @@ async function pollRuns(since) {
 // ---------------------------------------------------------------- keys + buttons
 $("play").onclick = () => playing ? pause() : play();
 $("undo").onclick = undo; $("redo").onclick = redo; $("save").onclick = save; $("render").onclick = render;
-$("split").onclick = splitAt; $("del").onclick = del; $("addtk").onclick = addTk;
+$("split").onclick = splitAt; $("gap").onclick = nextGap; $("blade").onclick = bladeAll; $("ripple").onclick = () => RANGE ? rippleDelete(RANGE[0], RANGE[1]) : msg("Drag across the voice row to select time first (or press N)"); $("del").onclick = del; $("addtk").onclick = addTk;
 $("zin").onclick = () => zoom(1.5); $("zout").onclick = () => zoom(1 / 1.5);
 $("issues").onclick = () => $("issuelist").classList.toggle("on");
 $("key").onclick = () => { $("tok").value = LS.get("tok", ""); $("login").classList.add("on"); };
@@ -569,8 +616,12 @@ addEventListener("keydown", e => {
   if (k === " ") { e.preventDefault(); playing ? pause() : play(); }
   else if (k === "s") splitAt();
   else if (k === "m") mergeCap();
+  else if ((k === "delete" || k === "backspace") && RANGE) rippleDelete(RANGE[0], RANGE[1]);
+  else if ((k === "delete" || k === "backspace") && e.shiftKey && SEL) { const it = selItem(); rippleDelete(it.s, SEL.kind === "tk" ? tkEnd(it) : it.e, "Block and its time removed from every layer"); }
   else if (k === "delete" || k === "backspace") del();
-  else if (k === "escape") { SEL = null; renderTL(); renderInsp(); }
+  else if (k === "n") nextGap();
+  else if (k === "b") bladeAll();
+  else if (k === "escape") { SEL = null; RANGE = null; renderTL(); renderInsp(); }
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); const ws = WD(), i = ws.findIndex(w => w.s > T + .01); const j = k === "arrowright" ? i : Math.max(0, (i < 0 ? ws.length : i) - 2); if (ws[j]) { seek(ws[j].s + .01); placePlayhead(true); } }
 });
 addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
