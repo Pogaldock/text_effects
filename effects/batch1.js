@@ -119,16 +119,17 @@ FX.register({ id: "ghost-accumulate", name: "Long exposure build", from: "GIF #2
 FX.register({ id: "flip-echo", name: "Flip echo rows", from: "GIF #12", duration: 4.5,
   desc: "Every row spins around its vertical axis, mirrored when it faces away, dragging long motion-echo trails; rows spin out of phase and settle back into a stack of greys.",
   look: { bg: "#ffffff", ink: "#111111", font: "Inter", weight: 800, upper: true, text: "LOUDER\nLOUDER\nLOUDER\nLOUDER", size: 0.2, leading: 1.0 },
-  params: { turns: [1, 4, 2, 1, "full spins per loop"], stagger: [0, 0.5, 0.18, 0.01, "delay between rows"], echoes: [0, 40, 26, 1, "length of the motion trails (copies)"], echoGap: [0.002, 0.04, 0.012, 0.001, "spacing of trail copies"], echoDecay: [0.6, 0.99, 0.9, 0.01, "how fast trails fade"], hold: [0, 0.6, 0.18, 0.01, "rest time at the start/end of the loop"], fade: [0, 0.9, 0.6, 0.01, "rows get lighter downwards"], squash: [0, 1, 0.25, 0.01, "rows also squash vertically while spinning"] },
+  params: { turns: [1, 4, 2, 1, "full spins per loop"], stagger: [0, 0.5, 0.18, 0.01, "delay between rows"], echoes: [0, 40, 26, 1, "length of the motion trails (copies)"], echoGap: [0.002, 0.04, 0.012, 0.001, "spacing of trail copies"], echoDecay: [0.6, 0.99, 0.9, 0.01, "how fast trails fade"], hold: [0, 0.6, 0.06, 0.01, "rest time at the start/end of the loop"], drift: [0, 0.3, 0.12, 0.005, "rows slide sideways while spinning"], shrink: [0, 0.8, 0.35, 0.01, "rows shrink while edge-on"], fade: [0, 0.9, 0.6, 0.01, "rows get lighter downwards"], squash: [0, 1, 0.25, 0.01, "rows also squash vertically while spinning"] },
   render(E, P, t) {
     const D = 4.5, tt = A.time(t, D), rows = Math.max(1, E.wordCount);
     const rowC = {}; E.glyphs.forEach(g => { (rowC[g.line] = rowC[g.line] || []).push(g.u); });
     const cx = Object.fromEntries(Object.entries(rowC).map(([k, v]) => [k, (Math.min(...v) + Math.max(...v)) / 2]));
     const ang = (g, tk) => { const s = ((tk % D) + D) % D / D; const d = g.line / Math.max(1, rows - 1) * P.stagger;
-      const p = seg(s, P.hold * .5 + d, 1 - P.hold * .5 - (P.stagger - d)); return Ease.inOutCubic(p) * P.turns * 2 * Math.PI; };
+      const p = seg(s, P.hold * .5 + d, 1 - P.hold * .5 - (P.stagger - d)); const tr = Math.max(1, Math.round(P.turns * (.6 + .8 * rnd(g.line + 3, 9)))); return Ease.inOutCubic(p) * tr * 2 * Math.PI; };
     const anim = (g, tk) => { const a = ang(g, tk), c = Math.cos(a), spin = Math.abs(Math.sin(a));
       const v = P.fade * g.line / Math.max(1, rows - 1); const col = mix3(E.ink, [1, 1, 1], v);
-      return { x: (g.u - cx[g.line]) * (c - 1), sx: c, sy: 1 - P.squash * spin, col }; };
+      const dir = rnd(g.line + 1, 5) > .5 ? 1 : -1, dx = dir * P.drift * Math.sin(a * .5) * (.4 + .6 * rnd(g.line + 2, 6)), k = 1 - P.shrink * spin;
+      return { x: (g.u - cx[g.line]) * (c * k - 1) + dx, sx: c * k, sy: (1 - P.squash * spin) * (1 - .3 * P.shrink * spin), col }; };
     const L = E.letters(anim, tt, P.echoes > 0 ? { n: P.echoes, dt: P.echoGap, decay: P.echoDecay } : null);
     return F.out(E, L);
   } });
