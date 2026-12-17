@@ -476,8 +476,13 @@ function renderTL() {
     const d = blk("bg", i, x.s, x.e, "bgb", ""); const name = x.src === "camera" ? "camera" : x.src === "black" ? "black" : (x.src.replace(/^[\d_r-]+/, "").replace(/\.\w+$/, "") || x.src);
     const th = THUMB[x.src] || (x.url ? (/cloudfront/.test(x.url) ? arenaStill(x.url) : x.url) : null); if (th) d.innerHTML = `<img src="${th}">`; d.insertAdjacentHTML("beforeend", `<span>${name}</span>`);
     handles(d, "bg", i, i > 0, false);
-    d.ondragover = e => { e.preventDefault(); d.classList.add("drop"); }; d.ondragleave = () => d.classList.remove("drop");
-    d.ondrop = e => { e.preventDefault(); d.classList.remove("drop"); const src = e.dataTransfer.getData("text/studio-img"); if (src) replaceImage(i, src); else if (e.dataTransfer.files.length) dropFiles(e.dataTransfer.files, i); };
+    // drop in the middle = replace; in the left/right quarter = insert (the block is halved, the new image takes that half)
+    const zone = e => { const r = d.getBoundingClientRect(), f = (e.clientX - r.left) / r.width, edge = Math.max(.25, Math.min(.45, 14 / r.width)); return f < edge ? "l" : f > 1 - edge ? "r" : "m"; };
+    d.ondragover = e => { e.preventDefault(); const z = zone(e); d.classList.remove("drop", "insl", "insr"); d.classList.add(z === "m" ? "drop" : z === "l" ? "insl" : "insr"); d.dataset.hint = z === "m" ? "replace" : "insert here"; };
+    d.ondragleave = () => d.classList.remove("drop", "insl", "insr");
+    d.ondrop = e => { e.preventDefault(); const z = zone(e); d.classList.remove("drop", "insl", "insr"); const src = e.dataTransfer.getData("text/studio-img");
+      if (z === "m") { if (src) replaceImage(i, src); else if (e.dataTransfer.files.length) dropFiles(e.dataTransfer.files, i); }
+      else { if (src) insertImage(i, z, src); else if (e.dataTransfer.files.length) dropFiles(e.dataTransfer.files, i, z); } };
     lane.bg.appendChild(d);
   });
   ED.him.forEach((x, i) => { const d = blk("him", i, x.s, x.e, "youb", x.mode === "full" ? "full frame (camera)" : `size ${x.scale} · x ${x.x}`); handles(d, "him", i, i > 0, false); lane.him.appendChild(d); });
@@ -776,6 +781,13 @@ document.querySelectorAll("#libtabs button").forEach(b => b.onclick = () => {
 });
 
 // ---------------------------------------------------------------- library
+function insertImage(i, side, src) {   // halve background i; the new image takes the left or right half
+  const it = ED.bg[i]; if (it.e - it.s < .3) { msg("That block is too short to split: replacing instead"); return replaceImage(i, src); }
+  const mid = +SRC((OUT(it.s) + OUT(it.e)) / 2).toFixed(3);
+  change(() => { const nb = { ...JSON.parse(JSON.stringify(it)) }; if (side === "l") { nb.e = mid; it.s = mid; ED.bg.splice(i, 0, nb); SEL = { kind: "bg", i }; } else { nb.s = mid; it.e = mid; ED.bg.splice(i + 1, 0, nb); SEL = { kind: "bg", i: i + 1 }; } });
+  replaceImage(SEL.i, src); UNDO.pop();   // split + swap = one undo step
+  msg("Image inserted: drag its edges to set the length");
+}
 function replaceImage(i, src) {
   let o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src };
   const known = o.credit || CREDITS()[o.name];
@@ -832,7 +844,7 @@ $("gifonly").onclick = async () => { GIFONLY = !GIFONLY; $("gifonly").classList.
 $("srch").onkeydown = async e => { if (e.key !== "Enter") return; LASTQ = e.target.value.trim(); $("libmore").textContent = "searching Are.na…"; try { SRCH = await searchArena(e.target.value.trim()); } catch (er) { SRCH = []; msg("Search failed: " + er.message); } LIBN = 60; showSource(); };
 // ---- files dropped from the computer: uploaded to your private repo (studio-media), full size for the render + a small copy for here
 async function shrink(file, max) { const bm = await createImageBitmap(file); const sc = Math.min(1, max / Math.max(bm.width, bm.height)); const c = document.createElement("canvas"); c.width = Math.round(bm.width * sc); c.height = Math.round(bm.height * sc); c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height); return new Uint8Array(await (await new Promise(r => c.toBlob(r, "image/jpeg", .86))).arrayBuffer()); }
-async function dropFiles(files, i) {
+async function dropFiles(files, i, side) {
   const f = [...files].find(x => /^image\//.test(x.type)); if (!f) { msg("Drop an image file"); return; }
   if (BASE) { msg("Uploads need the real project"); return; }
   const name = "up_" + Date.now().toString(36) + "_" + safeName(f.name), gif = /gif|webp/.test(f.type);
@@ -844,7 +856,7 @@ async function dropFiles(files, i) {
     await uploadToBranch(ED.media.branch, [[`${d}/full/${name}`, orig], [`${d}/imgs/${name}`, prev], [`${d}/thumbs/${name}.jpg`, th]], "Reel Studio: image " + name);
     const t = await (await gh(`git/trees/${ED.media.branch}?recursive=1`)).json(); for (const x of t.tree || []) TREE[x.path] = x.sha;
     THUMB[name] = URL.createObjectURL(new Blob([th], { type: "image/jpeg" }));
-    replaceImage(i, name);
+    if (side) insertImage(i, side, name); else replaceImage(i, name);
   } catch (e) { msg("Upload failed: " + e.message); }
 }
 async function buildLib() {
