@@ -638,7 +638,16 @@ function placePlayhead(follow) {
 }
 function scrollTo(t) { const sc = $("scroll"); sc.scrollLeft = Math.max(0, X(t) - sc.clientWidth / 3); }
 function zoom(f, cx) { const sc = $("scroll"), at = TX(sc.scrollLeft + (cx ?? sc.clientWidth / 2)); PXS = Math.max(4, Math.min(200, PXS * f)); renderTL(); sc.scrollLeft = X(at) - (cx ?? sc.clientWidth / 2); }
-$("scroll").addEventListener("wheel", e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : .8, e.clientX - $("scroll").getBoundingClientRect().left); } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $("scroll").scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+// Timeline wheel: sideways = scroll along, up/down (or Ctrl/pinch) = zoom around the pointer, Shift+wheel = scroll along.
+// Zoom follows how far you scroll (touchpads send many small steps) and redraws at most once a frame.
+let zoomAcc = 0, zoomX = 0, zoomRAF = 0;
+$("scroll").addEventListener("wheel", e => {
+  const sc = $("scroll"), dx = e.deltaX, dy = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+  if (e.shiftKey && !e.ctrlKey) { e.preventDefault(); sc.scrollLeft += dy || dx; return; }
+  if (!e.ctrlKey && !e.metaKey && Math.abs(dx) > Math.abs(dy)) return;   // sideways swipe: the browser scrolls
+  e.preventDefault(); zoomAcc += dy * (e.ctrlKey ? 2.5 : 1); zoomX = e.clientX - sc.getBoundingClientRect().left;
+  if (!zoomRAF) zoomRAF = requestAnimationFrame(() => { zoomRAF = 0; const f = Math.exp(-zoomAcc * .0025); zoomAcc = 0; if (Math.abs(f - 1) > .002) zoom(f, zoomX); });
+}, { passive: false });
 
 // ---------------------------------------------------------------- inspector
 const CREDITS = () => { const m = {}; for (const x of ED.bg) if (x.credit) m[x.src] = x.credit; return m; };
