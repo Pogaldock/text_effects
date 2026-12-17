@@ -7,7 +7,8 @@
 const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
 const PROJ = Q.get("p") || "attention-capture", BASE = Q.get("base");
-const LS = { get: (k, d) => localStorage.getItem(k) ?? d, set: (k, v) => localStorage.setItem(k, v) };
+// same storage format as the wall (JSON values), so the wall's saved GitHub key works here too
+const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return localStorage.getItem(k) ?? d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const REPO = () => LS.get("repo", "Pogaldock/clip-fetch");
 const W = 540, H = 960, S = W / 1080;
 let ED = null, SHA = null, TREE = {}, dirty = false, T = 0, playing = false, SEL = null, PXS = 0;
