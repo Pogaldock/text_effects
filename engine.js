@@ -170,7 +170,7 @@ class Engine {
     this.box = [(w / 2 - maxw * sc / 2) / w, (h / 2 - totalH / 2) / h, (w / 2 + maxw * sc / 2) / w, (h / 2 + totalH / 2) / h];
     // GL textures want bottom-up rows: flip when uploading
     if (this.text) gl.deleteTexture(this.text);
-    this.text = this.canvasTex(c);
+    this.text = this.canvasTex(c); this.textCanvas = c; this.layoutId = (this.layoutId || 0) + 1;
     // each line alone, centred, same scale
     if (this.words) gl.deleteTexture(this.words);
     const n = Math.min(12, lines.length); this.wordCount = n;
@@ -191,7 +191,7 @@ class Engine {
     const iw = img.width * fit, ih = img.height * fit, ix = (w - iw) / 2, iy = (h - ih) / 2 - o.offsetY * h;
     x.drawImage(img, ix, iy, iw, ih);
     this.box = [ix / w, 1 - (iy + ih) / h, (ix + iw) / w, 1 - iy / h];
-    if (this.text) gl.deleteTexture(this.text); this.text = this.canvasTex(c);
+    if (this.text) gl.deleteTexture(this.text); this.text = this.canvasTex(c); this.textCanvas = c; this.layoutId = (this.layoutId || 0) + 1;
     if (this.words) gl.deleteTexture(this.words);
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);

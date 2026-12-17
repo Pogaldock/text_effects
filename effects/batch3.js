@@ -2,20 +2,37 @@
 "use strict";
 const layer = (E, t) => E.letters(() => ({}), t);
 
-// #23 point-cloud scan: the layer becomes a cloud of points with depth, turning in 3D like a lidar scan
-FX.register({ id: "point-scan", name: "3D point scan", from: "GIF #23", duration: 4,
-  desc: "Your text or image turns into a cloud of glowing points with depth, slowly turning in 3D like a lidar scan, with a scan line sweeping through it.",
-  look: { bg: "#03080c", ink: "#9fd8ff", font: "Archivo Black", weight: 400, upper: true, text: "SCAN", size: 0.3 },
-  params: { density: [60, 700, 360, 10, "points down the frame (more = finer)"], depth: [0, 1.5, 0.45, 0.01, "how thick / deep the cloud is"], turn: [0, 2, 0.7, 0.01, "how far it turns (radians)"], tilt: [-1, 1, 0.15, 0.01, "tilt forward/back"],
-    pointSize: [0.5, 8, 2.2, 0.1, "size of each point"], scatter: [0, 3, 0.6, 0.01, "random jitter of the points"], scanLine: [0, 1, 1, 1, "sweeping scan line (0 off / 1 on)"], tintAmt: [0, 1, 0.85, 0.01, "use the text colour (vs the image's own colours)"], glow: [0, 2, 0.8, 0.01, "glow"] },
-  phases: [{ id: "a", label: "turns left", dur: 2, ease: "smooth" }, { id: "b", label: "turns right", dur: 2, ease: "smooth" }],
+// #23 point-cloud scan (the turning head scan): the layer is extruded into a solid and sampled as a lidar cloud. Points run in
+// vertical scan columns (dense down, sparse across) like the GIF; front/back faces plus the side walls in slices, all added together,
+// so edges seen side-on pile up into bright rims. Loose dust drifts in the volume. Depth grows from flat (readable) to deep and back.
+FX.register({ id: "point-scan", name: "3D point scan", from: "GIF #23", duration: 6,
+  desc: "Your text or image becomes a lidar-style cloud of points in vertical scan lines: it sits flat and readable, grows into a deep 3D block, turns so the edges pile up into glowing rims, then flattens back.",
+  look: { bg: "#02070b", ink: "#a9dcff", font: "Archivo Black", weight: 400, upper: true, text: "SCAN", size: 0.2, aspect: "1:1", film: 0.6, halation: 0.9, grain: 0.5 },
+  phases: [{ id: "flat", label: "flat, readable", dur: 1, ease: "linear" }, { id: "deepen", label: "grows deep", dur: 0.9, ease: "smooth" },
+    { id: "turn", label: "turns", dur: 2.4, ease: "smooth+" }, { id: "flatten", label: "flattens", dur: 0.9, ease: "smooth" }, { id: "rest", label: "rest", dur: 0.8, ease: "linear" }],
+  params: { depth: [0, 1.5, 0.7, 0.01, "how deep the block gets"], turn: [0, 12.57, 6.283, 0.01, "how far it turns (6.28 = one full turn)"], sway: [0, 1, 0.35, 0.01, "extra wobble while it turns"],
+    tilt: [-1, 1, 0.12, 0.01, "tilt forward/back"], columns: [30, 400, 110, 1, "scan columns across"], rows: [100, 1500, 700, 1, "points down each column"],
+    slices: [2, 40, 18, 1, "slices through the depth (more = solid walls)"], pointSize: [0.5, 6, 1.8, 0.1, "point size"], bright: [0.2, 6, 1.3, 0.01, "brightness"],
+    dust: [0, 1, 0.35, 0.01, "loose points floating around"], glow: [0, 2, 0.9, 0.01, "glow"], tintAmt: [0, 1, 0.9, 0.01, "use the text colour (vs the image's own colours)"] },
   render(E, P, t) {
-    const tl = TL(this, P), tt = A.time(t, tl.D), yaw = (tl.p("a", tt) - tl.p("b", tt) - .5) * P.turn;
+    const tl = TL(this, P), tt = A.time(t, tl.D);
+    const dp = (tl.p("deepen", tt) - tl.p("flatten", tt)) * P.depth, tp = tl.p("turn", tt);
+    const yaw = tp * P.turn + Math.sin(tp * Math.PI) * P.sway * Math.sin(tt * 2.1) * .6, pitch = P.tilt * Math.sin(tp * Math.PI);
     const L = layer(E, tt);
-    const depth = E.blur(E.run(`void main(){ vec4 c=texture(uA,vUv); float l=c.a>0.?dot(c.rgb/c.a,vec3(.3,.59,.11)):0.; o=vec4(mix(c.a,l*c.a,.5)); }`, { uA: L }), 18 * E.scale);
-    let pts = E.points(L, depth, { density: P.density, yaw, pitch: P.tilt, depth: P.depth, size: P.pointSize, jitter: P.scatter, tint: E.ink, tintK: P.tintAmt, scan: P.scanLine, t: tt, bright: 2.4 });
-    if (P.glow > 0) pts = F.glow(E, pts, 20, P.glow, E.imageMode ? null : E.ink);
-    return F.out(E, pts);
+    const wall = E.run(`void main(){ vec2 px=1.5/uRes; float a=texture(uA,vUv).a; float m=min(min(texture(uA,vUv+vec2(px.x,0)).a,texture(uA,vUv-vec2(px.x,0)).a),min(texture(uA,vUv+vec2(0,px.y)).a,texture(uA,vUv-vec2(0,px.y)).a)); o=vec4(clamp((a-m)*3.,0.,1.)); }`, { uA: L });
+    const col = E.imageMode ? null : E.ink, base = { density: P.rows, colScale: P.columns / P.rows * E.h / E.w, rowScale: 1, yaw, pitch, depth: Math.max(dp, 1e-4), size: P.pointSize, jitter: .6,
+      tint: E.ink, tintK: P.tintAmt, scan: 0, t: tt, layer: true, persp: .35 };
+    const N = dp < .01 ? 1 : P.slices, b = P.bright * (dp < .01 ? 1 : 3 / Math.sqrt(N + 2));
+    // faces: front and back
+    const acc = E.points(L, L, { ...base, z: .5, bright: b });
+    if (N > 1) { E.points(L, L, { ...base, z: -.5, bright: b * .7, target: acc });
+      for (let i = 1; i < N; i++) E.points(L, wall, { ...base, z: .5 - i / N, bright: b * 1.2, target: acc }); }
+    // dust: a faint sheet of random points behind, turning with it
+    if (P.dust > 0) { const dustL = E.run(`void main(){ float n=hash(floor(vUv*vec2(160.,90.))); o=vec4(step(.975,n))*smoothstep(.5,.1,length((vUv-.5)*vec2(1.,1.6))); }`, {});
+      E.points(dustL, dustL, { ...base, depth: .9, z: -1, bright: P.dust * 2.5, size: P.pointSize * .8, layer: true, target: acc, tintK: 1 }); }
+    let out = acc;
+    if (P.glow > 0) out = F.glow(E, out, 14, P.glow, col);
+    return F.out(E, out);
   } });
 
 // #0 oil chrome: the layer becomes liquid chrome with thin-film rainbow, flowing, with defocused copies behind
@@ -232,41 +249,72 @@ FX.register({ id: "wave-capsule", name: "Lens ring readout", from: "GIF #21", du
     return F.out(E, F.over(E, txt, ring));
   } });
 
-// #27 stencil assemble: black, a single stroke, flash to acid yellow, the word assembles from cut stencil pieces, then breaks apart
-FX.register({ id: "stencil-build", name: "Stencil assemble", from: "GIF #27", duration: 7.8,
-  desc: "From black a single curved stroke appears, the frame flashes acid yellow and your word assembles out of cut stencil pieces sliding into place, holds, then breaks apart.",
-  look: { bg: "#d4ea00", ink: "#000000", font: "Rubik Mono One", weight: 400, upper: true, text: "NOISE", size: 0.22 },
-  phases: [{ id: "black", label: "black", dur: 0.5, ease: "linear" }, { id: "stroke", label: "one stroke", dur: 1, ease: "smooth" }, { id: "build", label: "pieces assemble", dur: 1.6, ease: "snap" },
-    { id: "hold", label: "hold", dur: 2, ease: "linear" }, { id: "break", label: "breaks apart", dur: 1.5, ease: "slow start" }, { id: "black2", label: "black", dur: 1.2, ease: "linear" }],
-  params: { cuts: [2, 30, 9, 1, "number of stencil cuts"], gap: [0, 0.03, 0.008, 0.0005, "width of the cut gaps"], travel: [0, 0.5, 0.18, 0.005, "how far pieces slide"], dark: "#000000" },
+// #27 stencil build (from the GIF frame by frame): black, a thick acid-yellow squiggle wriggles on its own (on ~12 fps, by hand),
+// hard cut to yellow, the word is built from black stencil pieces a few strokes at a time, pieces swap during the hold,
+// it's taken apart in reverse, hard cut back to the black squiggle.
+FX.register({ id: "stencil-build", name: "Stencil build", from: "GIF #27", duration: 7.8,
+  desc: "On black, a thick acid-yellow squiggle wriggles; hard cut to yellow and your word gets built out of black stencil pieces a few strokes at a time, pieces flicker during the hold, then it comes apart in reverse and cuts back to the squiggle.",
+  look: { bg: "#000000", ink: "#d4ea00", font: "Rubik Mono One", weight: 400, upper: true, text: "NOISE", size: 0.28, aspect: "1:1", stepFps: 12, film: 0.35, warmth: 0.15 },
+  phases: [{ id: "black", label: "black", dur: 0.4, ease: "linear" }, { id: "squig", label: "squiggle", dur: 1.3, ease: "linear" }, { id: "build", label: "builds up", dur: 0.9, ease: "slow start" },
+    { id: "hold", label: "hold (pieces flicker)", dur: 2.4, ease: "linear" }, { id: "unbuild", label: "comes apart", dur: 1.0, ease: "fast start" }, { id: "squig2", label: "squiggle", dur: 1.4, ease: "linear" },
+    { id: "black2", label: "black", dur: 0.4, ease: "linear" }],
+  params: { stages: [2, 12, 5, 1, "how many steps the build happens in"], pieceSize: [0.05, 1.2, 0.45, 0.01, "stencil piece size (share of line height)"],
+    gap: [0, 0.08, 0.03, 0.002, "stencil gap width"], cuts: [0, 4, 2, 1, "horizontal cuts"], flicker: [0, 0.5, 0.07, 0.01, "share of pieces that blink during the hold"],
+    squigWidth: [0.05, 0.6, 0.2, 0.01, "squiggle width"], squigThick: [0.005, 0.08, 0.035, 0.001, "squiggle thickness"], squigWave: [0, 3, 1, 0.01, "how much the squiggle wriggles"] },
   render(E, P, t) {
     const tl = TL(this, P), tt = A.time(t, tl.D);
-    const yellow = tl.p("stroke", tt) >= 1 && tl.p("black2", tt) <= 0 ? 1 : 0;
-    const build = tl.p("build", tt), brk = tl.p("break", tt), stroke = tl.p("stroke", tt);
-    return F.out(E, E.run(`uniform float uCuts,uGap,uTrav,uBuild,uBrk,uStroke,uY; uniform vec3 uDark; void main(){
-        vec2 p=vUv*vec2(uCuts,uCuts*.7); vec2 id=floor(p+vec2(hash1(floor(p.y))*.7,hash1(floor(p.x)+3.)*.5)); vec2 f=fract(p);
-        float gap=step(uGap*uCuts,f.x)*step(uGap*uCuts,f.y);
-        float d=hash(id); float k=clamp(uBuild*1.4-d*.4,0.,1.)*(1.-clamp(uBrk*1.4-d*.4,0.,1.));
-        vec2 dir=normalize(vec2(hash(id+1.)-.5,hash(id+2.)-.5)+1e-4);
-        vec2 q=vUv+dir*uTrav*(1.-k);
-        float a=txt(q)*gap*step(.02,k);
-        // the single stroke before the flash: an arc under the word
-        vec2 c=vec2(.5,(uBox.y+uBox.w)*.5); vec2 sp=(vUv-c)*aspect(); float arc=smoothstep(.012,.0,abs(length(sp-vec2(0.,-.25))-.3))*step(sp.y,-.0)*step(abs(sp.x),.18*uStroke+.001);
-        arc*=(1.-uY);
-        vec3 bgc=mix(uDark,uBg,uY); vec3 inkc=mix(uBg,uInk,uY); float al=max(a,arc);
-        vec3 col=mix(bgc,inkc,al); o=uTransparent>.5?vec4(inkc*al,al):vec4(col,1.); }`, { uCuts: P.cuts, uGap: P.gap, uTrav: P.travel, uBuild: build, uBrk: brk, uStroke: stroke, uY: yellow, uDark: hex3(P.dark) }));
+    const sp = E.stencilPieces({ cut: P.pieceSize, gap: P.gap, seed: E.seed || 7, horiz: P.cuts });
+    const inYellow = tt >= tl.at ? null : null;
+    const r = tl.raw ? null : null;
+    const bStart = tl.p("build", tt) > 0 || tl.p("squig", tt) >= 1, bEnd = tl.p("squig2", tt) > 0;
+    const yellow = (tl.p("squig", tt) >= 1 && !bEnd) ? 1 : 0;
+    const build = Math.floor(tl.p("build", tt) * P.stages + 1e-6) / P.stages, unb = Math.floor(tl.p("unbuild", tt) * P.stages + 1e-6) / P.stages;
+    const shown = Math.max(0, build - unb), hold = tl.p("hold", tt) > 0 && tl.p("hold", tt) < 1 ? 1 : 0;
+    const sq = yellow ? 0 : (tl.p("squig", tt) > 0 || bEnd) && tl.p("black2", tt) <= 0 ? 1 : 0;
+    return F.out(E, E.run(`uniform sampler2D uSP; uniform float uShown,uY,uHold,uFl,uFr,uSq,uSW,uST,uSWave,uTt;
+      void main(){ vec4 l=texture(uSP,vUv); float rank=(l.r*255.*256.+l.g*255.)/65535.; float on=l.a>.5 && rank<uShown-1e-4 ? 1. : 0.;
+        if(uHold>.5 && hash(vec2(l.b*255.,uFr))<uFl) on=0.;                                               // a few pieces blink out
+        float a=on*smoothstep(.35,.65,txt(vUv));
+        // squiggle: a thick sine stroke, flat ends, wriggling
+        vec2 c=vec2(.5,(uBox.y+uBox.w)*.5); vec2 q=(vUv-c)*vec2(uRes.x/uRes.y,1.); float hw=uSW*.5*uRes.x/uRes.y;
+        float ph=sin(uTt*2.3)*1.4; float amp=uST*(1.1+.5*sin(uTt*3.1+1.))*uSWave; float y=amp*sin(q.x/hw*3.14159+ph+1.57)*(.8+.2*cos(q.x/hw*2.));
+        float sqa=uSq*smoothstep(uST*.5+.002,uST*.5-.002,abs(q.y-y))*smoothstep(hw+.002,hw-.002,abs(q.x));
+        vec3 bgc=mix(uBg,uInk,uY); vec3 fg=mix(uInk,vec3(0.),uY); float al=max(a*uY,sqa);
+        vec3 col=mix(bgc,uY>.5?vec3(0.):uInk,al);
+        if(uTransparent>.5) o=vec4((uY>.5?vec3(0.):uInk)*al,al); else o=vec4(col,1.); }`,
+      { uSP: sp.tex, uShown: shown, uY: yellow, uHold: hold, uFl: P.flicker, uFr: Math.floor(tt * 4), uSq: sq, uSW: P.squigWidth, uST: P.squigThick, uSWave: P.squigWave, uTt: tt }));
   } });
 
-// #10 squash tunnel: slit-scan: the frame is cut into vertical strips, each stretching the letters by a different, changing amount
-FX.register({ id: "squash-scan", name: "Squash slit-scan", from: "GIF #10", duration: 0.76,
-  desc: "The word races sideways through vertical strips that each stretch and squash it differently, soft-edged and smeared, on pale grey.",
-  look: { bg: "#d9d9d9", ink: "#0a0a0a", font: "Inter", weight: 900, upper: false, text: "scan", size: 0.3 },
-  params: { strips: [1, 12, 4, 1, "number of strips"], stretch: [1, 12, 5, 0.1, "how much strips stretch"], speed2: [0, 4, 1.4, 0.05, "scroll speed"], soften: [0, 60, 18, 1, "soft blur"] },
+// #10 scanner squash (from the GIF): like a flatbed scanner dragging across moving letters. Every frame is a new jump-cut
+// composition: the frame splits into 1-3 panels at hard seams; each panel shows a crop of the word stretched very wide (5-15x),
+// sometimes squashed or doubled, warped unevenly across (the scan speed changes), and going out of focus toward one side.
+// Pale paper grey, soft dark ink.
+FX.register({ id: "squash-scan", name: "Scanner squash", from: "GIF #10", duration: 1.6,
+  desc: "Like a flatbed scanner dragged over moving letters: every frame jump-cuts to new panels where crops of your word are stretched very wide, squashed, doubled and going out of focus, soft dark ink on pale grey.",
+  look: { bg: "#e0e1e1", ink: "#0b0b0b", font: "Inter", weight: 600, upper: false, text: "scan", size: 0.42, aspect: "4:3", film: 0.7, grain: 0.8, warmth: 0.05, halation: 0.1 },
+  params: { fps2: [2, 30, 12, 1, "new composition this many times a second"], stretch: [1, 40, 5, 0.1, "how wide the crops get stretched"], squash: [0, 1, 0.5, 0.01, "vertical squash / doubling"],
+    panels: [1, 4, 3, 1, "most panels per frame"], focus: [0, 1, 0.7, 0.01, "out-of-focus falloff"], warp: [0, 1, 0.6, 0.01, "uneven scan speed"] },
   render(E, P, t) {
-    const L = layer(E, t);
-    const sl = E.run(`uniform float uStr,uN,uSp,uT; void main(){ float strip=floor(vUv.x*uN); float r=hash1(strip*1.7+floor(uT*uSp*2.));
-        float sx=mix(1./uStr,uStr,r); float x0=strip/uN; float local=(vUv.x-x0)*uN;
-        float cx=fract(uT*uSp+r)*(uBox.z-uBox.x)+uBox.x; float qx=cx+(local-.5)/uN/sx;
-        o=texture(uA,vec2(qx,vUv.y)); }`, { uA: L, uStr: P.stretch, uN: P.strips, uSp: P.speed2, uT: t });
-    return F.out(E, E.blur(F.dirBlur(E, sl, 0, P.soften * 2), P.soften * .3 * E.scale));
+    const L = layer(E, t), B1 = E.blur(L, 10 * E.scale), B2 = E.blur(L, 34 * E.scale);
+    const fr = Math.floor(t * P.fps2);
+    return F.out(E, E.run(`uniform sampler2D uB1,uB2; uniform float uFr,uSt,uSq,uPn,uFo,uWp;
+      float h(float a,float b){ return fract(sin(a*91.7+b*47.3+uFr*13.1)*43758.5453); }
+      float samp(vec2 q,float bl){ float a0=texture(uA,q).a, a1=texture(uB1,q).a, a2=texture(uB2,q).a; return bl<.5?mix(a0,a1,bl*2.):mix(a1,a2,bl*2.-1.); }
+      void main(){ float np=1.+floor(h(1.,1.)*uPn); float s1=np>1.?.25+h(2.,1.)*.25:2., s2=np>2.?.55+h(3.,1.)*.3:2.;
+        float k=vUv.x<s1?0.:(vUv.x<s2?1.:2.); float x0=k==0.?0.:(k==1.?s1:s2), x1=k==0.?min(s1,1.):(k==1.?min(s2,1.):1.);
+        float lx=(vUv.x-x0)/max(x1-x0,.01);                       // 0..1 across this panel
+        // which bit of the word, how wide, how tall
+        vec2 c=vec2(mix(uBox.x,uBox.z,h(k,4.)),mix(uBox.y,uBox.w,.3+h(k,5.)*.4));
+        float sx=mix(uSt*.45,uSt*1.6,h(k,6.)); float sy=mix(1.,mix(.55,1.6,h(k,7.)),uSq);
+        float wx=(lx-.5); wx+=uWp*.35*sin(wx*6.283*(.5+h(k,8.))+h(k,9.)*6.);    // uneven scan speed
+        float dx=wx*(x1-x0)/sx;
+        float vy=(vUv.y-.5)/sy; if(h(k,10.)<.35*uSq) vy=abs(vy)-.05;      // sometimes doubled (mirrored)
+        vec2 q=vec2(c.x+dx, (uBox.y+uBox.w)*.5+vy+(c.y-(uBox.y+uBox.w)*.5)*.3);
+        float side=h(k,11.)<.5?lx:1.-lx; float bl=uFo*smoothstep(.2,1.,side)*mix(.4,1.,h(k,12.));
+        float a=samp(q,bl);
+        float seam=(np>1.&&abs(vUv.x-s1)<.0015)||(np>2.&&abs(vUv.x-s2)<.0015)?.12:0.;
+        vec3 paper=uBg*(1.-.18*pow(length((vUv-.5)*vec2(1.2,1.)),2.))*(.97+.03*h(k,13.));
+        vec3 col=mix(paper,uInk,clamp(a*1.15,0.,1.)); col*=1.-seam;
+        if(uTransparent>.5) o=vec4(uInk*a,a); else o=vec4(col,1.); }`,
+      { uA: L, uB1: B1, uB2: B2, uFr: fr, uSt: P.stretch, uSq: P.squash, uPn: P.panels, uFo: P.focus, uWp: P.warp }));
   } });

@@ -316,12 +316,14 @@ const TL = (fx, P) => new Timeline(fx, P);
 
 // ---------- point cloud: any layer becomes a cloud of 3D points (depth from brightness / thickness), rotatable ----------
 const PTS_VS = `#version 300 es
-precision highp float; uniform sampler2D uSrc, uDepthTex; uniform vec2 uGrid, uRes; uniform float uYaw,uPitch,uDepth,uPersp,uSize,uJit,uT,uScan;
+precision highp float; uniform sampler2D uSrc, uDepthTex; uniform vec2 uGrid, uRes; uniform float uYaw,uPitch,uDepth,uPersp,uSize,uJit,uT,uScan,uZ,uLayer;
 out vec4 vC; out float vScan;
 float h1(float n){return fract(sin(n)*43758.5453);}
 void main(){ float id=float(gl_VertexID); vec2 g=vec2(mod(id,uGrid.x),floor(id/uGrid.x)); vec2 uv=(g+.5+vec2(h1(id)-.5,h1(id+7.)-.5)*uJit)/uGrid;
   vec4 c=texture(uSrc,uv); float a=c.a; float d=texture(uDepthTex,uv).a;
-  vec2 ar=vec2(uRes.x/uRes.y,1.); vec3 p=vec3((uv-.5)*ar*2., (d-.5)*uDepth*2.);
+  if(uLayer>.5){ a=d; }                                            // layer mode: depth texture is the mask for this slice (e.g. side walls)
+  vec2 ar=vec2(uRes.x/uRes.y,1.); vec3 p=vec3((uv-.5)*ar*2., uLayer>.5? uZ*uDepth : (d-.5)*uDepth*2.);
+  p.z+=(h1(id+3.)-.5)*uJit*.004*uDepth;
   float cy=cos(uYaw), sy=sin(uYaw), cx=cos(uPitch), sx=sin(uPitch);
   p=vec3(cy*p.x+sy*p.z, p.y, -sy*p.x+cy*p.z); p=vec3(p.x, cx*p.y-sx*p.z, sx*p.y+cx*p.z);
   float w=1./(1.+p.z*uPersp); vec2 s=p.xy*w/ar;
@@ -336,10 +338,10 @@ Engine.prototype.points = function (src, depthSrc, o) {
   const gl = this.gl;
   if (!this._pp) { const mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, PTS_VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, PTS_FS)); gl.linkProgram(p);
-    const u = {}; for (const n of ["uSrc", "uDepthTex", "uGrid", "uRes", "uYaw", "uPitch", "uDepth", "uPersp", "uSize", "uJit", "uT", "uTint", "uTintK", "uBright", "uScanLine"]) u[n] = gl.getUniformLocation(p, n);
+    const u = {}; for (const n of ["uSrc", "uDepthTex", "uGrid", "uRes", "uYaw", "uPitch", "uDepth", "uPersp", "uSize", "uJit", "uT", "uTint", "uTintK", "uBright", "uScanLine", "uZ", "uLayer"]) u[n] = gl.getUniformLocation(p, n);
     this._pp = { p, u, vao: gl.createVertexArray() }; }
-  const P = this._pp, out = this.tmp(), gx = Math.round(o.density * this.w / this.h), gy = Math.round(o.density);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, out.w, out.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  const P = this._pp, out = o.target || this.tmp(), gx = Math.round(o.density * this.w / this.h * (o.colScale ?? 1)), gy = Math.round(o.density * (o.rowScale ?? 1));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, out.w, out.h); if (!o.target) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
   gl.useProgram(P.p); gl.bindVertexArray(P.vao);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex || src); gl.uniform1i(P.u.uSrc, 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, depthSrc.tex || depthSrc); gl.uniform1i(P.u.uDepthTex, 1);
@@ -347,6 +349,47 @@ Engine.prototype.points = function (src, depthSrc, o) {
   gl.uniform1f(P.u.uYaw, o.yaw); gl.uniform1f(P.u.uPitch, o.pitch); gl.uniform1f(P.u.uDepth, o.depth); gl.uniform1f(P.u.uPersp, o.persp ?? .4);
   gl.uniform1f(P.u.uSize, o.size * this.scale); gl.uniform1f(P.u.uJit, o.jitter ?? 1); gl.uniform1f(P.u.uT, o.t || 0);
   gl.uniform3fv(P.u.uTint, o.tint || [1, 1, 1]); gl.uniform1f(P.u.uTintK, o.tintK ?? 0); gl.uniform1f(P.u.uBright, o.bright ?? 1); gl.uniform1f(P.u.uScanLine, o.scan ?? 0);
+  gl.uniform1f(P.u.uZ, o.z ?? 0); gl.uniform1f(P.u.uLayer, o.layer ? 1 : 0);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArrays(gl.POINTS, 0, gx * gy); gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
   return out;
+};
+
+// ---------- stencil pieces: cut the layer into pieces (stencil gaps), label each piece, rank them in a build order ----------
+// Returns {tex, n}: tex.r+g = rank/n (16-bit) per pixel, a = inside. Built on the CPU once per layout, cached.
+// order: "strokes" = roughly how a hand builds it (per letter, top-left first, with a little shuffle)
+Engine.prototype.stencilPieces = function (o) {
+  const key = [this.layoutId, this.w, this.h, o.cut, o.gap, o.seed, o.horiz].join("|");
+  if (this._sp && this._sp.key === key) return this._sp;
+  const src = this.textCanvas; if (!src) return { tex: this.empty, n: 1 };
+  const S = Math.max(1, Math.ceil(src.width / 1100)); const W = Math.ceil(src.width / S), H = Math.ceil(src.height / S);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const x = cv.getContext("2d"); x.drawImage(src, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) m[i] = d[i * 4 + 3] > 110 ? 1 : 0;
+  // stencil cuts: vertical cuts at a pitch that wanders, a couple of horizontal cuts; gaps a few px wide
+  let y0 = H, y1 = 0; for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx += 2) if (m[y * W + xx]) { if (y < y0) y0 = y; if (y > y1) y1 = y; break; }
+  const lineH = Math.max(8, (y1 - y0) / Math.max(1, (this.lines || [1]).length));
+  const pitch = Math.max(4, o.cut * lineH), gap = Math.max(1, Math.round(o.gap * lineH));
+  let cx = pitch * (0.3 + rnd(o.seed, 1) * .5);
+  while (cx < W) { const c0 = Math.round(cx); for (let y = 0; y < H; y++) for (let k = 0; k < gap; k++) if (c0 + k < W) m[y * W + c0 + k] = 0; cx += pitch * (0.6 + rnd(cx, o.seed) * .9); }
+  for (let h = 0; h < (o.horiz ?? 2); h++) { const cy = Math.round(y0 + (y1 - y0) * (0.3 + rnd(h, o.seed + 3) * .4)); const x0 = rnd(h, o.seed + 9) * W * .3;
+    for (let xx = Math.round(x0); xx < W; xx++) if (rnd(Math.floor(xx / pitch), h + o.seed) < .55) for (let k = 0; k < gap; k++) if (cy + k < H) m[(cy + k) * W + xx] = 0; }
+  // connected components (4-neighbour flood fill)
+  const lab = new Int32Array(W * H).fill(-1); const comps = []; const st = [];
+  for (let i = 0; i < W * H; i++) { if (!m[i] || lab[i] >= 0) continue; const id = comps.length; let sx = 0, sy = 0, n = 0, minx = 1e9, miny = 1e9; st.push(i); lab[i] = id;
+    while (st.length) { const j = st.pop(); const px = j % W, py = (j / W) | 0; sx += px; sy += py; n++; if (px < minx) minx = px; if (py < miny) miny = py;
+      for (const q of [j - 1, j + 1, j - W, j + W]) { if (q < 0 || q >= W * H || (q === j - 1 && px === 0) || (q === j + 1 && px === W - 1)) continue; if (m[q] && lab[q] < 0) { lab[q] = id; st.push(q); } } }
+    comps.push({ id, n, cx: sx / n, cy: sy / n, minx, miny }); }
+  // build order: left to right in coarse columns (like going letter by letter), top first inside a column, a little shuffle
+  const col = pitch * 2.2;
+  // o.order: "spread" = pieces all over the word at once (each step adds strokes everywhere, like the GIF); "letters" = left to right
+  const ord = comps.filter(c => c.n > 6).sort(o.order === "letters"
+    ? (a, b) => (Math.floor(a.minx / col) - Math.floor(b.minx / col)) || (a.miny - b.miny)
+    : (a, b) => (rnd(a.id, o.seed) + (a.miny / H) * .35) - (rnd(b.id, o.seed) + (b.miny / H) * .35));
+  const rank = new Float32Array(comps.length).fill(-1); ord.forEach((c, i) => rank[c.id] = (i + .5) / ord.length);
+  const out = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx, o4 = ((H - 1 - y) * W + xx) * 4, r = lab[i] >= 0 ? rank[lab[i]] : -1;
+    if (r >= 0) { const v = Math.round(r * 65535); out[o4] = v >> 8; out[o4 + 1] = v & 255; out[o4 + 2] = Math.round(rnd(lab[i], 17) * 255); out[o4 + 3] = 255; } }
+  const gl = this.gl; if (this._sp && this._sp.tex) gl.deleteTexture(this._sp.tex);
+  const tex = this.texFrom(out, W, H); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  return this._sp = { key, tex, n: ord.length };
 };
