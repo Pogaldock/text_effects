@@ -57,20 +57,39 @@ FX.register({ id: "oil-chrome", name: "Liquid chrome", from: "GIF #0", duration:
     return F.out(E, out);
   } });
 
-// #28 lava relief: a lit relief surface of warped noise; the letters are raised out of it
-FX.register({ id: "lava-relief", name: "Lava relief", from: "GIF #28", duration: 2,
-  desc: "A boiling embossed relief of red, gold and teal fills the frame; your letters are pressed up out of it, lit like sculpted rock.",
-  look: { bg: "#120604", ink: "#ff5a2a", font: "Archivo Black", weight: 400, upper: true, text: "HEAT", size: 0.3 },
-  params: { raise: [0, 3, 1.2, 0.01, "how high the letters stand out"], chaos: [0, 2, 1, 0.01, "how wild the surface is"], scale2: [0.5, 12, 4, 0.1, "size of the bumps"], colourA: "#ff3b1a", colourB: "#ffb020", colourC: "#2ec4ff", speed2: [0, 4, 1, 0.05, "boil speed"] },
+// #28 relief (from the GIF frame by frame): a field of rounded cells and fine cracked ridges, embossed and lit from the top
+// left, painted in drifting patches of blood red, gold, cyan, pink and near-black; it re-forms every couple of frames (boils).
+// Your letters are pressed up out of it as raised plateaus with their own hot colour.
+FX.register({ id: "lava-relief", name: "Boiling relief", from: "GIF #28", duration: 2,
+  desc: "A boiling embossed relief of rounded cells and fine cracks, lit from the top left, in drifting patches of blood red, gold, cyan and pink; your letters are pressed up out of it as raised plateaus.",
+  look: { bg: "#0b0303", ink: "#ffcf6a", font: "Archivo Black", weight: 400, upper: true, text: "HEAT", size: 0.26, aspect: "1:1" },
+  params: { cells: [3, 40, 9, 0.5, "size of the rounded cells (more = smaller)"], cracks: [0, 2, 1, 0.01, "fine cracked ridges"], warp: [0, 3, 1.4, 0.01, "how twisted it is"],
+    relief: [0.2, 4, 1.6, 0.01, "how deep the embossing is"], raise: [0, 3, 0.9, 0.01, "how high the letters stand out"], boil: [1, 24, 12, 1, "new shape this many times a second"],
+    drift: [0, 1, 0.35, 0.01, "how much each new shape follows the last (0 = jump, 1 = flow)"], c1: "#b3121a", c2: "#f0a52a", c3: "#4fc4f0", c4: "#ff4fa0" },
   render(E, P, t) {
-    const L = layer(E, t); const H = E.blur(L, 10 * E.scale);
-    return F.out(E, E.run(`uniform float uR,uCh,uSc,uT; uniform vec3 uCa,uCb,uCc;
-      float hgt(vec2 uv){ vec2 p=uv*aspect()*uSc; vec2 w=vec2(fbm(p+uT*.3),fbm(p+vec2(5.)-uT*.25)); float n=fbm(p+w*2.5*uCh); return n*.6+texture(uA,uv).a*uR*.5; }
-      void main(){ vec2 e=vec2(1.5/uRes.y,0.); float h=hgt(vUv); vec3 n=normalize(vec3(hgt(vUv-e.xy)-hgt(vUv+e.xy),hgt(vUv-e.yx)-hgt(vUv+e.yx),.012));
-        vec3 L=normalize(vec3(-.5,.6,.7)); float d=clamp(dot(n,L),0.,1.); float s=pow(clamp(dot(reflect(-L,n),vec3(0,0,1)),0.,1.),18.);
-        vec3 base=mix(mix(vec3(.06,.02,.02),uCa,smoothstep(.25,.55,h)),uCb,smoothstep(.55,.85,h)); base=mix(base,uCc,smoothstep(.7,1.,fbm(vUv*12.+uT))*(1.-smoothstep(.4,.9,h))*.8);
-        vec3 col=base*(.25+.95*d)+s*.8; float a=uTransparent>.5?clamp(texture(uA,vUv).a*1.2,0.,1.):1.; o=vec4(col*a,a); }`,
-      { uA: H, uR: P.raise, uCh: P.chaos, uSc: P.scale2, uT: t * P.speed2, uCa: hex3(P.colourA), uCb: hex3(P.colourB), uCc: hex3(P.colourC) }));
+    const L = layer(E, t), Lb = E.blur(L, 6 * E.scale);
+    const st = Math.floor(t * P.boil), ph = st * (1 - P.drift) * 7.31 + t * P.drift * 1.7;
+    const field = E.run(`uniform float uCells,uCr,uWp,uRs,uPh; uniform vec3 uC1,uC2,uC3,uC4;
+      vec2 vor(vec2 p){ vec2 i=floor(p),f=fract(p); float d1=8.,d2=8.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y); vec2 o=vec2(hash(i+g+uPh),hash(i+g+uPh+7.)); vec2 r=g+o-f; float d=dot(r,r); if(d<d1){d2=d1;d1=d;} else if(d<d2) d2=d; } return vec2(sqrt(d1),sqrt(d2)); }
+      void main(){ vec2 p=vUv*vec2(uRes.x/uRes.y,1.); vec2 w=vec2(fbm(p*2.+uPh*.37),fbm(p*2.+vec2(5.2,1.3)-uPh*.29))-.5; vec2 q=p+w*uWp*.35;
+        vec2 v=vor(q*uCells); float cell=1.-smoothstep(0.,.75,v.x); float wall=smoothstep(.0,.12,v.y-v.x);       // domes, sunk at the walls
+        float cr=1.-abs(fbm(q*uCells*.9+uPh)*2.-1.); cr=pow(cr,10.)*uCr;                                        // fine cracks
+        float hgt=cell*wall*.55+cr*.35+fbm(q*3.+uPh*.2)*.25;
+        float m=texture(uA,vUv).a; hgt=mix(hgt,1.15+hgt*.15,m*uRs);                                              // letters raised
+        // colour patches: low-frequency warped noise through a 5-colour palette
+        float k=fbm(q*3.1+vec2(uPh*.21,-uPh*.17)); float k2=fbm(q*4.3+9.-uPh*.13); float k3=noise(q*9.+uPh);
+        vec3 col=mix(vec3(.06,.015,.01),uC1*.8,smoothstep(.32,.55,k));
+        col=mix(col,vec3(.35,.17,.05),smoothstep(.45,.62,k2)*.7);                                                    // brown
+        col=mix(col,uC2,smoothstep(.58,.72,k)*smoothstep(.45,.65,k2)); col=mix(col,uC3,smoothstep(.62,.76,k2)*(1.-smoothstep(.55,.7,k))*.9);
+        col=mix(col,uC4,smoothstep(.7,.82,k)*smoothstep(.3,.55,k3)); col*=.75+.5*k3;
+        col=mix(col,col*1.35+uInk*.15,m);                                                                             // letters: same paint, hotter
+        o=vec4(col,hgt); }`, { uA: Lb, uCells: P.cells, uCr: P.cracks, uWp: P.warp, uRs: P.raise, uPh: ph % 97, uC1: hex3(P.c1), uC2: hex3(P.c2), uC3: hex3(P.c3), uC4: hex3(P.c4) });
+    return F.out(E, E.run(`uniform float uRel; void main(){ vec2 e=vec2(1./uRes.x,0.), f=vec2(0.,1./uRes.y); float h=texture(uA,vUv).a;
+        vec3 n=normalize(vec3((texture(uA,vUv-e).a-texture(uA,vUv+e).a)*uRel*uRes.y*.012,(texture(uA,vUv-f).a-texture(uA,vUv+f).a)*uRel*uRes.y*.012,1.));
+        vec3 Ld=normalize(vec3(-.6,.65,.55)); float dif=max(dot(n,Ld),0.); float sp=pow(max(dot(reflect(-Ld,n),vec3(0,0,1)),0.),24.);
+        vec3 c=texture(uA,vUv).rgb; float ao=.55+.45*smoothstep(0.,.6,h);
+        vec3 col=c*(.12+1.25*dif)*ao + (c*.6+.4)*sp*.9 + c*pow(1.-n.z,2.)*.6;                 // rim light picks up the colour
+        o=vec4(col,1.); }`, { uA: field, uRel: P.relief }));
   } });
 
 // #32 neon caustic: the letters filled (and surrounded) with glowing caustic light veins
