@@ -313,17 +313,41 @@ function rippleDelete(a, b, label) {
   }, label || `Removed ${(OUT(b) - OUT(a)).toFixed(2)} s from every layer`);
   seek(SRC(OUT(a)) + .001);
 }
+function dragCut(e, i, which) {   // i: the cut before keep part i. "start" moves keep[i][0], "end" moves keep[i-1][1]. Everything follows the audio.
+  e.preventDefault(); e.stopPropagation(); const x0 = e.clientX, K = ED.keep, v0 = which === "start" ? K[i][0] : K[i - 1][1]; let started = false;
+  const mv = ev => {
+    const d = (ev.clientX - x0) / PXS; if (!started && Math.abs(ev.clientX - x0) < 2) return;
+    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; }
+    if (which === "start") { const lo = i > 0 ? K[i - 1][1] : 0; K[i][0] = +Math.min(K[i][1] - .05, Math.max(lo, v0 + d)).toFixed(3); T = K[i][0] + .001; }
+    else { const hi = i < K.length ? K[i][0] : TAKELEN(); K[i - 1][1] = +Math.max(K[i - 1][0] + .05, Math.min(hi, v0 + d)).toFixed(3); T = Math.max(K[i - 1][0], K[i - 1][1] - .25); }
+    dirty = true; vTake.currentTime = T; syncAux(); renderTL(); msg(which === "start" ? `Next part starts ${(K[i][0] - v0 >= 0 ? "+" : "") + (K[i][0] - v0).toFixed(2)} s` : `Part before ends ${(K[i - 1][1] - v0 >= 0 ? "+" : "") + (K[i - 1][1] - v0).toFixed(2)} s`);
+  };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (!started) return;
+    // parts that now touch become one again
+    for (let j = ED.keep.length - 1; j > 0; j--) if (ED.keep[j][0] - ED.keep[j - 1][1] < .005) { ED.keep[j - 1][1] = ED.keep[j][1]; ED.keep.splice(j, 1); }
+    autosave(); renderTL(); checks(); previewCut(); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+}
+function previewCut() {   // play 1 s either side of the playhead so you hear the cut
+  const o = OUT(T); seek(SRC(Math.max(0, o - 1))); play(); const stopAt = o + 1;
+  const chk = () => { if (!playing) return; if (OUT(T) >= stopAt) pause(); else requestAnimationFrame(chk); }; requestAnimationFrame(chk);
+}
 function restoreCut(i) {   // bring back what was cut between keep part i-1 and i (i = 0: the start, i = keep.length: the end)
   change(() => { const K = ED.keep; if (i === 0) K[0][0] = 0; else if (i === K.length) K[K.length - 1][1] = +TAKELEN().toFixed(3); else { K[i - 1][1] = K[i][1]; K.splice(i, 1); } }, "Cut brought back");
 }
-function nextGap() {   // select the next silence between two words (you press Delete to remove it)
-  const ws = WD().filter(w => keepAt(w.s + .01));
-  for (let i = 0; i < ws.length - 1; i++) {
-    const a = ws[i].e + .04, b = ws[i + 1].s - .04;
-    if (ws[i + 1].s <= T + .02 || b <= T - .01) continue;
-    if (OUT(b) - OUT(a) > .15) { RANGE = [Math.max(a, T > a && T < b ? a : a), b]; seek(a); renderTL(); scrollTo(a); msg(`Silence of ${(OUT(b) - OUT(a)).toFixed(2)} s selected: Delete removes it, N skips to the next`); return; }
-  }
-  msg("No more silences after the playhead");
+function gaps() {   // every silence still in the reel: before the first word, between words, after the last word (source seconds)
+  const ws = WD().filter(w => keepAt(w.s + .01)), G = [], P = .04;
+  if (ws.length) G.push([ED.keep[0][0], ws[0].s - P]);
+  for (let i = 0; i < ws.length - 1; i++) G.push([ws[i].e + P, ws[i + 1].s - P]);
+  if (ws.length) G.push([ws.at(-1).e + P, ED.keep.at(-1)[1]]);
+  return G.filter(([a, b]) => OUT(b) - OUT(a) > .12);
+}
+function nextGap(back) {   // select the next (or previous) silence; pressing again moves on even if you didn't delete it
+  const G = gaps(), from = RANGE ? OUT(RANGE[0]) : OUT(T) - .01;
+  const g = back ? G.filter(([a]) => OUT(a) < from - .01).at(-1) : G.find(([a]) => OUT(a) > from + (RANGE ? .01 : 0));
+  if (!g) { msg(back ? "No silence before this" : "No more silences after this"); return; }
+  RANGE = g; seek(g[0]); renderTL(); scrollTo(g[0]);
+  msg(`Silence of ${(OUT(g[1]) - OUT(g[0])).toFixed(2)} s selected: Delete removes it, N next, Shift+N back`);
 }
 function bladeAll() {   // cut every layer at the playhead
   const t = +T.toFixed(3);
@@ -343,7 +367,12 @@ function renderTL() {
   // a red mark where something was cut: double-click it to bring the cut bit back
   const K = ED.keep, marks = [];
   if (K[0][0] > .01) marks.push([0, 0]); for (let i = 1; i < K.length; i++) marks.push([i, OUT(K[i][0])]); if (TAKELEN() - K.at(-1)[1] > .05) marks.push([K.length, OUTLEN()]);
-  for (const [i, o] of marks) { const m = document.createElement("div"); m.className = "cutm"; m.style.left = o * PXS - 4 + "px"; m.title = "Cut here. Double-click to bring it back"; m.ondblclick = ev => { ev.stopPropagation(); restoreCut(i); }; m.onpointerdown = ev => ev.stopPropagation(); lane.ruler.appendChild(m); }
+  for (const [i, o] of marks) {
+    const m = document.createElement("div"); m.className = "cutm"; m.style.left = o * PXS - 4 + "px"; m.title = "Cut here. Double-click to bring it all back"; m.ondblclick = ev => { ev.stopPropagation(); restoreCut(i); }; m.onpointerdown = ev => ev.stopPropagation(); lane.ruler.appendChild(m);
+    // two handles under the mark, on the voice row: left = end of the part before the cut, right = start of the part after it
+    if (i > 0) { const h = document.createElement("div"); h.className = "cuth l"; h.style.left = o * PXS - 13 + "px"; h.title = "Drag: more or less of the end before this cut"; h.onpointerdown = ev => dragCut(ev, i, "end"); lane.voice.appendChild(h); }
+    if (i < K.length) { const h = document.createElement("div"); h.className = "cuth r"; h.style.left = o * PXS + 1 + "px"; h.title = "Drag left to bring back the start of the next word, right to trim more"; h.onpointerdown = ev => dragCut(ev, i, "start"); lane.voice.appendChild(h); }
+  }
   // voice: waveform, pauses hatched, cut parts dark
   waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, dur * PXS); waveC.height = 62; lane.voice.appendChild(waveC); drawWave();
   if (PXS >= 30) for (const w of WD()) { if (!keepAt(w.s + .01)) continue; const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
@@ -619,8 +648,9 @@ addEventListener("keydown", e => {
   else if ((k === "delete" || k === "backspace") && RANGE) rippleDelete(RANGE[0], RANGE[1]);
   else if ((k === "delete" || k === "backspace") && e.shiftKey && SEL) { const it = selItem(); rippleDelete(it.s, SEL.kind === "tk" ? tkEnd(it) : it.e, "Block and its time removed from every layer"); }
   else if (k === "delete" || k === "backspace") del();
-  else if (k === "n") nextGap();
+  else if (k === "n") nextGap(e.shiftKey);
   else if (k === "b") bladeAll();
+  else if (k === "p") previewCut();
   else if (k === "escape") { SEL = null; RANGE = null; renderTL(); renderInsp(); }
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); const ws = WD(), i = ws.findIndex(w => w.s > T + .01); const j = k === "arrowright" ? i : Math.max(0, (i < 0 ? ws.length : i) - 2); if (ws[j]) { seek(ws[j].s + .01); placePlayhead(true); } }
 });

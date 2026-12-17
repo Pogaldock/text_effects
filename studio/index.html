@@ -50,6 +50,8 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #rng { position:absolute; top:0; bottom:0; background:rgba(255,90,78,.22); border-left:1px solid #ff5a4e; border-right:1px solid #ff5a4e; z-index:4; pointer-events:none; }
 #rng span { position:absolute; top:2px; left:4px; font-size:11px; color:#fff; background:#ff5a4e; border-radius:4px; padding:0 5px; white-space:nowrap; }
 .cutm { position:absolute; top:0; width:8px; height:20px; background:#ff5a4e; border-radius:2px; cursor:pointer; z-index:6; clip-path:polygon(0 0,100% 0,50% 100%); }
+.cuth { position:absolute; top:0; bottom:0; width:12px; z-index:6; cursor:ew-resize; background:rgba(255,90,78,.55); }
+.cuth.l { border-radius:6px 0 0 6px; } .cuth.r { border-radius:0 6px 6px 0; } .cuth:hover { background:#ff5a4e; }
 #ph { position:absolute; top:0; bottom:0; width:2px; background:var(--acc); pointer-events:none; z-index:5; }
 #wave { position:absolute; left:0; top:0; }
 .wl { position:absolute; top:3px; font-size:10px; color:#cfcfd6; pointer-events:none; white-space:nowrap; }
@@ -83,7 +85,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
       <button id="play">Play</button><span class="t" id="tc">0:00.0</span>
       <button id="gap" title="N">Next silence</button><button id="ripple" title="Delete with a selection">Ripple delete</button><button id="blade" title="B">Cut all layers</button><button id="split" title="S">Split at playhead</button><button id="addtk">+ Takeover at playhead</button><button id="del" title="Delete">Delete</button>
       <button id="zout">−</button><button id="zin">+</button>
-      <span id="keys">Drag on the voice = select time · Del = remove it from every layer · N next silence · B cut all · Shift+Del removes a block's time · Space play · Ctrl+wheel zoom</span>
+      <span id="keys">Drag on the voice = select time · Del = remove it from every layer · N / Shift+N next / previous silence · drag the red handles at a cut to fix it · P hear the cut · B cut all · Shift+Del removes a block's time · Space play · Ctrl+wheel zoom</span>
     </div>
     <div id="labels"></div>
     <div id="scroll"><div id="content"></div></div>
