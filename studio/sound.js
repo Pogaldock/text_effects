@@ -35,6 +35,10 @@ async function sndLoad(name) {
 }
 
 // ---------- playback with the picture (Web Audio, scheduled on reel time) ----------
+let LIVE_T = 0;
+function liveSnd() {   // a change you can hear right away: while playing, the sound is re-scheduled from where it is (every ~120 ms at most)
+  if (!playing) return; clearTimeout(LIVE_T); LIVE_T = setTimeout(sndPlay, 120);
+}
 function sndStop() { for (const s of PLAYING_SRC) { try { s.stop(); } catch (e) {} } PLAYING_SRC = []; }
 async function sndPlay() {
   sndStop(); if (!(ED.music?.length || ED.sfx?.length)) return;
@@ -110,7 +114,7 @@ async function addSound(kind, name, reelT) {
 function soundInsp(box, b) {
   const meta = SNDS()[b.src] || {};
   box.innerHTML = `<h3>${SEL.kind === "mus" ? "Music" : "Sound effect"} · ${fmt(sndStart(b))} in the reel</h3><div class="note">${esc(meta.title || b.src)}${meta.credit ? " · " + esc(meta.credit) : ""}</div>` +
-    slider("volume (dB)", b.gain || 0, -30, 12, .5, v => b.gain = +v) + slider("fade in (s)", b.fi || 0, 0, Math.min(8, b.len / 2), .05, v => b.fi = +v) + slider("fade out (s)", b.fo || 0, 0, Math.min(8, b.len / 2), .05, v => b.fo = +v) +
+    slider("volume (dB)", b.gain || 0, -30, 12, .5, v => { b.gain = +v; liveSnd(); }) + slider("fade in (s)", b.fi || 0, 0, Math.min(8, b.len / 2), .05, v => { b.fi = +v; liveSnd(); }) + slider("fade out (s)", b.fo || 0, 0, Math.min(8, b.len / 2), .05, v => { b.fo = +v; liveSnd(); }) +
     (SEL.kind === "mus" ? `<div class="row"><label>under your voice</label><div class="seg"><button id="dkOff" class="${b.duck ? "" : "on"}">stays as set</button><button id="dkOn" class="${b.duck ? "on" : ""}">dips when you talk</button></div></div>` : "") +
     `<div class="row"><button id="sndPrev">▶ Hear it</button><button id="sndDel">Delete</button></div>` +
     `<div class="note">Drag to move · edges trim · top corners = fades · Shift+drag = play a different part of the sound.${SEL.kind === "mus" ? " Music stays put in the reel when you cut your voice." : " Effects move with the moment they're on."}</div>`;

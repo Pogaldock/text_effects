@@ -360,6 +360,16 @@ function loop() {
   draw(); requestAnimationFrame(loop);
 }
 
+// ---- while dragging anything on the timeline, scroll it when the pointer reaches the left or right edge
+(() => { let down = false, last = null, timer = null;
+  addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest("#scroll")) { down = true; last = e; } }, true);
+  addEventListener("pointermove", e => { if (!down) return; last = e; if (!timer) timer = setInterval(edge, 30); }, true);
+  addEventListener("pointerup", () => { down = false; clearInterval(timer); timer = null; }, true);
+  function edge() { const sc = $("scroll"); if (!down || !last || !sc) return; const r = sc.getBoundingClientRect(), z = 50;
+    const d = last.clientX < r.left + z ? -(r.left + z - last.clientX) : last.clientX > r.right - z ? last.clientX - (r.right - z) : 0;
+    if (!d) return; const before = sc.scrollLeft; sc.scrollLeft += Math.sign(d) * Math.min(40, 4 + Math.abs(d) * .6);
+    if (sc.scrollLeft !== before) dispatchEvent(new PointerEvent("pointermove", { clientX: last.clientX, clientY: last.clientY, buttons: 1, bubbles: true })); }
+})();
 // ---------------------------------------------------------------- edits (every change goes through here: undo, checks, redraw)
 // ---------------------------------------------------------------- live sync with Claude: autosave a few seconds after each change,
 // and pick up Claude's commits to edit.json (checked every 15 s) without a button press
@@ -1086,13 +1096,13 @@ function ytTile(e) {
   w.innerHTML = `<img src="https://i.ytimg.com/vi/${e.id}/mqdefault.jpg" loading="lazy" title="${(e.title || "").replace(/"/g, "&quot;")} · ${e.channel}"><b>${e.duration ? fmt(e.duration).replace(/\.\d$/, "") : ""}</b>${e.short ? "<i>short</i>" : ""}`;
   w.onclick = () => clipPicker(e); return w;
 }
-function clipPicker(e) {   // watch it, set In/Out, Get clip
-  const ov = document.createElement("div"); ov.id = "ytov"; let A = 0, B = Math.min(5, e.duration || 5), player = null;
+function clipPicker(e) {   // watch it, set In/Out, Get clip (no In/Out set = the whole thing)
+  const ov = document.createElement("div"); ov.id = "ytov"; let A = 0, B = e.duration || 5, player = null;
   ov.innerHTML = `<div><div class="row" style="justify-content:space-between"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.title}</b><button id="ytX">Close</button></div>
     <div id="ytp" class="pl${e.short ? " short" : ""}"></div>
     <div class="row" style="margin-top:8px"><button id="ytIn">Set In</button><span class="t" id="ytA">0:00.0</span><button id="ytOut">Set Out</button><span class="t" id="ytB"></span><span class="t" id="ytL"></span>
       <button id="ytPrev">Play In→Out</button><span style="flex:1"></span><button id="ytSnd" title="Audio only, into Sounds">Get as sound</button><button id="ytGet" class="big">Get clip</button></div>
-    <div class="note">${e.channel} · the clip goes into your reel as a background (credited "${e.channel} · YouTube"). Keep it short: under ~20 s.</div></div>`;
+    <div class="note">No In/Out set = the whole video. ${e.channel} · the clip goes into your reel as a background (credited "${e.channel} · YouTube"). Keep it short: under ~20 s.</div></div>`;
   document.body.appendChild(ov);
   const show = () => { $("ytA").textContent = fmt(A); $("ytB").textContent = fmt(B); $("ytL").textContent = `= ${(B - A).toFixed(1)} s`; }; show();
   const mk = () => { player = new window.YT.Player("ytp", { videoId: e.id, playerVars: { playsinline: 1, rel: 0, modestbranding: 1 } }); };
@@ -1102,10 +1112,11 @@ function clipPicker(e) {   // watch it, set In/Out, Get clip
   $("ytOut").onclick = () => { B = player.getCurrentTime(); if (B <= A) A = Math.max(0, B - 3); show(); };
   $("ytPrev").onclick = () => { player.seekTo(A, true); player.playVideo(); const chk = setInterval(() => { if (!document.body.contains(ov)) return clearInterval(chk); if (player.getCurrentTime() >= B) { player.pauseVideo(); clearInterval(chk); } }, 100); };
   $("ytGet").onclick = async () => {
+    { const d = player.getDuration ? player.getDuration() : 0; if (d && B === (e.duration || 5)) B = d; }
     if (B - A > 60 && !confirm(`${(B - A).toFixed(0)} s is long for a background. Get it anyway?`)) return;
     player.pauseVideo(); ov.remove(); getClip(e, A, B);
   };
-  $("ytSnd").onclick = () => { player.pauseVideo(); ov.remove(); getSound(e, A, B); };
+  $("ytSnd").onclick = () => { const d = player.getDuration ? player.getDuration() : 0; if (d && B === (e.duration || 5)) B = d; player.pauseVideo(); ov.remove(); getSound(e, A, B); };
 }
 // one clip: the laptop downloads only A..B, it lands in Clips & images (+ Drive), with a progress card and a notification.
 // Also called by the SYMBIOZE picker extension from youtube.com (window.studio.fetchClip).
