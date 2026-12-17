@@ -1282,7 +1282,7 @@ async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no
       for (const M of [got.T, got.A]) for (const fr of M.values()) fr.close();
       try { dT.close(); dA.close(); } catch (e) {}
     }
-    await enc.flush(); muxer.finalize(); const buf = new Uint8Array(muxer.target.buffer), P = 45 * 1024 * 1024, files = [];
+    await enc.flush(); muxer.finalize(); const buf = new Uint8Array(muxer.target.buffer), P = 20 * 1024 * 1024, files = [];
     if (test) { ov.remove(); const r = { frames: NF, seconds: +((performance.now() - t0) / 1000).toFixed(1), mb: +(buf.length / 1e6).toFixed(2) }; window.__himTest = { ...r, url: URL.createObjectURL(new Blob([buf], { type: "video/mp4" })) }; return r; }
     for (let i = 0; i * P < buf.length; i++) files.push([`${PROJ}/him.mp4.part${String(i).padStart(2, "0")}`, buf.subarray(i * P, (i + 1) * P)]);
     files.push([`${PROJ}/meta.json`, new TextEncoder().encode(JSON.stringify({ deps: JSON.parse(deps), parts: files.length }))]);
@@ -1296,7 +1296,7 @@ async function uploadToBranch(branch, path, bytes, message) {   // git data API:
   const j = async (u, o) => { const x = await gh(u, o); const d = await x.json(); if (!x.ok) throw new Error(d.message || x.status); return d; };
   const items = [];
   for (const [p2, by] of files) { let r = ""; for (let i = 0; i < by.length; i += 0x8000) r += String.fromCharCode(...by.subarray(i, i + 0x8000));
-    const blob = await j("git/blobs", { method: "POST", body: JSON.stringify({ content: btoa(r), encoding: "base64" }) }); items.push({ path: p2, mode: "100644", type: "blob", sha: blob.sha }); }
+    let blob = null; for (let k = 0; ; k++) { try { blob = await j("git/blobs", { method: "POST", body: JSON.stringify({ content: btoa(r), encoding: "base64" }) }); break; } catch (e) { if (k >= 2) throw e; await new Promise(q => setTimeout(q, 2000 * (k + 1))); } } items.push({ path: p2, mode: "100644", type: "blob", sha: blob.sha }); }
   let parent = null, base = null; const ref = await gh(`git/ref/heads/${branch}`);
   if (ref.ok) { parent = (await ref.json()).object.sha; base = (await j(`git/commits/${parent}`)).tree.sha; }
   const tree = await j("git/trees", { method: "POST", body: JSON.stringify({ ...(base ? { base_tree: base } : {}), tree: items }) });
