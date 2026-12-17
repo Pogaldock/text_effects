@@ -1,0 +1,53 @@
+# Render on GitHub's machines instead of a slow laptop/sandbox: the frames are split over several machines at once,
+# then joined into one MP4 (or a ProRes .mov with alpha when the link is transparent). Download it from the run's artifacts.
+name: render
+on:
+  workflow_dispatch:
+    inputs:
+      link: { description: "Share link (or the #s=... part)", required: true }
+      name: { description: "File name (no extension)", required: false, default: "render" }
+      res: { description: "Short side in pixels", required: false, default: "1080" }
+      fps: { description: "Frames per second", required: false, default: "30" }
+      loops: { description: "Loops", required: false, default: "1" }
+      seconds: { description: "Length in seconds instead of loops (empty = loops)", required: false, default: "" }
+      parts: { description: "Machines in parallel (1-20)", required: false, default: "10" }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { parts: "${{ steps.p.outputs.parts }}" }
+    steps:
+      - id: p
+        run: |
+          n=${{ inputs.parts }}; n=$(( n<1?1:(n>20?20:n) )); echo "parts=$(python3 -c "print(list(range(1,$n+1)))")" >> $GITHUB_OUTPUT
+  frames:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy: { matrix: { part: "${{ fromJson(needs.plan.outputs.parts) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright pillow && python -m playwright install --with-deps chromium
+      - name: Render my part
+        env: { CHROME: "" }
+        run: |
+          export CHROME=$(python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path); p.stop()")
+          SEC=""; if [ -n "${{ inputs.seconds }}" ]; then SEC="--seconds ${{ inputs.seconds }}"; fi
+          python tools/render.py --link "${{ inputs.link }}" --res ${{ inputs.res }} --fps ${{ inputs.fps }} --loops ${{ inputs.loops }} $SEC --part ${{ matrix.part }}/${{ strategy.job-total }} --out frames
+      - uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.part }}", path: frames, retention-days: 1 }
+  join:
+    needs: frames
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "part-*", path: frames, merge-multiple: true }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Join
+        run: |
+          ls frames | wc -l
+          T=$(python3 -c "import base64,json,sys,urllib.parse as u;l=sys.argv[1];f=u.urlparse(l).fragment or l;b=f.split('s=',1)[-1];b+='='*(-len(b)%4);print('1' if json.loads(base64.b64decode(b)).get('transparent') else '')" '${{ inputs.link }}')
+          if [ -n "$T" ]; then ffmpeg -y -framerate ${{ inputs.fps }} -i frames/f%05d.png -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le "${{ inputs.name }}.mov"
+          else ffmpeg -y -framerate ${{ inputs.fps }} -i frames/f%05d.png -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -movflags +faststart "${{ inputs.name }}.mp4"; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ inputs.name }}", path: "${{ inputs.name }}.*", retention-days: 7 }

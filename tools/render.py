@@ -55,6 +55,8 @@ def main():
     ap.add_argument("--loops", type=float, default=1); ap.add_argument("--seconds", type=float, help="length instead of loops")
     ap.add_argument("--at", type=float, default=None, help="time for a single PNG"); ap.add_argument("--stills", type=int, default=0)
     ap.add_argument("--out"); ap.add_argument("--list", action="store_true"); ap.add_argument("--image", help="run the effect on an image instead of text")
+    ap.add_argument("--part", help="render only part i of N of the frames, e.g. 2/8 (for parallel renders); frames go to the --out folder with their global numbers")
+    ap.add_argument("--count", action="store_true", help="just print the total number of frames")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
     srv, port = serve()
@@ -84,11 +86,16 @@ def main():
         if out.endswith(".png"):
             open(out, "wb").write(grab(a.at or info["duration"] * .5)); print("png:", out); return
         n = int(round((a.seconds or info["duration"] * a.loops) * a.fps))
+        if a.count: print(n); return
         tmp = out if os.path.splitext(out)[1] == "" else tempfile.mkdtemp()
         os.makedirs(tmp, exist_ok=True)
-        for i in range(n):
+        lo, hi = 0, n
+        if a.part:
+            k, N = map(int, a.part.split("/")); lo, hi = n * (k - 1) // N, n * k // N
+            for j in range(max(0, lo - 24), lo): grab(j / a.fps)          # warm-up so trails/feedback effects match the full render
+        for i in range(lo, hi):
             open(os.path.join(tmp, f"f{i:05d}.png"), "wb").write(grab(i / a.fps))
-            if i % 30 == 0: print(f"frame {i+1}/{n}", flush=True)
+            if (i - lo) % 30 == 0: print(f"frame {i+1}/{n}", flush=True)
         if os.path.splitext(out)[1] == "": print("frames:", tmp); return
         ff = shutil.which("ffmpeg") or "ffmpeg"
         if out.endswith(".mov"):
