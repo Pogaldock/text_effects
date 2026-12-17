@@ -40,7 +40,16 @@ function apply(short) {
   E.clearPrev();
 }
 const fxDur = () => { const fx = FX.byId[S.effect]; const D = fx.phases ? TL(fx, P()).D * (fx.perLine ? Math.max(1, E.wordCount || 1) : 1) : (fx.duration || 3); return D / S.speed; };
-function renderAt(t) { E.finish = FIN; if (FIN.on && FIN.handFps > 0) t = handTime(t, FIN); else if (S.stepFps > 0) t = Math.floor(t * S.stepFps + 1e-6) / S.stepFps; const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
+// Reel Studio "Design caption effect": play the reel's real captions one after another with their real lengths, each word
+// starting at "start into effect" and held after "freeze", exactly as the studio and the render will show them.
+let CP = null;
+function capTime(t) {
+  const tt = ((t % CP.total) + CP.total) % CP.total; let w = CP.words[CP.words.length - 1];
+  for (const x of CP.words) if (x[1] <= tt && tt < x[2]) { w = x; break; }
+  if (w[0] !== S.text) { S.text = w[0]; apply(S.preview); }
+  let age = tt - w[1]; if (CP.freeze > 0) age = Math.min(age, CP.freeze); return age + (CP.start || 0);
+}
+function renderAt(t) { if (CP && !busy) t = capTime(t); E.finish = FIN; if (FIN.on && FIN.handFps > 0) t = handTime(t, FIN); else if (S.stepFps > 0) t = Math.floor(t * S.stepFps + 1e-6) / S.stepFps; const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
 
 // ---------- UI ----------
 const NICE = { size: "text size", leading: "line spacing", tracking: "letter spacing", margin: "max width", offsetY: "move up/down", upper: "UPPERCASE", wrap: "wrap into a paragraph",
@@ -297,6 +306,7 @@ window.headless = {
   loadImage(dataUrl) { return new Promise(r => { const im = new Image(); im.onload = () => { E.image = im; r(true); }; im.src = dataUrl; }); },
   load(state) { loadGFonts(state.gfonts); const lk = (FX.byId[state.effect] || {}).look || {}; FIN = { ...FINISH_DEF, ...(state.fin || {}) }; const st2 = { ...state }; delete st2.fin; S = { ...DEF, ...lk, ...st2, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return new Promise(r => setTimeout(r, (state.gfonts || []).length ? 1500 : 0)).then(() => document.fonts.load(`${S.weight} 80px "${S.font}"`)).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
   frame(t) { renderAt(t); return true; },
+  capPlay(o) { CP = o && o.words && o.words.length ? { ...o, total: o.words[o.words.length - 1][2] } : null; if (!CP) dirtyLayout = true; },
   // Reel Studio captions: swap the words without reloading the effect (fast), and read the current design back
   setText(t) { if (S.text === t) return; S.text = t; apply(S.exportRes); },
   state() { const o = shareState(); delete o.text; return JSON.parse(JSON.stringify(o)); },

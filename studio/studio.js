@@ -824,14 +824,25 @@ function designFx(state, what, onUse) {   // the full Text Effects app over the 
   $("dCancel").onclick = () => ov.remove();
   $("dUse").onclick = () => { try { const d = fr.contentWindow.headless.state(); d.text = fr.contentWindow.eval("S.text"); delete d.preview; ov.remove(); onUse(d); } catch (e) { msg("Couldn't read the design: " + e.message); } };
 }
-function designCaption() {   // the full Text Effects app in a window over the studio; "Use for captions" takes its design
-  const c = capAt(T) || ED.captions.find(x => keepAt(x.s + .01)) || { text: "WORD" }, fx = ED.look.capfx;
-  const st = { ...fx, text: c.text.replace(/[,.?!:;“”"]/g, "") || "WORD", aspect: "9:16" }; delete st.start; delete st.freeze;
+function designCaption() {   // the full Text Effects app over the studio, playing your real captions in a row with their real timing
+  const fx = ED.look.capfx || {}, now = OUT(T);
+  const caps = ED.captions.filter(c => keepAt(c.s + .01)).map(c => ({ c, o: OUT(c.s) })).sort((a, b) => a.o - b.o);
+  let k = caps.findIndex(x => x.o >= now - .01); if (k < 0) k = 0;
+  const run = caps.slice(k, k + 14); let acc = 0; const words = run.map(({ c }) => { const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " ", d = Math.max(.08, c.e - c.s), w = [txt, acc, acc + d]; acc += d; return w; });
+  const st = { ...fx, text: (words[0] || ["WORD"])[0], aspect: "9:16" }; delete st.start; delete st.freeze;
+  let start = fx.start || 0, freeze = fx.freeze || 0;
   const ov = document.createElement("div"); ov.id = "designov";
-  ov.innerHTML = `<div class="dbar"><b>Design the caption effect</b><span>Everything here applies to all captions. Your word: "${st.text}"</span><span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">Use for captions</button></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
+  ov.innerHTML = `<div class="dbar"><b>Design the caption effect</b><span>Playing your next ${words.length} captions with their real timing (from ${fmt(T)})</span>
+    <label style="margin-left:14px">start into effect <input type="range" id="dSt" min="0" max="3" step=".01" value="${start}" style="width:120px"> <i id="dStv">${start.toFixed(2)}</i> s</label>
+    <label style="margin-left:10px">freeze after <input type="range" id="dFr" min="0" max="2" step=".01" value="${freeze}" style="width:120px"> <i id="dFrv">${freeze ? freeze.toFixed(2) + " s" : "never"}</i></label>
+    <span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">Use for captions</button></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
   document.body.appendChild(ov); const fr = ov.querySelector("iframe");
+  const push = () => { try { fr.contentWindow.headless.capPlay({ words, start, freeze }); } catch (e) {} };
+  const wait = () => { const w = fr.contentWindow; if (w && w.headless && w.headless.capPlay && w.FX && w.FX.list.length) push(); else setTimeout(wait, 150); }; fr.onload = wait;
+  $("dSt").oninput = e => { start = +e.target.value; $("dStv").textContent = start.toFixed(2); push(); };
+  $("dFr").oninput = e => { freeze = +e.target.value; $("dFrv").textContent = freeze ? freeze.toFixed(2) + " s" : "never"; push(); };
   $("dCancel").onclick = () => ov.remove();
-  $("dUse").onclick = () => { try { const d = fr.contentWindow.headless.state(); change(() => { ED.look.capfx = { ...d, start: fx.start || 0, freeze: fx.freeze || 0 }; delete ED.look.capfx.preview; }, "Caption effect: " + d.effect); ov.remove(); loadRunner(); } catch (e) { msg("Couldn't read the design: " + e.message); } };
+  $("dUse").onclick = () => { try { const w = fr.contentWindow; w.headless.capPlay(null); const d = w.headless.state(); change(() => { ED.look.capfx = { ...d, start, freeze }; delete ED.look.capfx.preview; }, "Caption effect: " + d.effect); ov.remove(); loadRunner(); } catch (e) { msg("Couldn't read the design: " + e.message); } };
 }
 
 // ---------------------------------------------------------------- preview handles: drag the crop, drag/scroll yourself, drag the caption
