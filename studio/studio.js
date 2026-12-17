@@ -80,7 +80,8 @@ function snapWord(t) {   // sticks to a word start only when it's within a few p
   let best = t, d = 8 / Math.max(PXS, 1); for (const w of WD()) { const e = Math.abs(w.s - t); if (e < d) { d = e; best = w.s; } } return +best.toFixed(3);
 }
 const keepAt = t => ED.keep.find(([a, b]) => a <= t && t < b);
-const END = () => ED.keep.at(-1)[1];
+const END = () => Math.max(...ED.keep.map(k => k[1]));
+const segOf = t => ED.keep.findIndex(([a, b]) => a <= t && t < b);
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 const find = (lst, t) => lst.find(x => x.s <= t && t < x.e);
 const activeTk = t => ED.takeovers.find(x => x.s <= t && t < x.s + x.dur);
@@ -303,14 +304,16 @@ async function syncAux() {
     else { if (Math.abs(v.currentTime - want) > .2) v.currentTime = Math.max(0, want); if (v.paused) v.play().catch(() => {}); }
   }
 }
-function seek(t) { T = Math.max(0, Math.min(END(), t)); if (!keepAt(T)) { const nx = ED.keep.find(r => r[0] > T); T = nx ? nx[0] : ED.keep.at(-1)[1] - .01; } vTake.currentTime = T; syncAux(); placePlayhead(); draw(); }
-function play() { if (!keepAt(T)) seek(ED.keep[0][0]); playing = true; vTake.play(); syncAux(); $("play").textContent = "Pause"; }
+let PLAYSEG = 0;
+function seek(t) { T = Math.max(0, Math.min(END(), t)); if (!keepAt(T)) T = SRC(OUT(T)); PLAYSEG = Math.max(0, segOf(T)); vTake.currentTime = T; syncAux(); placePlayhead(); draw(); }
+function play() { if (!keepAt(T)) seek(ED.keep[0][0]); PLAYSEG = Math.max(0, segOf(T)); playing = true; vTake.play(); syncAux(); $("play").textContent = "Pause"; }
 function pause() { playing = false; vTake.pause(); syncAux(); $("play").textContent = "Play"; }
 vTake.addEventListener("seeked", () => draw()); vAlpha.addEventListener("seeked", () => draw());
 function loop() {
   if (playing) {
     T = vTake.currentTime;
-    if (!keepAt(T)) { const nx = ED.keep.find(r => r[0] > T); if (nx) { T = nx[0]; vTake.currentTime = T; } else pause(); }
+    const seg = ED.keep[PLAYSEG];   // at the end of a section, jump to the next section in the reel's order
+    if (!seg || T >= seg[1] - .005 || T < seg[0] - .5) { PLAYSEG++; const nx = ED.keep[PLAYSEG]; if (nx) { T = nx[0]; vTake.currentTime = T; } else { pause(); PLAYSEG = 0; } }
     syncAux(); placePlayhead(true);
   }
   draw(); requestAnimationFrame(loop);
@@ -386,7 +389,9 @@ function checks() {
 const LANES = [["ruler", 20, ""], ["voice", 54, "Voice"], ["cap", 32, "Captions"], ["tk", 34, "Takeovers"], ["bg", 46, "Backgrounds"], ["him", 34, "You"]];
 // The timeline shows the reel as it will play: parts of the take that were ripple-deleted are gone and everything after slides left.
 // Items keep SOURCE times (seconds of the take); OUT/SRC convert. ED.keep = the parts of the take that stay.
-const OUT = t => { let o = 0; for (const [a, b] of ED.keep) { if (t <= a) return o; if (t < b) return o + t - a; o += b - a; } return o; };
+// sections of the take play in ED.keep's order (they can be moved around); a time inside a cut maps to where the next part (by take time) starts
+const OUT = t => { let o = 0; for (const [a, b] of ED.keep) { if (a <= t && t < b) return o + t - a; o += b - a; }
+  let best = null, ob = 0, o2 = 0; for (const [a, b] of ED.keep) { if (a >= t && (best === null || a < best)) { best = a; ob = o2; } o2 += b - a; } return best === null ? OUTLEN() : ob; };
 const SRC = o => { for (const [a, b] of ED.keep) { if (o < b - a) return a + o; o -= b - a; } return ED.keep.at(-1)[1]; };
 const OUTLEN = () => ED.keep.reduce((n, [a, b]) => n + b - a, 0);
 const TAKELEN = () => ED.len || vTake.duration || ED.keep.at(-1)[1];
@@ -421,6 +426,7 @@ function previewCut() {   // play 1 s either side of the playhead so you hear th
   const chk = () => { if (!playing) return; if (OUT(T) >= stopAt) pause(); else requestAnimationFrame(chk); }; requestAnimationFrame(chk);
 }
 function restoreCut(i) {   // bring back what was cut between keep part i-1 and i (i = 0: the start, i = keep.length: the end)
+  const K0 = ED.keep; if (i > 0 && i < K0.length && K0[i][0] < K0[i - 1][1]) { msg("These two sections were moved around: drag them back to undo, or Ctrl+Z"); return; }
   change(() => { const K = ED.keep; if (i === 0) K[0][0] = 0; else if (i === K.length) K[K.length - 1][1] = +TAKELEN().toFixed(3); else { K[i - 1][1] = K[i][1]; K.splice(i, 1); } }, "Cut brought back");
 }
 function nudgeRange(side, dir, big) {   // Ctrl+arrows move the start of the selection, Alt+arrows its end (Shift = bigger steps)
@@ -458,9 +464,14 @@ function nextGap(back) {   // select the next (or previous) silence; pressing ag
   RANGE = g; seek(g[0]); renderTL(); scrollTo(g[0]);
   msg(`Silence of ${(OUT(g[1]) - OUT(g[0])).toFixed(2)} s selected: Delete removes it, N next, Shift+N back`);
 }
+function splitAt2(t) { for (const lst of [ED.bg, ED.him]) { const i = lst.findIndex(x => x.s + .03 < t && t < x.e - .03); if (i >= 0) { const b = { ...JSON.parse(JSON.stringify(lst[i])), s: t }; lst[i].e = t; lst.splice(i + 1, 0, b); } } }
+function moveSection(k, to) {   // reorder the take: section k goes before section "to" (in reel order). Everything tied to it follows.
+  if (to === k || to === k + 1) return;
+  change(() => { const [a, b] = ED.keep[k]; splitAt2(a); splitAt2(b); const seg = ED.keep.splice(k, 1)[0]; ED.keep.splice(to > k ? to - 1 : to, 0, seg); RANGE = null; }, "Moved a section");
+}
 function bladeAll() {   // cut every layer at the playhead
   const t = +T.toFixed(3);
-  change(() => { for (const lst of [ED.bg, ED.him]) { const i = lst.findIndex(x => x.s + .03 < t && t < x.e - .03); if (i >= 0) { const b = { ...JSON.parse(JSON.stringify(lst[i])), s: t }; lst[i].e = t; lst.splice(i + 1, 0, b); } } }, "Cut all layers at " + fmt(OUT(t)));
+  change(() => { splitAt2(t); const k = segOf(t); if (k >= 0 && t - ED.keep[k][0] > .03 && ED.keep[k][1] - t > .03) ED.keep.splice(k, 1, [ED.keep[k][0], t], [t, ED.keep[k][1]]); }, "Cut all layers (and the audio) at " + fmt(OUT(t)));
 }
 let waveC = null, PEAKS = null;
 function renderTL() {
@@ -516,9 +527,23 @@ function renderTL() {
 function selectRange(e, r) {
   if (document.activeElement && document.activeElement.matches("input, select, textarea")) document.activeElement.blur();
   const x0 = e.clientX - r.left; let moved = false;
+  const t0 = TX(x0), k0 = segOf(t0), whole = k0 >= 0 && RANGE && Math.abs(RANGE[0] - ED.keep[k0][0]) < .002 && Math.abs(RANGE[1] - ED.keep[k0][1]) < .002;
+  if (whole && !e.shiftKey) return moveSectionDrag(e, r, k0);
   const mv = ev => { const x = ev.clientX - r.left; if (!moved && Math.abs(x - x0) < 4) return; moved = true; const a = TX(Math.min(x0, x)), b = TX(Math.max(x0, x));
     RANGE = [a, b]; drawRange(); seek(a); };
-  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (!moved) { RANGE = null; $("rng")?.remove(); seek(TX(x0)); } else msg("Delete removes the selected time from every layer (Esc to cancel)"); };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
+    if (!moved) { const k = segOf(TX(x0)); seek(TX(x0)); if (k >= 0) { RANGE = [...ED.keep[k]]; drawRange(); msg(`Section selected (${(ED.keep[k][1] - ED.keep[k][0]).toFixed(2)} s): Delete removes it · drag it to move it · B cuts at the playhead`); } }
+    else msg("Delete removes the selected time from every layer (Esc to cancel)"); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+}
+function moveSectionDrag(e, r, k) {   // drag a selected section along the voice row; drop where the green line is
+  const x0 = e.clientX; let mark = null, to = null;
+  const bounds = () => { const out = [0]; let o = 0; for (const [a, b] of ED.keep) { o += b - a; out.push(o); } return out; };
+  const B = bounds();
+  const mv = ev => { if (!mark && Math.abs(ev.clientX - x0) < 6) return;
+    if (!mark) { mark = document.createElement("div"); mark.style.cssText = "position:absolute;top:0;bottom:0;width:3px;background:var(--acc);z-index:7;pointer-events:none"; $("content").appendChild(mark); }
+    const o = (ev.clientX - r.left) / PXS; let bi = 0; B.forEach((v, j) => { if (Math.abs(v - o) < Math.abs(B[bi] - o)) bi = j; }); to = bi; mark.style.left = B[bi] * PXS - 1 + "px"; };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); mark?.remove(); if (to == null) return; moveSection(k, to); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function scrub(e, r) {
