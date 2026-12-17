@@ -1231,6 +1231,7 @@ void main(){ vec3 c = texture(uT, v).rgb; if (uFull > .5) { o = vec4(c, 1.); ret
   o = vec4(c * a, a); }`;
 // layer: left half = your colour over black (premultiplied), right half = alpha as grey
 const PACK_FS = `void main(){ bool r = v.x >= .5; vec4 c = texture(uT, vec2(fract(v.x * 2.), v.y)); o = vec4(r ? vec3(c.a) : c.rgb, 1.); }`;
+const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });   // a yield that hidden tabs don't slow down (setTimeout drops to 1/s there)
 async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no upload (checks)
   const deps = JSON.stringify(himDeps());
   if (!test) try { const r = await gh(`contents/${PROJ}/meta.json?ref=him-layer`, { headers: { Accept: "application/vnd.github.raw" }, cache: "no-store" });
@@ -1271,14 +1272,14 @@ async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no
         const [f, k, t] = ks[next], ft = got.T.get(k), fa = got.A.get(k);
         if (!(ft && fa)) { if (fT.flushed && fA.flushed) { await Promise.all([fT.p, fA.p]); if (!got.T.get(k) || !got.A.get(k)) { // a frame the files don't have: repeat the last one
               const lt = [...got.T.keys()].filter(x => x < k).pop(), la = [...got.A.keys()].filter(x => x < k).pop(); if (lt === undefined || la === undefined) throw new Error("missing frame " + k);
-              got.T.set(k, got.T.get(lt).clone()); got.A.set(k, got.A.get(la).clone()); } } else { await new Promise(r => setTimeout(r, 1)); } continue; }
+              got.T.set(k, got.T.get(lt).clone()); got.A.set(k, got.A.get(la).clone()); } } else { await tick(); } continue; }
         MG.run(ft, fa, isFull(t) ? 1 : 0);
         HW.headless.filterFrame(MG.c, fin, t, CW, CH, false);
         PK.run(HE.cv, null);
         const vf = new VideoFrame(pk, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: f % 30 === 0 }); vf.close();
         for (const M of [got.T, got.A]) for (const [kk, fr] of M) if (kk <= k) { fr.close(); M.delete(kk); }
-        next++; if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
-        if (f % 15 === 0) { const el = (performance.now() - t0) / 1000, eta = el / (f + 1) * (NF - f - 1); say(20 + 70 * f / NF, `frame ${f} of ${NF} · about ${Math.ceil(eta)} s left`); await new Promise(r => setTimeout(r)); }
+        next++; while (enc.encodeQueueSize > 6) await tick();
+        if (f % 15 === 0) { const el = (performance.now() - t0) / 1000, eta = el / (f + 1) * (NF - f - 1); say(20 + 70 * f / NF, `frame ${f} of ${NF} · about ${Math.ceil(eta)} s left`); await tick(); }
       }
       for (const M of [got.T, got.A]) for (const fr of M.values()) fr.close();
       try { dT.close(); dA.close(); } catch (e) {}
