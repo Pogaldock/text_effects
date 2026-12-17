@@ -313,6 +313,7 @@ window.headless = {
     if (fx && FX.byId[fx]) { S.effect = fx; selectFx(fx, false); }
     if (vq.get("t")) { S.text = vq.get("t"); S.ownText = true; $("txt").value = S.text; }
     S.aspect = vq.get("a") || "9:16"; S.userAspect = true; S.preview = 540; dirtyLayout = true;
+    const fp = vq.get("fin"); if (fp && FINISH_PRESETS[fp]) FIN = { ...FINISH_DEF, ...FINISH_PRESETS[fp], on: FINISH_PRESETS[fp].on !== false, preset: fp };
   } else selectFx(S.effect, fromHash);
   renderFinish();
   requestAnimationFrame(loop);
