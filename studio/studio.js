@@ -1,7 +1,7 @@
 "use strict";
 // REEL STUDIO v0. One file (reels/<project>/edit.json in Pogaldock/clip-fetch) holds the whole edit.
 // Claude builds the first cut into it; Rowan changes it here; Render runs the same file on GitHub.
-// Times are SOURCE seconds of the take. Every change starts on a word, never inside a pause (Rowan's rule).
+// Times are SOURCE seconds of the take. Rowan slides everything himself: no automatic cutting, no pause rules.
 // Preview media are small copies on the clip-fetch branch "studio-media"; ?base=<url> loads a plain folder instead (tests).
 
 const $ = id => document.getElementById(id);
@@ -61,9 +61,9 @@ async function putFile(path, text, sha, message) {
 async function save() {
   if (BASE) { LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); dirty = false; msg("Saved in this browser (test mode)"); return true; }
   msg("Saving…");
-  try { SHA = await putFile(`reels/${PROJ}/edit.json`, dump(ED), SHA, "Reel Studio: edit " + PROJ); dirty = false; LS.set("studio-draft-" + PROJ, ""); msg("Saved " + new Date().toLocaleTimeString()); return true; }
+  try { const snap = JSON.stringify(ED); SHA = await putFile(`reels/${PROJ}/edit.json`, dump(ED), SHA, "Reel Studio: Rowan's edit"); dirty = JSON.stringify(ED) !== snap; LS.set("studio-draft-" + PROJ, ""); msg("Saved " + new Date().toLocaleTimeString()); return true; }
   catch (e) {
-    if (/sha|match/i.test(e.message)) { const j = await (await gh(`contents/reels/${PROJ}/edit.json?ref=main`)).json(); SHA = j.sha; return save(); }
+    if (/sha|match|conflict/i.test(e.message)) { const mine = JSON.stringify(ED); await pullRemote(true); UNDO.push(mine); msg("Claude changed the edit at the same moment: loaded his version. Ctrl+Z brings yours back."); return false; }
     msg("Save failed: " + e.message); return false;
   }
 }
@@ -73,15 +73,18 @@ const P = () => ED.pauses, WD = () => ED.words;
 const inPause = t => P().find(([a, b]) => a + .02 < t && t < b - .02);
 const speech = t => t - P().reduce((s, [a, b]) => s + (a < t ? Math.max(0, Math.min(t, b) - a) : 0), 0);
 function speechInv(sp) { let lo = 0, hi = ED.keep.at(-1)[1] + 5; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (speech(m) < sp) lo = m; else hi = m; } return hi; }
-const tkEnd = x => speechInv(speech(x.s) + x.dur);
-function snapWord(t) {   // nearest word start (words never start in a pause)
-  let best = WD()[0].s, d = 1e9; for (const w of WD()) { const e = Math.abs(w.s - t); if (e < d) { d = e; best = w.s; } } return +best.toFixed(3);
+const tkEnd = x => x.s + x.dur;
+let ALT = false; addEventListener("keydown", e => { ALT = e.altKey; }); addEventListener("keyup", e => { ALT = e.altKey; });
+function snapWord(t) {   // sticks to a word start only when it's within a few pixels (hold Alt to never stick)
+  if (ALT) return +t.toFixed(3);
+  let best = t, d = 8 / Math.max(PXS, 1); for (const w of WD()) { const e = Math.abs(w.s - t); if (e < d) { d = e; best = w.s; } } return +best.toFixed(3);
 }
 const keepAt = t => ED.keep.find(([a, b]) => a <= t && t < b);
 const END = () => ED.keep.at(-1)[1];
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 const find = (lst, t) => lst.find(x => x.s <= t && t < x.e);
-const activeTk = t => ED.takeovers.find(x => x.s <= t && speech(t) - speech(x.s) < x.dur);
+const activeTk = t => ED.takeovers.find(x => x.s <= t && t < x.s + x.dur);
+const capAt = t => ED.captions.find(c => c.s <= t && t < c.e);
 function wordAt(t) { let wd = null; for (const w of WD()) { if (w.s <= t + .02) wd = w; else break; } return wd; }
 
 // ---------------------------------------------------------------- media elements
@@ -154,22 +157,31 @@ function finish(k) {   // preview of the subtle finish: colour speckle + vignett
   const g = ctx.createRadialGradient(W / 2, H / 2, H * .2, W / 2, H / 2, H * .62); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${.28 * k})`);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
+const CAP_DEF = { font: "Anton", size: 150, y: .25, color: "#fff5f0", halo: .62, outline: 0, upper: true,
+  inFx: "stretch-echo", inDur: .13, stretch: 2.6, echoes: 4, echoGap: 22, split: 10, blur: 14, grow: .5, outFx: "cut", outDur: .1 };
+const CS = () => (ED.look.caption = { ...CAP_DEF, ...(ED.look.caption || {}) });
+const capText = (c, st) => { let t = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, ""); return st.upper ? t.toUpperCase() : t; };
+// how a caption arrives and leaves; pipeline/compositor/reel.py draw_caption does the same maths, keep them in step
 function drawCaption() {
-  const w = wordAt(T); CAP_Y = H * ED.look.caption_y;
-  if (!w) return; const age = T - w.s; if (age >= Math.max(1.2, w.e - w.s + .35)) return;
-  const txt = w.w.toUpperCase().replace(/[,.?!:;“”"']/g, ""); let size = 150 * S;
-  ctx.font = `${size}px Anton`; while (ctx.measureText(txt).width > W * .86 && size > 20) { size -= 3; ctx.font = `${size}px Anton`; }
-  const m = ctx.measureText(txt), h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, cy = CAP_Y, base = cy + h / 2 - m.actualBoundingBoxDescent;
-  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-  ctx.save(); ctx.filter = "blur(5px)"; ctx.lineJoin = "round"; ctx.lineWidth = 9; ctx.strokeStyle = "rgba(0,0,0,.62)"; ctx.fillStyle = "rgba(0,0,0,.62)";
-  ctx.strokeText(txt, W / 2, base); ctx.fillText(txt, W / 2, base); ctx.restore();
-  const e = .13;
-  if (age < e) {
-    const k = 1 - age / e, sy = 1 + 2.6 * k * k, bottom = cy + h / 2;
-    const put = (dx, dy, col, a) => { ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = col; ctx.translate(W / 2 + dx, bottom + dy); ctx.scale(1, sy); ctx.fillText(txt, 0, -m.actualBoundingBoxDescent); ctx.restore(); };
-    for (let i = 4; i > 0; i--) { const g = 160 - i * 25; put(0, -i * 22 * S * k, `rgb(${g},${g},${g})`, .55 * k); }
-    const sh = 10 * S * k; put(-sh, 0, "rgb(170,60,255)", .7 * k); put(sh, 0, "rgb(80,255,140)", .7 * k); put(0, 0, "#fff", 1);
-  } else { ctx.fillStyle = "rgb(255,250,245)"; ctx.fillText(txt, W / 2, base); }
+  const st = CS(), c = capAt(T); CAP_Y = H * st.y;
+  if (!c) return; const age = T - c.s, left = c.e - T, txt = capText(c, st); let size = st.size * S;
+  const F = sz => `${sz}px "${st.font}"`;
+  ctx.font = F(size); while (ctx.measureText(txt).width > W * .86 && size > 12) { size -= 2; ctx.font = F(size); }
+  const m = ctx.measureText(txt), h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, cy = CAP_Y, base = cy + h / 2 - m.actualBoundingBoxDescent, bottom = cy + h / 2;
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.lineJoin = "round";
+  const ki = st.inFx !== "cut" && age < st.inDur ? 1 - age / st.inDur : 0, ko = st.outFx !== "cut" && left < st.outDur ? 1 - left / st.outDur : 0;
+  let alpha = 1, blur = 0, sc = 1;
+  if (st.inFx === "fade") alpha *= 1 - ki; if (st.inFx === "blur") { blur += st.blur * ki; alpha *= 1 - ki * .7; } if (st.inFx === "scale") { sc *= 1 + st.grow * ki; alpha *= 1 - ki * .5; }
+  if (st.outFx === "fade") alpha *= 1 - ko; if (st.outFx === "blur") { blur += st.blur * ko; alpha *= 1 - ko; } if (st.outFx === "scale") { sc *= 1 - .4 * ko; alpha *= 1 - ko; }
+  const word = (col, a, dx = 0, dy = 0, sy = 1, extraBlur = 0) => { ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, a)); ctx.fillStyle = col; const b = (blur + extraBlur) * S; if (b > .2) ctx.filter = `blur(${b}px)`;
+    ctx.translate(W / 2 + dx, bottom + dy); ctx.scale(sc, sc * sy); ctx.fillText(txt, 0, -m.actualBoundingBoxDescent); ctx.restore(); };
+  if (st.halo > 0) { ctx.save(); ctx.globalAlpha = alpha; ctx.filter = `blur(${5 + blur * S}px)`; ctx.lineWidth = 9; ctx.strokeStyle = ctx.fillStyle = `rgba(0,0,0,${st.halo})`; ctx.translate(W / 2, bottom); ctx.scale(sc, sc); ctx.translate(-W / 2, -bottom); ctx.strokeText(txt, W / 2, base); ctx.fillText(txt, W / 2, base); ctx.restore(); }
+  if (st.outline > 0) { ctx.save(); ctx.globalAlpha = alpha; ctx.lineWidth = st.outline * S * 2; ctx.strokeStyle = "#000"; ctx.translate(W / 2, bottom); ctx.scale(sc, sc); ctx.translate(-W / 2, -bottom); ctx.strokeText(txt, W / 2, base); ctx.restore(); }
+  if (st.inFx === "stretch-echo" && ki > 0) {
+    const k = ki, sy = 1 + st.stretch * k * k;
+    for (let i = st.echoes; i > 0; i--) { const g = Math.max(40, 160 - i * 25); word(`rgb(${g},${g},${g})`, .55 * k * alpha, 0, -i * st.echoGap * S * k, sy); }
+    const sh = st.split * S * k; word("rgb(170,60,255)", Math.min(1, .7 * k) * alpha, -sh, 0, sy); word("rgb(80,255,140)", Math.min(1, .7 * k) * alpha, sh, 0, sy); word(st.color, alpha, 0, 0, sy);
+  } else word(st.color, alpha);
 }
 function drawCredit(c) {
   if (!c) return; ctx.save(); ctx.font = `${17 * S}px Anton`; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillStyle = "rgba(255,255,255,.53)"; ctx.fillText(c, W - 16 * S, H - 16 * S); ctx.restore();
@@ -199,7 +211,7 @@ async function syncAux() {
   const tk = activeTk(T);
   for (const [c, v] of Object.entries(TKV)) if (!tk || tk.clip !== c) { if (!v.paused) v.pause(); }
   if (tk) {
-    const v = await tkVid(tk.clip), want = speech(T) - speech(tk.s) + (tk.offset ?? .15), hold = !playing || inPause(T);
+    const v = await tkVid(tk.clip), want = T - tk.s + (tk.offset ?? .15), hold = !playing;
     if (hold) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .03) v.currentTime = Math.max(0, want); }
     else { if (Math.abs(v.currentTime - want) > .2) v.currentTime = Math.max(0, want); if (v.paused) v.play().catch(() => {}); }
   }
@@ -218,29 +230,51 @@ function loop() {
 }
 
 // ---------------------------------------------------------------- edits (every change goes through here: undo, checks, redraw)
+// ---------------------------------------------------------------- live sync with Claude: autosave a few seconds after each change,
+// and pick up Claude's commits to edit.json (checked every 15 s) without a button press
+let saveTimer = null, syncing = false;
+function autosave() { if (BASE) return; clearTimeout(saveTimer); saveTimer = setTimeout(() => { if (dirty && !drag) save(); }, 4000); }
+setInterval(() => { if (dirty && !drag && !BASE) autosave(); }, 5000);
+async function pullRemote(force) {
+  if (BASE || syncing || !SHA) return; syncing = true;
+  try {
+    const r = await gh(`contents/reels/${PROJ}/edit.json?ref=main`, { cache: "no-store" }); if (!r.ok) return;
+    const j = await r.json(); if (j.sha === SHA && !force) return;
+    if (dirty && !force) { msg("Claude changed the edit: saving yours first…"); return; }
+    const c = await (await gh(`commits?path=reels/${PROJ}/edit.json&per_page=1`)).json();
+    UNDO.push(JSON.stringify(ED)); ED = JSON.parse(b64dec(j.content)); SHA = j.sha; dirty = false;
+    if (SEL && !listOf(SEL.kind)[SEL.i]) SEL = null;
+    for (const x of ED.bg) if (!["camera", "black"].includes(x.src)) img(x.src);
+    renderTL(); renderInsp(); checks(); draw();
+    msg("Updated by Claude: " + ((c[0]?.commit?.message || "").replace(/^Reel Studio: /, "")) + " (Ctrl+Z to undo)");
+  } finally { syncing = false; }
+}
+setInterval(() => pullRemote(), 15000);
 function change(fn, label) {
   UNDO.push(JSON.stringify(ED)); if (UNDO.length > 200) UNDO.shift(); REDO.length = 0;
-  fn(); dirty = true; LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); if (label) msg(label + " (unsaved)");
+  fn(); dirty = true; autosave(); LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); if (label) msg(label + " (unsaved)");
   renderTL(); renderInsp(); checks(); draw();
 }
-function undo() { if (!UNDO.length) return; REDO.push(JSON.stringify(ED)); ED = JSON.parse(UNDO.pop()); dirty = true; renderTL(); renderInsp(); checks(); draw(); msg("Undone"); }
-function redo() { if (!REDO.length) return; UNDO.push(JSON.stringify(ED)); ED = JSON.parse(REDO.pop()); dirty = true; renderTL(); renderInsp(); checks(); draw(); msg("Redone"); }
-const listOf = kind => kind === "bg" ? ED.bg : kind === "him" ? ED.him : ED.takeovers;
+function undo() { if (!UNDO.length) return; REDO.push(JSON.stringify(ED)); ED = JSON.parse(UNDO.pop()); dirty = true; autosave(); renderTL(); renderInsp(); checks(); draw(); msg("Undone"); }
+function redo() { if (!REDO.length) return; UNDO.push(JSON.stringify(ED)); ED = JSON.parse(REDO.pop()); dirty = true; autosave(); renderTL(); renderInsp(); checks(); draw(); msg("Redone"); }
+const listOf = kind => kind === "bg" ? ED.bg : kind === "him" ? ED.him : kind === "cap" ? ED.captions : ED.takeovers;
 const selItem = () => SEL ? listOf(SEL.kind)[SEL.i] : null;
 
 function splitAt() {
-  const t = snapWord(T); let kind = SEL && SEL.kind !== "tk" ? SEL.kind : "bg";
+  const t = +T.toFixed(3); let kind = SEL && SEL.kind !== "tk" ? SEL.kind : "bg";
+  if (kind === "cap") { const C = ED.captions, i = SEL.i, c = C[i], ws = c.text.split(/\s+/); if (ws.length < 2 || !(c.s < t && t < c.e)) { msg("Split a caption with 2+ words, playhead inside it"); return; }
+    const k = Math.ceil(ws.length / 2); change(() => { C.splice(i + 1, 0, { ...c, s: t, text: ws.slice(k).join(" ") }); c.text = ws.slice(0, k).join(" "); c.e = t; }, "Caption split"); return; }
   const lst = listOf(kind), i = lst.findIndex(x => x.s < t && t < x.e);
-  if (i < 0 || t - lst[i].s < .15 || lst[i].e - t < .15) { msg("Nothing to split here (move the playhead onto a word inside the block)"); return; }
+  if (i < 0 || t - lst[i].s < .05 || lst[i].e - t < .05) { msg("Put the playhead inside the block you want to split"); return; }
   change(() => { const a = lst[i], b = { ...JSON.parse(JSON.stringify(a)), s: t }; a.e = t; lst.splice(i + 1, 0, b); SEL = { kind, i: i + 1 }; }, "Split at " + fmt(t));
 }
 function del() {
   if (!SEL) return; const lst = listOf(SEL.kind), i = SEL.i;
-  if (SEL.kind === "tk") change(() => { lst.splice(i, 1); SEL = null; }, "Takeover removed");
+  if (SEL.kind === "tk" || SEL.kind === "cap") change(() => { lst.splice(i, 1); SEL = null; }, "Removed");
   else { if (lst.length < 2) return; change(() => { const x = lst[i]; if (i > 0) lst[i - 1].e = x.e; else lst[1].s = x.s; lst.splice(i, 1); SEL = null; }, "Removed (the block before fills the gap)"); }
 }
 function addTk() {
-  const t = snapWord(T), clips = [...new Set(ED.takeovers.map(x => x.clip))];
+  const t = +T.toFixed(3), clips = [...new Set(ED.takeovers.map(x => x.clip))];
   change(() => { ED.takeovers.push({ s: t, dur: 1.8, clip: clips[0] || "", effect: "", text: "", him_x: .78, offset: .15 }); ED.takeovers.sort((a, b) => a.s - b.s); SEL = { kind: "tk", i: ED.takeovers.findIndex(x => x.s === t) }; }, "Takeover added");
 }
 
@@ -248,24 +282,25 @@ function addTk() {
 let ISSUES = [];
 function checks() {
   const I = [];
-  for (const [k, lst] of [["bg", ED.bg], ["him", ED.him], ["tk", ED.takeovers]]) lst.forEach((x, i) => { if (x.s > 0 && inPause(x.s)) I.push({ k, i, t: x.s, m: "starts inside a pause" }); });
   ED.bg.forEach((x, i) => { if (!["camera", "black"].includes(x.src) && !(x.credit || "").trim()) I.push({ k: "bg", i, t: x.s, m: "image without a credit" }); });
-  ED.bg.forEach((x, i) => { if (x.e - x.s < .35) I.push({ k: "bg", i, t: x.s, m: `on screen only ${(x.e - x.s).toFixed(2)} s` }); });
+  ED.bg.forEach((x, i) => { if (x.e - x.s < .2) I.push({ k: "bg", i, t: x.s, m: `on screen only ${(x.e - x.s).toFixed(2)} s` }); });
+  const nchk = ED.captions.filter(c => c.check).length;
   ED.takeovers.forEach((x, i) => { const n = ED.takeovers[i + 1]; if (n && tkEnd(x) > n.s + .01) I.push({ k: "tk", i, t: x.s, m: "overlaps the next takeover" }); });
-  ISSUES = I; const b = $("issues"); b.className = I.length ? "bad" : "ok"; b.textContent = I.length ? `${I.length} rule ${I.length > 1 ? "problems" : "problem"}` : "rules OK";
+  ISSUES = I; const b = $("issues"); b.className = I.length ? "bad" : "ok"; b.textContent = (I.length ? `${I.length} ${I.length > 1 ? "problems" : "problem"}` : "OK") + (nchk ? ` · ${nchk} captions to check` : "");
   document.querySelectorAll(".blk.bad").forEach(e => e.classList.remove("bad"));
   for (const x of I) { const el = document.querySelector(`.blk[data-k="${x.k}"][data-i="${x.i}"]`); if (el) el.classList.add("bad"); }
-  $("issuelist").innerHTML = I.map((x, j) => `<div data-j="${j}">${fmt(x.t)} · ${x.k === "bg" ? "background" : x.k === "him" ? "you" : "takeover"}: ${x.m}</div>`).join("") || "<div>No problems.</div>";
+  $("issuelist").innerHTML = (I.map((x, j) => `<div data-j="${j}">${fmt(x.t)} · ${x.k === "bg" ? "background" : x.k === "him" ? "you" : "takeover"}: ${x.m}</div>`).join("") || "<div>No problems.</div>") +
+    (nchk ? `<div style="color:#f5a04a;cursor:default">Orange captions = where your words differ from the script (or I'm unsure): check them, double-click to retype.</div>` : "");
   $("issuelist").querySelectorAll("[data-j]").forEach(d => d.onclick = () => { const x = I[+d.dataset.j]; SEL = { kind: x.k, i: x.i }; seek(x.t + .05); renderTL(); renderInsp(); scrollTo(x.t); });
 }
 
 // ---------------------------------------------------------------- timeline
-const LANES = [["ruler", 20, ""], ["voice", 62, "Voice"], ["cap", 24, "Captions"], ["tk", 34, "Takeovers"], ["bg", 46, "Backgrounds"], ["him", 34, "You"]];
+const LANES = [["ruler", 20, ""], ["voice", 54, "Voice"], ["cap", 32, "Captions"], ["tk", 34, "Takeovers"], ["bg", 46, "Backgrounds"], ["him", 34, "You"]];
 const X = t => t * PXS, TX = x => x / PXS;
 let waveC = null, PEAKS = null;
 function renderTL() {
   const content = $("content"), dur = END() + 1;
-  if (!PXS) PXS = Math.max(6, ($("scroll").clientWidth - 20) / dur);
+  if (!PXS) PXS = Math.max(6, ($("scroll").clientWidth - 20) / 12);   // opens showing ~12 s, so caption words are readable and easy to grab; − / Ctrl+wheel to see more
   content.style.width = X(dur) + "px"; content.innerHTML = "";
   $("labels").innerHTML = LANES.map(([, h, n]) => `<div style="height:${h}px">${n}</div>`).join("");
   const lane = {}; for (const [k, h] of LANES) { const d = document.createElement("div"); d.className = "lane"; d.style.height = h + "px"; d.dataset.lane = k; content.appendChild(d); lane[k] = d; }
@@ -277,7 +312,7 @@ function renderTL() {
   waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, X(dur)); waveC.height = 62; lane.voice.appendChild(waveC); drawWave();
   if (PXS >= 30) for (const w of WD()) { const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
   // captions = script words
-  if (PXS >= 14) WD().forEach((w, i) => { const d = blk("cap", i, w.s, Math.max(w.e, w.s + .1), "capb", w.w); d.title = "Double-click to fix the caption text"; d.ondblclick = () => { const v = prompt("Caption word", w.w); if (v != null && v.trim()) change(() => { WD()[i].w = v.trim(); }, "Caption changed"); }; lane.cap.appendChild(d); });
+  ED.captions.forEach((c, i) => { const d = blk("cap", i, c.s, c.e, "capb" + (c.check ? " chk" : ""), c.text); d.title = "Drag to move · drag the ends to resize · double-click to retype · M merges with the next"; d.ondblclick = () => editCap(i); handles(d, "cap", i, true, true); lane.cap.appendChild(d); });
   // takeovers
   ED.takeovers.forEach((x, i) => { const d = blk("tk", i, x.s, tkEnd(x), "tkb", (x.text || x.clip).replace(/\n/g, " ")); handles(d, "tk", i, false, true); lane.tk.appendChild(d); });
   // backgrounds (chained: dragging an edge moves the cut between two images)
@@ -303,48 +338,62 @@ function scrub(e, r) {
 function drawWave() {
   if (!waveC) return; const g = waveC.getContext("2d"), h = waveC.height; g.clearRect(0, 0, waveC.width, h);
   g.fillStyle = "#000"; let prev = 0; for (const [a, b] of ED.keep) { g.fillRect(X(prev), 0, X(a) - X(prev), h); prev = b; } g.fillRect(X(prev), 0, waveC.width, h);
-  g.fillStyle = "rgba(255,90,78,.13)"; for (const [a, b] of P()) g.fillRect(X(a), 0, X(b) - X(a), h);
-  g.strokeStyle = "rgba(255,90,78,.25)"; g.lineWidth = 1; for (const [a, b] of P()) for (let x = X(a) - h; x < X(b); x += 7) { g.beginPath(); g.moveTo(Math.max(X(a), x), h - Math.max(0, X(a) - x)); g.lineTo(Math.min(X(b), x + h), Math.max(0, x + h - X(b))); g.stroke(); }
   if (!PEAKS) return; g.fillStyle = "#6f8a3a"; const r = PEAKS.rate;
   for (let x = 0; x < waveC.width; x++) { const a = Math.floor(TX(x) * r), b = Math.max(a + 1, Math.floor(TX(x + 1) * r)); let m = 0; for (let i = a; i < b && i < PEAKS.peaks.length; i++) m = Math.max(m, PEAKS.peaks[i]); const y = Math.min(1, m * 1.6) * (h / 2 - 2); g.fillRect(x, h / 2 - y, 1, y * 2 || 1); }
 }
 function blk(k, i, s, e, cls, label) {
   const d = document.createElement("div"); d.className = "blk " + cls + (SEL && SEL.kind === k && SEL.i === i ? " sel" : "");
   d.dataset.k = k; d.dataset.i = i; d.style.left = X(s) + "px"; d.style.width = Math.max(3, X(e) - X(s) - 1) + "px"; if (label) d.textContent = label;
-  if (k !== "cap") d.onpointerdown = e => { if (e.target.classList.contains("h")) return; e.stopPropagation(); SEL = { kind: k, i }; renderInsp(); document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); d.classList.add("sel"); if (!(T >= s && T < e)) seek(s + .03); if (k === "tk") dragTk(e, i); };
-  else d.onpointerdown = e => { e.stopPropagation(); seek(s + .01); };
+  d.onpointerdown = ev => { if (ev.target.classList.contains("h")) return; ev.stopPropagation(); SEL = { kind: k, i }; renderInsp(); document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); d.classList.add("sel"); if (!(T >= s && T < e)) seek(s + .01); if (k === "tk" || k === "cap") dragMove(ev, k, i); };
   return d;
 }
 function handles(d, kind, i, left, right) {
-  if (left) { const h = document.createElement("div"); h.className = "h l"; d.appendChild(h); h.onpointerdown = e => dragEdge(e, kind, i); }
-  if (right) { const h = document.createElement("div"); h.className = "h r"; d.appendChild(h); h.onpointerdown = e => dragDur(e, i); }
+  if (left) { const h = document.createElement("div"); h.className = "h l"; d.appendChild(h); h.onpointerdown = e => kind === "cap" ? dragCapEdge(e, i, "s") : dragEdge(e, kind, i); }
+  if (right) { const h = document.createElement("div"); h.className = "h r"; d.appendChild(h); h.onpointerdown = e => kind === "cap" ? dragCapEdge(e, i, "e") : dragDur(e, i); }
 }
-function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i; snaps to word starts
-  e.preventDefault(); e.stopPropagation(); const lst = listOf(kind), r = $("content").getBoundingClientRect(); let started = false;
+function dragCapEdge(e, i, side) {   // resize one caption; a neighbour it runs into gets trimmed
+  e.preventDefault(); e.stopPropagation(); const C = ED.captions, c = C[i], r = $("content").getBoundingClientRect(); let started = false;
   const mv = ev => {
-    const t = snapWord(TX(ev.clientX - r.left)); if (t <= lst[i - 1].s + .15 || t >= lst[i].e - .15 || t === lst[i].s) return;
+    let t = snapWord(TX(ev.clientX - r.left));
+    if (side === "s") { t = Math.min(t, c.e - .08); if (C[i - 1]) t = Math.max(t, C[i - 1].s + .08); } else { t = Math.max(t, c.s + .08); if (C[i + 1]) t = Math.min(t, C[i + 1].e - .08); }
     if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; }
-    lst[i - 1].e = t; lst[i].s = t; dirty = true; seek(t + .02); renderTL(); msg(`Cut moved to ${fmt(t)} ("${wordAt(t + .02)?.w}")`);
+    c[side] = +t.toFixed(3);
+    if (side === "s" && C[i - 1] && C[i - 1].e > c.s) C[i - 1].e = c.s; if (side === "e" && C[i + 1] && C[i + 1].s < c.e) C[i + 1].s = c.e;
+    dirty = true; seek(side === "s" ? c.s + .01 : c.e - .03); renderTL(); msg(`"${c.text}" ${fmt(c.s)} to ${fmt(c.e)}`);
   };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
-function dragTk(e, i) {   // move a takeover: starts on a word
-  const x0 = e.clientX, s0 = ED.takeovers[i].s; let started = false;
-  const mv = ev => { if (Math.abs(ev.clientX - x0) < 4 && !started) return; const t = snapWord(s0 + TX(ev.clientX - x0)); if (t === ED.takeovers[i].s) return;
-    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } ED.takeovers[i].s = t; dirty = true; seek(t + .03); renderTL(); msg(`Takeover starts at ${fmt(t)} ("${wordAt(t + .02)?.w}")`); };
+function editCap(i) { const c = ED.captions[i], v = prompt("Caption", c.text); if (v != null && v.trim()) change(() => { c.text = v.trim(); delete c.check; }, "Caption changed"); }
+function mergeCap() { if (!SEL || SEL.kind !== "cap") return; const C = ED.captions, i = SEL.i; if (!C[i + 1]) return; change(() => { C[i].text += " " + C[i + 1].text; C[i].e = C[i + 1].e; if (C[i + 1].check) C[i].check = true; C.splice(i + 1, 1); }, "Captions merged"); }
+function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i
+  e.preventDefault(); e.stopPropagation(); const lst = listOf(kind), r = $("content").getBoundingClientRect(); let started = false;
+  const mv = ev => {
+    const t = snapWord(TX(ev.clientX - r.left)); if (t <= lst[i - 1].s + .05 || t >= lst[i].e - .05 || t === lst[i].s) return;
+    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; }
+    lst[i - 1].e = t; lst[i].s = t; dirty = true; seek(t + .02); renderTL(); msg(`Cut moved to ${fmt(t)}`);
+  };
+  const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
+  addEventListener("pointermove", mv); addEventListener("pointerup", up);
+}
+function dragMove(e, k, i) {   // slide a takeover or a caption (keeps its length)
+  const x0 = e.clientX, it = listOf(k)[i], s0 = it.s, L = k === "cap" ? it.e - it.s : 0; let started = false;
+  const mv = ev => { if (Math.abs(ev.clientX - x0) < 4 && !started) return; let t = snapWord(s0 + TX(ev.clientX - x0));
+    if (k === "cap") { const C = ED.captions; if (C[i - 1]) t = Math.max(t, C[i - 1].e); if (C[i + 1]) t = Math.min(t, C[i + 1].s - L); t = +Math.max(0, t).toFixed(3); }
+    if (t === it.s) return;
+    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } it.s = t; if (k === "cap") it.e = +(t + L).toFixed(3); dirty = true; seek(t + .02); renderTL(); msg(`Starts at ${fmt(t)}`); };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (started) { ED.takeovers.sort((a, b) => a.s - b.s); renderTL(); renderInsp(); } };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function dragDur(e, i) {   // takeover length, in seconds of talking (pauses don't count)
   e.preventDefault(); e.stopPropagation(); const x = ED.takeovers[i], r = $("content").getBoundingClientRect(); let started = false;
-  const mv = ev => { const t = TX(ev.clientX - r.left); const d = +Math.max(.3, speech(t) - speech(x.s)).toFixed(2); if (d === x.dur) return;
-    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } x.dur = d; dirty = true; seek(Math.max(x.s, tkEnd(x) - .05)); renderTL(); msg(`Takeover lasts ${d}s of talking`); };
+  const mv = ev => { const t = snapWord(TX(ev.clientX - r.left)); const d = +Math.max(.2, t - x.s).toFixed(2); if (d === x.dur) return;
+    if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } x.dur = d; dirty = true; seek(Math.max(x.s, tkEnd(x) - .05)); renderTL(); msg(`Takeover lasts ${d}s`); };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function placePlayhead(follow) {
-  const ph = $("ph"); if (ph) ph.style.left = X(T) + "px"; $("tc").textContent = fmt(T) + "  " + (wordAt(T)?.w || "");
+  const ph = $("ph"); if (ph) ph.style.left = X(T) + "px"; $("tc").textContent = fmt(T) + "  " + (capAt(T)?.text || "");
   if (follow) { const sc = $("scroll"), x = X(T); if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 40) sc.scrollLeft = x - 60; }
 }
 function scrollTo(t) { const sc = $("scroll"); sc.scrollLeft = Math.max(0, X(t) - sc.clientWidth / 3); }
@@ -357,19 +406,26 @@ function slider(label, val, min, max, step, on) {
   const id = "s" + Math.random().toString(36).slice(2, 8);
   setTimeout(() => { const el = $(id); if (!el) return; let started = false;
     el.oninput = () => { if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } on(+el.value); $(id + "v").textContent = (+el.value).toFixed(2); dirty = true; draw(); renderTLSoon(); };
-    el.onchange = () => { started = false; checks(); }; el.ondblclick = () => { el.value = el.defaultValue; el.oninput(); }; });
+    el.onchange = () => { started = false; checks(); autosave(); }; el.ondblclick = () => { el.value = el.defaultValue; el.oninput(); }; });
   return `<div class="row"><label>${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><span class="v" id="${id}v">${(+val).toFixed(2)}</span></div>`;
 }
 let tlTimer = null; const renderTLSoon = () => { clearTimeout(tlTimer); tlTimer = setTimeout(renderTL, 250); };
 function renderInsp() {
   const box = $("insp"), it = selItem();
   if (!it) {
-    box.innerHTML = `<h3>Whole reel</h3>` + slider("caption height", ED.look.caption_y, .08, .9, .01, v => ED.look.caption_y = +v.toFixed(3)) +
+    box.innerHTML = capStyleUI() + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
-      `<div class="note">Click any block on the timeline to change it. Drag the caption up or down on the picture to move it.</div>
-       <div class="note">The red hatched parts of the voice are your pauses: nothing can start inside them, so every edge snaps to a word.</div>
-       <div class="note">Dark parts of the voice are cut from the reel (your first ending attempt).</div>`;
-    return;
+      `<div class="note">Click any block on the timeline to change it. Everything slides freely; edges stick to a word only when you're right next to one (hold Alt to stop that).</div>`;
+    wireCapStyle(); return;
+  }
+  if (SEL.kind === "cap") {
+    box.innerHTML = `<h3>Caption · ${fmt(it.s)} to ${fmt(it.e)}</h3>
+      <div class="row"><label>text</label><input type="text" id="capt" value="${it.text.replace(/"/g, "&quot;")}"></div>` +
+      (it.check ? `<div class="warn">Differs from the script, or I'm not sure of the word. <button id="capok">It's right</button></div>` : "") +
+      `<div class="note">Drag the block to move it, its ends to change when it shows. S splits it at the playhead (2+ words), M merges it with the next one, Delete removes it.</div>` + capStyleUI() + `<div class="note">The style applies to all captions.</div>`;
+    $("capt").onchange = e => change(() => { it.text = e.target.value.trim() || it.text; delete it.check; }, "Caption changed");
+    if ($("capok")) $("capok").onclick = () => change(() => { delete it.check; }, "Caption checked");
+    wireCapStyle(); return;
   }
   if (SEL.kind === "bg") {
     const m = it.crop ?? [.5, .5], focus = Array.isArray(m);
@@ -396,11 +452,36 @@ function renderInsp() {
     const link = it.effect ? `../index.html#view=1&fx=${encodeURIComponent(it.effect)}&t=${encodeURIComponent(it.text || "")}&a=9:16&fin=${encodeURIComponent("Rowan glow scatter (readable)")}&smooth=1` : "";
     box.innerHTML = `<h3>Takeover · ${fmt(it.s)} ("${wordAt(it.s + .02)?.w || ""}")</h3>
       <div class="row"><label>clip</label><select id="clip">${clips.map(c => `<option ${c === it.clip ? "selected" : ""}>${c}</option>`).join("")}</select></div>` +
-      slider("length (s of talk)", it.dur, .3, 6, .05, v => it.dur = +v.toFixed(2)) + slider("start into clip", it.offset ?? .15, 0, 4, .05, v => it.offset = +v.toFixed(2)) + slider("you left–right", it.him_x, 0, 1, .01, v => it.him_x = +v.toFixed(3)) +
+      slider("length (s)", it.dur, .3, 6, .05, v => it.dur = +v.toFixed(2)) + slider("start into clip", it.offset ?? .15, 0, 4, .05, v => it.offset = +v.toFixed(2)) + slider("you left–right", it.him_x, 0, 1, .01, v => it.him_x = +v.toFixed(3)) +
       `<div class="note">Effect: ${it.effect || "?"} · text: ${(it.text || "").replace(/\n/g, " / ")}</div>` +
       (link ? `<div class="note"><a href="${link}" target="_blank" style="color:var(--acc)">Open this effect on its own</a> (changing the effect itself still goes through Claude in v0)</div>` : "");
     $("clip").onchange = e => change(() => { it.clip = e.target.value; const o = ED.takeovers.find(x => x.clip === it.clip && x !== it); if (o) { it.effect = o.effect; it.text = o.text; } }, "Clip changed");
   }
+}
+
+const CAP_FONTS = ["Anton", "Bebas Neue", "Oswald", "Archivo Black", "Antonio", "Barlow Condensed", "Unbounded", "Syne", "Space Grotesk", "Rubik Mono One", "DM Serif Display", "Instrument Serif", "Grenze Gotisch", "IBM Plex Mono"];
+function capStyleUI() {
+  const st = CS(), sel = (id, v, opts) => `<select id="${id}">${opts.map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+  return `<h3>Captions (all)</h3>
+    <div class="row"><label>font</label><select id="cfont">${CAP_FONTS.map(f => `<option ${f === st.font ? "selected" : ""} style="font-family:'${f}'">${f}</option>`).join("")}</select></div>
+    <div class="row"><label>colour</label><input type="color" id="ccol" value="${st.color}" style="flex:none;width:44px;height:26px;background:none;border:0"><button id="cupper" class="${st.upper ? "on" : ""}">CAPITALS</button></div>` +
+    slider("size", st.size, 40, 260, 2, v => CS().size = v) + slider("height on screen", st.y, .06, .92, .005, v => CS().y = +v.toFixed(3)) +
+    slider("dark glow behind", st.halo, 0, 1, .01, v => CS().halo = +v.toFixed(2)) + slider("black outline", st.outline, 0, 12, .5, v => CS().outline = v) +
+    `<h3 style="margin-top:14px">How each word comes in</h3><div class="row"><label>effect</label>${sel("cin", st.inFx, ["stretch-echo", "blur", "scale", "fade", "cut"])}</div>` +
+    (st.inFx !== "cut" ? slider("in time (s)", st.inDur, .02, .6, .01, v => CS().inDur = +v.toFixed(2)) : "") +
+    (st.inFx === "stretch-echo" ? slider("stretch", st.stretch, 0, 6, .1, v => CS().stretch = +v.toFixed(1)) + slider("echoes", st.echoes, 0, 8, 1, v => CS().echoes = v) + slider("echo spacing", st.echoGap, 0, 80, 1, v => CS().echoGap = v) + slider("colour split", st.split, 0, 40, 1, v => CS().split = v) : "") +
+    (st.inFx === "blur" || st.outFx === "blur" ? slider("blur amount", st.blur, 0, 60, 1, v => CS().blur = v) : "") +
+    (st.inFx === "scale" ? slider("starts bigger by", st.grow, -.8, 2, .05, v => CS().grow = +v.toFixed(2)) : "") +
+    `<h3 style="margin-top:14px">How it leaves</h3><div class="row"><label>effect</label>${sel("cout", st.outFx, ["cut", "fade", "blur", "scale"])}</div>` +
+    (st.outFx !== "cut" ? slider("out time (s)", st.outDur, .02, .6, .01, v => CS().outDur = +v.toFixed(2)) : "") +
+    `<div class="note">Scrub across a word (or press ←/→) to see the in and out. Double-click a slider to reset it.</div>`;
+}
+function wireCapStyle() {
+  $("cfont").onchange = async e => { await document.fonts.load(`60px "${e.target.value}"`); change(() => { CS().font = e.target.value; }, "Caption font"); };
+  $("ccol").oninput = e => { CS().color = e.target.value; dirty = true; draw(); }; $("ccol").onchange = () => change(() => {}, "Caption colour");
+  $("cupper").onclick = () => change(() => { CS().upper = !CS().upper; }, "Caption case");
+  $("cin").onchange = e => change(() => { CS().inFx = e.target.value; }, "Captions come in: " + e.target.value);
+  $("cout").onchange = e => change(() => { CS().outFx = e.target.value; }, "Captions leave: " + e.target.value);
 }
 
 // ---------------------------------------------------------------- preview handles: drag the crop, drag/scroll yourself, drag the caption
@@ -409,7 +490,7 @@ const cvPt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r
 cv.addEventListener("pointerdown", e => {
   const [x, y] = cvPt(e), tk = activeTk(T), b = find(ED.bg, T), hm = find(ED.him, T), hi = HIM_BOX && x > HIM_BOX.px && x < HIM_BOX.px + HIM_BOX.nw && y > HIM_BOX.py;
   UNDO.push(JSON.stringify(ED)); REDO.length = 0; cv.setPointerCapture(e.pointerId);
-  if (Math.abs(y - CAP_Y) < 45 && !tk) drag = { k: "cap", y0: y, v0: ED.look.caption_y };
+  if (Math.abs(y - CAP_Y) < 45 && !tk) drag = { k: "cap", y0: y, v0: CS().y };
   else if (hi && tk) { drag = { k: "tkx", x0: x, v0: tk.him_x, it: tk }; SEL = { kind: "tk", i: ED.takeovers.indexOf(tk) }; }
   else if (hi && hm && hm.mode !== "full") { drag = { k: "him", x0: x, v0: hm.x, it: hm }; SEL = { kind: "him", i: ED.him.indexOf(hm) }; }
   else if (b && Array.isArray(b.crop ?? [.5, .5]) && !["camera", "black"].includes(b.src) && !tk) { b.crop = b.crop ?? [.5, .5]; drag = { k: "crop", x0: x, y0: y, v0: [...b.crop], it: b }; SEL = { kind: "bg", i: ED.bg.indexOf(b) }; }
@@ -419,7 +500,7 @@ cv.addEventListener("pointerdown", e => {
 cv.addEventListener("pointermove", e => {
   if (!drag) { const [x, y] = cvPt(e); cv.style.cursor = Math.abs(y - CAP_Y) < 45 ? "ns-resize" : HIM_BOX && x > HIM_BOX.px && x < HIM_BOX.px + HIM_BOX.nw && y > HIM_BOX.py ? "ew-resize" : "grab"; return; }
   const [x, y] = cvPt(e); dirty = true;
-  if (drag.k === "cap") ED.look.caption_y = +Math.min(.9, Math.max(.06, drag.v0 + (y - drag.y0) / H)).toFixed(3);
+  if (drag.k === "cap") CS().y = +Math.min(.92, Math.max(.06, drag.v0 + (y - drag.y0) / H)).toFixed(3);
   if (drag.k === "him") drag.it.x = +Math.min(1, Math.max(0, drag.v0 + (x - drag.x0) / W)).toFixed(3);
   if (drag.k === "tkx") drag.it.him_x = +Math.min(1, Math.max(0, drag.v0 + (x - drag.x0) / W)).toFixed(3);
   if (drag.k === "crop") {   // the picture follows the hand
@@ -487,6 +568,7 @@ addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); save(); return; }
   if (k === " ") { e.preventDefault(); playing ? pause() : play(); }
   else if (k === "s") splitAt();
+  else if (k === "m") mergeCap();
   else if (k === "delete" || k === "backspace") del();
   else if (k === "escape") { SEL = null; renderTL(); renderInsp(); }
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); const ws = WD(), i = ws.findIndex(w => w.s > T + .01); const j = k === "arrowright" ? i : Math.max(0, (i < 0 ? ws.length : i) - 2); if (ws[j]) { seek(ws[j].s + .01); placePlayhead(true); } }
@@ -500,7 +582,8 @@ async function boot() {
   try { await loadEdit(); } catch (e) { if (e.message === "key") { $("login").classList.add("on"); msg("That key can't open the project"); } else msg("Couldn't load: " + e.message); return; }
   const draft = LS.get("studio-draft-" + PROJ, "");
   if (draft && draft !== JSON.stringify(ED) && confirm("You have unsaved changes from last time on this computer. Bring them back?")) { UNDO.push(JSON.stringify(ED)); ED = JSON.parse(draft); dirty = true; }
-  await document.fonts.load("75px Anton");
+  if (!ED.captions) ED.captions = WD().map((w, i, a) => ({ s: w.s, e: Math.min(a[i + 1]?.s ?? w.e + 1, w.e + .8), text: w.w }));
+  await document.fonts.load(`75px "${CS().font}"`);
   msg("Loading your take (first time only: about 30 MB)…");
   const [tu, au] = await Promise.all([media("take.mp4"), media("alpha.mp4")]);
   vTake.src = tu; vAlpha.src = au;

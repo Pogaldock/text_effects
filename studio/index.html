@@ -46,7 +46,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 .blk .h.l { left:0; } .blk .h.r { right:0; }
 .bgb { background:var(--bgc); display:flex; align-items:center; gap:5px; padding-left:9px; } .bgb img { height:34px; width:34px; object-fit:cover; border-radius:3px; flex:none; }
 .bgb.drop { outline:2px dashed var(--acc); }
-.tkb { background:var(--tk); } .youb { background:var(--you); } .capb { background:transparent; border:0; color:#d7c08a; padding:2px 2px; font-size:10px; top:5px; }
+.tkb { background:var(--tk); } .youb { background:var(--you); } .capb { background:#3a3326; color:#f1e2bd; padding:2px 7px; font-size:11px; } .capb.chk { background:#7a4b12; color:#ffd9a0; }
 #ph { position:absolute; top:0; bottom:0; width:2px; background:var(--acc); pointer-events:none; z-index:5; }
 #wave { position:absolute; left:0; top:0; }
 .wl { position:absolute; top:3px; font-size:10px; color:#cfcfd6; pointer-events:none; white-space:nowrap; }
@@ -68,19 +68,19 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
     <span id="status">loading…</span>
     <span class="sp"></span>
     <button id="issues" class="ok">checking…</button>
-    <button id="save" title="Ctrl+S">Save</button>
+    <button id="save" title="Saves by itself a few seconds after each change; Ctrl+S saves now">Save</button>
     <button id="render" class="big">Render</button>
     <button id="key" title="GitHub key">Key</button>
   </header>
   <aside id="lib"><h3>Your images (drag onto a background)</h3><div id="libgrid"></div></aside>
-  <main id="stage"><canvas id="cv" width="540" height="960"></canvas><div id="hint">Drag the picture to move the crop · drag yourself to move you · scroll on yourself to resize</div></main>
+  <main id="stage"><canvas id="cv" width="540" height="960"></canvas><div id="hint">Drag the picture to move the crop · drag yourself to move you · scroll on yourself to resize · drag the caption up/down</div></main>
   <aside id="insp"></aside>
   <section id="tlwrap">
     <div id="tlbar">
       <button id="play">Play</button><span class="t" id="tc">0:00.0</span>
       <button id="split" title="S">Split at playhead</button><button id="addtk">+ Takeover at playhead</button><button id="del" title="Delete">Delete</button>
       <button id="zout">−</button><button id="zin">+</button>
-      <span id="keys">Space play · ←/→ word · S split · Del delete · Ctrl+wheel zoom · drag edges to retime (they snap to words)</span>
+      <span id="keys">Space play · ←/→ word · S split · M merge captions · Del delete · Ctrl+wheel zoom · drag blocks and their edges (Alt = no sticking)</span>
     </div>
     <div id="labels"></div>
     <div id="scroll"><div id="content"></div></div>
