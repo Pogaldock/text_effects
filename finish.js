@@ -16,10 +16,18 @@
 //  - Hand motion: frames held on 2s/3s with uneven holds, and "boil" (the whole frame redrawn slightly differently
 //    each held frame, like hand-drawn animation), plus film gate weave and exposure flicker.
 // ======================================================================================================
-const FINISH_DEF = { on: true, preset: "Warm film", grain: 0.55, grainSize: 1.6, halation: 0.55, bloom: 0.35, warmth: 0.55, fade: 0.35, tape: 0, round: 0, roundSize: 4,
+const FINISH_DEF = { on: true, preset: "Soft colour grain", focus: 0, cnoise: 0, cnSize: 1.6, scatter: 0, stipple: 0, tv: 0, grain: 0.55, grainSize: 1.6, halation: 0.55, bloom: 0.35, warmth: 0.55, fade: 0.35, tape: 0, round: 0, roundSize: 4,
   dither: 0, ditherSize: 3, soft: 0.3, vignette: 0.45, weave: 0.5, flicker: 0.35, boil: 0.4, handFps: 12, uneven: 0.5 };
 const FINISH_PRESETS = {
   "Off": { on: false },
+  // from Rowan's reference pictures (Dec 2026): soft out-of-focus picture under heavy coloured high-ISO noise (the hand)
+  "Soft colour grain": { focus: 0.6, cnoise: 1.0, cnSize: 1.6, scatter: 0, stipple: 0, tv: 0, grain: 0, halation: 0.35, bloom: 0.45, warmth: 0.35, fade: 0.1, tape: 0, round: 0, dither: 0, soft: 0, vignette: 0.35, weave: 0.4, flicker: 0.25, boil: 0.35, handFps: 12, uneven: 0.5 },
+  // pixels sprayed out of place + colour noise (the flowers)
+  "Pixel scatter": { focus: 0.25, cnoise: 0.5, cnSize: 1.2, scatter: 0.7, stipple: 0, tv: 0, grain: 0, halation: 0.25, bloom: 0.35, warmth: 0.3, fade: 0.05, tape: 0, round: 0, dither: 0, soft: 0, vignette: 0.2, weave: 0.3, flicker: 0.2, boil: 0.3, handFps: 12, uneven: 0.5 },
+  // spray-paint / stipple: one-bit dots sprayed by brightness (the bite, the scribble)
+  "Stipple spray": { focus: 0.35, cnoise: 0, scatter: 0.35, stipple: 1, tv: 0, grain: 0, halation: 0, bloom: 0, warmth: 0.1, fade: 0, tape: 0, round: 0, dither: 0, soft: 0, vignette: 0, weave: 0.4, flicker: 0, boil: 0.5, handFps: 10, uneven: 0.6 },
+  // analog TV / camcorder ghost: line jitter, mono static, soft glow (the figure, the dove)
+  "TV ghost": { focus: 0.4, cnoise: 0.15, cnSize: 1.3, scatter: 0, stipple: 0, tv: 0.85, grain: 0.3, grainSize: 1.3, halation: 0.3, bloom: 0.6, warmth: 0.2, fade: 0.2, tape: 0.4, round: 0, dither: 0, soft: 0, vignette: 0.5, weave: 0.3, flicker: 0.5, boil: 0.2, handFps: 0, uneven: 0 },
   "Warm film": { grain: 0.55, grainSize: 1.6, halation: 0.55, bloom: 0.35, warmth: 0.55, fade: 0.35, tape: 0, round: 0, dither: 0, soft: 0.3, vignette: 0.45, weave: 0.5, flicker: 0.35, boil: 0.4, handFps: 12, uneven: 0.5 },
   "16mm": { grain: 1.0, grainSize: 2.4, halation: 0.8, bloom: 0.45, warmth: 0.7, fade: 0.45, tape: 0, round: 0, dither: 0, soft: 0.55, vignette: 0.7, weave: 1.0, flicker: 0.6, boil: 0.5, handFps: 12, uneven: 0.6 },
   "Camcorder": { grain: 0.25, grainSize: 1.2, halation: 0.25, bloom: 0.5, warmth: 0.45, fade: 0.25, tape: 0.8, round: 0, dither: 0, soft: 0.45, vignette: 0.3, weave: 0.2, flicker: 0.2, boil: 0.2, handFps: 0, uneven: 0 },
@@ -27,6 +35,10 @@ const FINISH_PRESETS = {
   "Dither print": { grain: 0.2, grainSize: 1.4, halation: 0.2, bloom: 0.15, warmth: 0.5, fade: 0.4, tape: 0, round: 0, dither: 0.85, ditherSize: 3, soft: 0.2, vignette: 0.35, weave: 0.4, flicker: 0.2, boil: 0.5, handFps: 10, uneven: 0.6 },
   "Clean digital": { grain: 0, halation: 0, bloom: 0, warmth: 0, fade: 0, tape: 0, round: 0, dither: 0, soft: 0, vignette: 0, weave: 0, flicker: 0, boil: 0, handFps: 0, uneven: 0 } };
 const FINISH_UI = {
+  focus: [0, 1, 0.45, 0.01, "out of focus: soft, dreamy blur under everything"],
+  cnoise: [0, 1.5, 0.85, 0.01, "coloured high-ISO noise (red/green/blue speckle)"], cnSize: [0.6, 5, 1.6, 0.05, "size of the colour speckle"],
+  scatter: [0, 1.5, 0, 0.01, "pixels sprayed out of place"], stipple: [0, 1, 0, 0.01, "spray-paint dots: one-bit stipple by brightness"],
+  tv: [0, 1, 0, 0.01, "analog TV: line jitter, static, soft lines"],
   grain: [0, 1.5, 0.55, 0.01, "round film grain that follows the picture"], grainSize: [0.6, 5, 1.6, 0.05, "size of the grains (px at 1080)"],
   halation: [0, 1.5, 0.55, 0.01, "red-orange glow around bright parts, like light bouncing inside film"], bloom: [0, 1.5, 0.35, 0.01, "soft wide glow"],
   warmth: [0, 1.5, 0.55, 0.01, "warm colour, highlights that roll off softly"], fade: [0, 1, 0.35, 0.01, "lifted, milky blacks"],
@@ -36,7 +48,7 @@ const FINISH_UI = {
   vignette: [0, 1, 0.45, 0.01, "darker corners"], weave: [0, 2, 0.5, 0.01, "frame wobble, like film in a gate"], flicker: [0, 1, 0.35, 0.01, "exposure flicker"],
   boil: [0, 1.5, 0.4, 0.01, "each held frame redrawn a little differently, like hand animation"],
   handFps: [0, 24, 12, 1, "hold frames like hand animation (12 = on twos; 0 = smooth)"], uneven: [0, 1, 0.5, 0.01, "uneven holds (some frames held longer)"] };
-const FINISH_NICE = { grainSize: "grain size", roundSize: "pixel size", ditherSize: "dot size", handFps: "hand fps", round: "round pixels", tape: "tape", soft: "softness" };
+const FINISH_NICE = { cnoise: "colour noise", cnSize: "speckle size", focus: "out of focus", grainSize: "grain size", roundSize: "pixel size", ditherSize: "dot size", handFps: "hand fps", round: "round pixels", tape: "tape", soft: "softness" };
 
 // hand-animated time: held frames at ~handFps, some held 2-3x longer (uneven), deterministic so renders repeat exactly
 function handTime(t, f) {
@@ -55,6 +67,11 @@ F.finish = function (E, src, f, t) {
   let x = src;
   if (f.boil > 0) x = E.run(`uniform float uBo,uHo; void main(){ vec2 p=vUv*vec2(uRes.x/uRes.y,1.)*7.; vec2 d=vec2(noise(p+uHo*3.1),noise(p+vec2(7.3,2.)+uHo*3.1))-.5;
       o=texture(uA,vUv+d*uBo/uRes); }`, { uA: x, uBo: f.boil * 3.2 * sc, uHo: hold % 97 });
+  // 1b. scatter: every pixel takes its colour from a random nearby pixel (gaussian radius), new pattern each held frame
+  if (f.scatter > 0) x = E.run(`uniform float uSc,uHo; void main(){ vec2 r=vec2(hash(gl_FragCoord.xy+uHo*1.7),hash(gl_FragCoord.xy*1.3+uHo*2.9));
+      vec2 g=sqrt(-2.*log(max(r.x,1e-4)))*vec2(cos(6.2831*r.y),sin(6.2831*r.y)); o=texture(uA,vUv+g*uSc/uRes); }`, { uA: x, uSc: f.scatter * 9 * sc, uHo: hold % 97 });
+  // 1c. out of focus: a real wide blur mixed in, highlights bleeding most
+  if (f.focus > 0) { const b = E.blur(x, (4 + f.focus * 26) * sc); x = E.run(`uniform float uF; void main(){ vec4 a=texture(uA,vUv), b=texture(uBb,vUv); o=mix(a,b,clamp(uF*1.25,0.,1.)); }`.replace("uniform float uF;", "uniform float uF; uniform sampler2D uBb;"), { uA: x, uBb: b, uF: f.focus }); }
   // 2. halation (per-channel radii 1.4:1:0.7, from the bright parts only) + bloom
   let hal = null, blm = null;
   if (f.halation > 0 || f.bloom > 0) {
@@ -65,7 +82,7 @@ F.finish = function (E, src, f, t) {
   }
   // 3. everything else in one pass
   const w1 = rnd(fr, 1) - .5, w2 = rnd(fr, 2) - .5;
-  return E.run(`uniform sampler2D uH,uBl; uniform float uHal,uBlm,uWarm,uFade,uSoft,uTape,uRound,uRS,uDith,uDS,uVig,uFl,uGr,uGS,uFr,uHold;
+  return E.run(`uniform sampler2D uH,uBl; uniform float uCn,uCs,uSt,uTv,uHal,uBlm,uWarm,uFade,uSoft,uTape,uRound,uRS,uDith,uDS,uVig,uFl,uGr,uGS,uFr,uHold;
     uniform vec2 uW;
     vec3 scene(vec2 uv){ vec4 c=texture(uA,uv); return uTransparent>.5?c.rgb:c.rgb+uBg*(1.-c.a); }
     float alphaAt(vec2 uv){ return texture(uA,uv).a; }
@@ -73,6 +90,7 @@ F.finish = function (E, src, f, t) {
     vec3 filmic(vec3 x){ x=max(x,0.); vec3 a=x*(1.+x*.15)/(1.+x*.85); return a; }
     void main(){
       vec2 uv=vUv+uW/uRes;
+      if(uTv>0.){ float ln=floor(gl_FragCoord.y/max(1.,uRes.y/540.)); float j=(hash(vec2(ln,uFr))-.5)*(hash(vec2(floor(ln/7.),uFr))>.8?6.:1.4); uv.x+=j*uTv*2./uRes.x; }
       // tape: chroma recorded at low resolution, smeared and lagging to the right; luma sharpened with a halo
       vec3 col; float al=alphaAt(uv);
       if(uTape>0.){ vec2 px=vec2(1./uRes.x,0.); float wob=sin(uv.y*8.+uFr*.7)*.6+sin(uv.y*90.+uFr*2.3)*.25; uv.x+=wob*uTape*1.5/uRes.x;
@@ -111,13 +129,23 @@ F.finish = function (E, src, f, t) {
         // density modulation (multiplicative): strongest in the mids, nothing added to pure black
         float w=smoothstep(0.,.25,Lg)*(1.-.55*smoothstep(.6,1.,Lg));
         g*=1.+n*uGr*.55*w; g+=n*uGr*.012; }
+      // coloured high-ISO noise: independent per channel, soft round speckle (smooth noise at the speckle size + a little per-pixel)
+      if(uCn>0.){ float s=max(uCs*uRes.y/1080.,.6); vec2 p=gl_FragCoord.xy/s; float hf=uHold*7.13;
+        vec3 n=vec3(noise(p+hf),noise(p+hf+31.7),noise(p+hf+77.1))*2.-1.; n=n*1.6;
+        n+=(vec3(hash(gl_FragCoord.xy+hf),hash(gl_FragCoord.xy+hf+1.3),hash(gl_FragCoord.xy+hf+2.9))-.5)*.7;
+        float Lc=dot(g,vec3(.3,.59,.11)); g+=n*uCn*.24*(.75+.5*sqrt(clamp(Lc,0.,1.))); g=max(g,0.); g=mix(vec3(dot(g,vec3(.3,.59,.11))),g,1.+uCn*.18); }
+      // TV: mono static and faint line structure
+      if(uTv>0.){ float st=hash(gl_FragCoord.xy*vec2(.5,1.)+uFr*3.1)-.5; g+=st*uTv*.22; g*=1.-uTv*.12*step(.5,fract(gl_FragCoord.y/max(2.,uRes.y/360.))); }
+      // stipple: one-bit spray dots, the chance of a dot set by darkness (ink) on the paper colour
+      if(uSt>0.){ float Ls=clamp(dot(g,vec3(.3,.59,.11)),0.,1.); float r=hash(gl_FragCoord.xy+uHold*3.3); float on=step(r,Ls*Ls*1.05+.01);
+        vec3 lo=uTransparent>.5?vec3(0.):min(uBg,vec3(.08)), hi=max(max(uInk,uBg),vec3(.9)); g=mix(g, mix(lo,hi,on), uSt); }
       // round halftone dither
       if(uDith>0.){ float s=uDS*uRes.y/1080.; vec2 q=gl_FragCoord.xy/s; q=mat2(.707,-.707,.707,.707)*q; float d=length(fract(q)-.5)*1.41;
         vec3 lv=clamp(g,0.,1.); vec3 dots=step(vec3(d),sqrt(lv)*1.02); g=mix(g, mix(lv*.15+vec3(.02), lv*1.05+.04, dots), uDith); }
       // vignette
       vec2 dd=(vUv-.5)*vec2(uRes.x/uRes.y,1.); g*=1.-uVig*.5*pow(length(dd)*1.25,2.4);
       if(uTransparent>.5){ float a=alphaAt(uv); o=vec4(clamp(g,0.,1.)*a,a); } else o=vec4(clamp(g,0.,1.),1.);
-    }`, { uA: x, uH: hal || E.empty, uBl: blm || E.empty, uHal: hal ? f.halation : 0, uBlm: blm ? f.bloom : 0, uWarm: f.warmth, uFade: f.fade, uSoft: f.soft, uTape: f.tape,
+    }`, { uA: x, uH: hal || E.empty, uBl: blm || E.empty, uCn: f.cnoise || 0, uCs: f.cnSize || 1.6, uSt: f.stipple || 0, uTv: f.tv || 0, uHal: hal ? f.halation : 0, uBlm: blm ? f.bloom : 0, uWarm: f.warmth, uFade: f.fade, uSoft: f.soft, uTape: f.tape,
       uRound: f.round, uRS: f.roundSize, uDith: f.dither, uDS: f.ditherSize, uVig: f.vignette, uFl: f.flicker, uGr: f.grain, uGS: f.grainSize, uFr: fr, uHold: hold % 251,
       uW: [w1 * 1.6 * f.weave * sc, (w2 + Math.sin(t * 1.3) * .5) * 1.2 * f.weave * sc] });
 };

@@ -92,20 +92,39 @@ FX.register({ id: "lava-relief", name: "Boiling relief", from: "GIF #28", durati
         o=vec4(col,1.); }`, { uA: field, uRel: P.relief }));
   } });
 
-// #32 neon caustic: the letters filled (and surrounded) with glowing caustic light veins
-FX.register({ id: "neon-caustic", name: "Caustic veins", from: "GIF #32", duration: 1.2,
-  desc: "Glowing caustic light veins (blue, white, orange) flow through the letters like light through water, faintly spilling into the dark around them.",
-  look: { bg: "#05070a", ink: "#8fd0ff", font: "Anton", weight: 400, upper: true, text: "CURRENT", size: 0.24 },
-  params: { veins: [1, 20, 7, 0.1, "vein density"], sharpness: [1, 40, 12, 0.5, "how thin the veins are"], outside: [0, 1, 0.18, 0.01, "veins visible outside the letters"], warm: "#ffa040", speed2: [0, 4, 1, 0.05, "flow speed"], glow: [0, 2, 0.9, 0.01, "glow"] },
+// #32 caustic water (from the GIF): looking down through a rippling water surface: dark rounded cells, wide and squashed by
+// perspective (smaller toward the top), outlined by glowing light filaments; the light splits into amber on one side and
+// cyan on the other with a pink sheen, a hazy bright patch near the top. The water flows slowly. Your letters are where the light
+// comes through strongest.
+FX.register({ id: "neon-caustic", name: "Caustic water", from: "GIF #32", duration: 2.4,
+  desc: "Looking down through rippling water: dark rounded cells outlined by glowing light filaments, amber on one side and cyan on the other, a hazy bright patch above; your letters are where the light pours through.",
+  look: { bg: "#06080a", ink: "#ffe2b0", font: "Anton", weight: 400, upper: true, text: "CURRENT", size: 0.2, aspect: "1:1" },
+  params: { cells: [2, 20, 6.5, 0.1, "size of the water cells (more = smaller)"], perspective: [0, 1, 0.6, 0.01, "squash toward the top, like looking across the water"],
+    sharp: [2, 40, 14, 0.5, "how thin the light filaments are"], split: [0, 0.08, 0.025, 0.001, "colour split of the light (amber / cyan)"], outside: [0, 1, 0.14, 0.01, "light outside the letters"],
+    haze: [0, 1, 0.5, 0.01, "bright haze near the top"], flow: [0, 3, 1, 0.01, "how fast the water moves"], warm: "#ff9a2e", cool: "#5ec8ff" },
   render(E, P, t) {
-    const L = layer(E, t), M = E.blur(L, 6 * E.scale);
-    let out = E.run(`uniform float uV,uSh,uOut,uT; uniform vec3 uWarm; void main(){ vec2 p=vUv*aspect()*uV; vec2 w=vec2(fbm(p+uT*.4),fbm(p+vec2(2.,9.)-uT*.35));
-        float f=fbm(p*1.3+w*2.); float vein=pow(1.-abs(sin(f*12.)),uSh); float vein2=pow(1.-abs(sin(f*7.+1.7)),uSh*.6);
-        float m=texture(uA,vUv).a; float k=mix(uOut,1.,m);
-        vec3 col=(uInk*vein+uWarm*vein2*.6+vec3(1)*pow(vein,uSh*.5)*.5)*k + uInk*m*.12;
-        float a=clamp(max(vein,vein2*.6)*k*1.2+m*.15,0.,1.); o=vec4(col,a); }`, { uA: M, uV: P.veins, uSh: P.sharpness, uOut: P.outside, uT: t * P.speed2, uWarm: hex3(P.warm) });
-    if (P.glow > 0) out = F.glow(E, out, 18, P.glow);
-    return F.out(E, out);
+    const L = layer(E, t), M = E.blur(L, 10 * E.scale);
+    const raw = E.run(`uniform float uCells,uPer,uSh,uSp,uT;
+      float edge(vec2 p){ vec2 i=floor(p),f=fract(p); float d1=8.,d2=8.;
+        for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y); vec2 h=vec2(hash(i+g),hash(i+g+5.)); vec2 o=.5+.42*sin(uT*.9+6.2831*h); vec2 r=g+o-f; float d=length(r); if(d<d1){d2=d1;d1=d;} else if(d<d2) d2=d; }
+        return exp(-(d2-d1)*uSh); }
+      vec2 warp(vec2 uv){ vec2 p=(uv-vec2(.5,0.))*vec2(uRes.x/uRes.y,1.); float z=1.+uPer*2.2*uv.y; p.x*=z*.55; p.y=(uPer>0.? (exp(uv.y*uPer*1.6)-1.)/(uPer*1.6) : uv.y)*1.25;
+        p+=vec2(fbm(p*1.5+uT*.15),fbm(p*1.5+vec2(4.,1.)-uT*.12))*.35; return p*uCells; }
+      void main(){ vec2 q=warp(vUv); vec2 dq=vec2(uSp*uCells,0.);
+        float r=edge(q+dq), g=edge(q), b=edge(q-dq);
+        float inner=1.-smoothstep(.0,.6,g);
+        o=vec4(r,g,b,inner); }`, { uCells: P.cells, uPer: P.perspective, uSh: P.sharp, uSp: P.split, uT: t * P.flow });
+    const glow = E.blur(raw, 9 * E.scale), glow2 = E.blur(raw, 30 * E.scale);
+    return F.out(E, E.run(`uniform sampler2D uG,uG2,uM; uniform float uOut,uHz; uniform vec3 uWarm,uCool;
+      void main(){ vec4 c=texture(uA,vUv); vec3 g=texture(uG,vUv).rgb, g2=texture(uG2,vUv).rgb; float m=texture(uM,vUv).a; float k=mix(uOut,1.7,m);
+        // filament core white, amber spill from the red-shifted copy, cyan from the blue one
+        vec3 fil=vec3(1.,.96,.9)*pow(c.g,1.5)*1.3 + uWarm*c.r*.9 + uCool*c.b*.9;
+        vec3 spill=uWarm*g.r*1.1+uCool*g.b*1.1+vec3(.9,.5,.9)*g.g*.25*(.5+.5*sin(vUv.x*9.+vUv.y*5.));   // pink sheen
+        vec3 col=(fil+spill*1.2+(uWarm*g2.r+uCool*g2.b)*.6)*k;
+        col+=vec3(.05,.035,.02)*(1.-c.a);                                                            // dark brown-teal cell bodies
+        col+=mix(uCool,vec3(1.,.92,.8),.6)*uHz*smoothstep(.45,1.,vUv.y)*(.4+.6*g2.g)*.5;              // haze
+        col=mix(uBg,col,1.)+uBg; o=vec4(col,1.); if(uTransparent>.5){ float a=clamp(max(col.r,max(col.g,col.b)),0.,1.); o=vec4(col,a); } }`,
+      { uA: raw, uG: glow, uG2: glow2, uM: M, uOut: P.outside, uHz: P.haze, uWarm: hex3(P.warm), uCool: hex3(P.cool) }));
   } });
 
 // #19 plasma fountain: mirrored vertical flow + glow colour map (teal/pink)
