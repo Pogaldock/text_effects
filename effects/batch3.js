@@ -185,7 +185,11 @@ FX.register({ id: "glass-orb", name: "Glass orb", from: "GIF #22", duration: 2.7
   params: { size2: [0.08, 0.6, 0.3, 0.005, "orb size"], refraction: [0, 1.5, 0.6, 0.01, "how much it bends what's behind"], dispersion: [0, 0.2, 0.05, 0.002, "rainbow split inside"], rim: [0, 2, 1, 0.01, "rainbow rim strength"], drift: [0, 0.4, 0.15, 0.005, "how far the orb drifts"], tint: "#6a4cff" },
   render(E, P, t) {
     const L = layer(E, t), D = 2.7, s = A.time(t, D) / D;
-    const c = [.5 + P.drift * Math.sin(s * 2 * Math.PI), (E.box[1] + E.box[3]) / 2 + P.drift * .6 * Math.cos(s * 2 * Math.PI)];
+    // hand-pushed path: a few key positions per loop, each reached with a quick push and an overshoot, then a hover (not a smooth orbit)
+    const K = 4, kf = s * K, k0 = Math.floor(kf), u = kf - k0, key = i => { const j = ((i % K) + K) % K; return [(rnd(j, 31) - .5) * 2, (rnd(j, 37) - .5) * 1.4]; };
+    const e = Ease.outBack(Math.min(1, u * 2.2)), a0 = key(k0), a1 = key(k0 + 1);
+    const wob = [Math.sin(t * 7.3) * .04 + (rnd(Math.floor(t * 12), 3) - .5) * .03, Math.cos(t * 5.1) * .04 + (rnd(Math.floor(t * 12), 4) - .5) * .03];
+    const c = [.5 + P.drift * (a0[0] + (a1[0] - a0[0]) * e + wob[0]), (E.box[1] + E.box[3]) / 2 + P.drift * .6 * (a0[1] + (a1[1] - a0[1]) * e + wob[1])];
     return F.out(E, E.run(`uniform vec2 uCen; uniform float uR,uRef,uDis,uRim,uS; uniform vec3 uTint; void main(){ vec2 ar=aspect(); vec2 d=(vUv-uCen)*ar/uR; float r=length(d);
         vec4 bg=texture(uA,vUv); if(r>1.){ o=bg; return; }
         vec3 n=vec3(d,sqrt(max(0.,1.-r*r))); vec2 off=-n.xy*uRef*uR*(1.-n.z*.5)/ar;
@@ -197,18 +201,35 @@ FX.register({ id: "glass-orb", name: "Glass orb", from: "GIF #22", duration: 2.7
         a*=smoothstep(1.,.97,r); o=vec4(col*a,a)+bg*(1.-a)*.0; }`, { uA: L, uCen: c, uR: P.size2, uRef: P.refraction, uDis: P.dispersion, uRim: P.rim, uS: s, uTint: hex3(P.tint) }));
   } });
 
-// #17 lens rings: the layer seen through concentric ring lenses with teal/orange dispersion, rings breathing outward
-FX.register({ id: "ring-lens", name: "Ring lens", from: "GIF #17", duration: 1.6,
-  desc: "Concentric glass rings ripple out from the centre, bending your text and splitting it into teal and orange.",
-  look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 800, upper: true, text: "ECHO", size: 0.26 },
-  params: { rings: [1, 20, 6, 0.5, "number of rings"], strength: [0, 0.2, 0.05, 0.001, "how much the rings bend things"], split: [0, 0.1, 0.03, 0.001, "teal/orange split"], radius: [0.1, 1, 0.45, 0.01, "size of the lens"], teal: "#36d0ff", orange: "#ff7a3a" },
+// #17 spinning lens (from the GIF frame by frame): a glowing glass disc with concentric rings inside, slowly turning on its
+// horizontal axis so it squashes to an ellipse and opens again, bright rim arcs swapping top and bottom; light split into teal and
+// orange, a hot orange core, radial streaks like a zoom blur, soft and out of focus. Your text lies on the disc and turns with it.
+FX.register({ id: "ring-lens", name: "Spinning lens", from: "GIF #17", duration: 1.6,
+  desc: "A glowing glass disc with rings inside slowly turns on its axis, squashing to an ellipse and opening again; teal and orange light, a hot core and radial streaks. Your text lies on the disc and turns with it.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 800, upper: true, text: "ECHO", size: 0.12, aspect: "16:9" },
+  params: { radius: [0.1, 0.5, 0.3, 0.005, "disc size (share of frame height)"], turn: [0, 1, 1, 1, "turns per loop"], rings: [0, 12, 4, 0.5, "rings inside"],
+    split: [0, 0.1, 0.04, 0.001, "teal / orange split"], streaks: [0, 1, 0.6, 0.01, "radial streaks"], core: [0, 2, 0.9, 0.01, "hot core"], soft: [0, 30, 6, 0.5, "out of focus"],
+    teal: "#38c6e8", orange: "#ff6a2a" },
   render(E, P, t) {
-    const L = layer(E, t), D = 1.6, s = A.time(t, D) / D;
-    return F.out(E, E.run(`uniform float uRings,uStr,uSplit,uRad,uS; uniform vec3 uTeal,uOr; void main(){ vec2 c=vec2(.5,(uBox.y+uBox.w)*.5); vec2 d=(vUv-c)*aspect(); float r=length(d)/uRad;
-        float wave=sin((r*uRings-uS)*2.*PI)*smoothstep(1.,.2,r); vec2 dir=normalize(d+1e-5)/aspect();
-        float a0=texture(uA,vUv+dir*wave*uStr).a, a1=texture(uA,vUv+dir*wave*(uStr+uSplit)).a, a2=texture(uA,vUv+dir*wave*(uStr-uSplit)).a;
-        vec3 col=uInk*a0*.7+uTeal*a1*.8+uOr*a2*.8; float rim=smoothstep(.9,1.,abs(wave))*smoothstep(1.,.3,r)*.25;
-        col+=mix(uTeal,uOr,.5+.5*sin(r*9.))*rim; float a=clamp(max(a0,max(a1,a2))+rim,0.,1.); o=vec4(col,a); }`, { uA: L, uRings: P.rings, uStr: P.strength, uSplit: P.split, uRad: P.radius, uS: s, uTeal: hex3(P.teal), uOr: hex3(P.orange) }));
+    const D = 1.6, s = A.time(t, D) / D, ang = s * Math.PI * 2 * P.turn;
+    const L = layer(E, t);
+    const disc = E.run(`uniform float uR,uAng,uRings,uSp,uCore; uniform vec3 uTeal,uOr;
+      vec4 at(vec2 uv,float sp){ vec2 c=vec2(.5,(uBox.y+uBox.w)*.5); vec2 q=(uv-c)*vec2(uRes.x/uRes.y,1.)/uR*(1.+sp);
+        float ca=cos(uAng); float y=q.y/max(abs(ca),.03);                     // undo the tilt: point on the disc
+        float r=length(vec2(q.x,y)); if(r>1.15) return vec4(0);
+        float face=ca>0.?1.:-1.;
+        float rim=exp(-pow((r-1.)*38.,2.))*(.7+.6*abs(sin(uAng))*step(0.,y*face*sign(sin(uAng))));   // rim, brighter on the near edge
+        float rg=uRings>0.?pow(.5+.5*cos(r*uRings*6.2831),18.)*.22*smoothstep(1.,.3,r):0.;
+        vec2 tu=vec2(c.x+q.x*uR*uRes.y/uRes.x*.95, c.y+y*face*uR*.95); float txv=r<1.?texture(uA,tu).a:0.;
+        float core=exp(-r*r*16.)*uCore*(.3+.7*abs(ca));
+        return vec4(rim+rg, txv, core, 1.); }
+      void main(){ vec4 a=at(vUv,0.), b=at(vUv,uSp), c=at(vUv,-uSp);
+        vec3 col=uTeal*(b.x*.9+b.y*.35)+uOr*(c.x*.8+c.y*.35)+vec3(1.)*a.x*.35+vec3(.9,.95,1.)*a.y*.45+uOr*a.z*.9;
+        o=vec4(col,clamp(max(col.r,max(col.g,col.b)),0.,1.)); }`, { uA: L, uR: P.radius, uAng: ang, uRings: P.rings, uSp: P.split, uCore: P.core, uTeal: hex3(P.teal), uOr: hex3(P.orange) });
+    let out = P.streaks > 0 ? F.over(E, disc, F.zoomBlur(E, disc, [.5, (E.box[1] + E.box[3]) / 2], P.streaks * .18)) : disc;
+    if (P.soft > 0) out = F.add(E, out, E.blur(out, P.soft * 3 * E.scale), .35);
+    out = E.run(`uniform float uS; void main(){ vec4 a=texture(uA,vUv); o=mix(a,texture(uB,vUv),.5); }`.replace("uniform float uS;", ""), { uA: out, uB: E.blur(out, P.soft * E.scale + .5) });
+    return F.out(E, out);
   } });
 
 // #18 light streaks: the layer smeared into horizontal bands of light (anamorphic streak) that drift, with a chromatic fringe
