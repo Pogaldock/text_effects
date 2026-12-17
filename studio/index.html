@@ -56,7 +56,8 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 .tkb { background:var(--tk); } .youb { background:var(--you); } .capb { background:#3a3326; color:#f1e2bd; padding:2px 7px; font-size:11px; } .capb.chk { background:#7a4b12; color:#ffd9a0; } .capb.hid { opacity:.35; background:repeating-linear-gradient(135deg,#3a3326 0 4px,#2a2533 4px 8px); }
 #rng { position:absolute; top:0; bottom:0; background:rgba(255,90,78,.22); border-left:1px solid #ff5a4e; border-right:1px solid #ff5a4e; z-index:4; pointer-events:none; }
 #rng .re { position:absolute; top:0; bottom:0; width:10px; pointer-events:auto; cursor:ew-resize; } #rng .re.l { left:-5px; } #rng .re.r { right:-5px; } #rng .re:hover { background:rgba(255,90,78,.7); }
-#rng span { position:absolute; top:2px; left:4px; font-size:11px; color:#fff; background:#ff5a4e; border-radius:4px; padding:0 5px; white-space:nowrap; }
+#rng .rdel { pointer-events:auto; cursor:pointer; text-decoration:underline; }
+#rng span { pointer-events:auto; position:absolute; top:2px; left:4px; font-size:11px; color:#fff; background:#ff5a4e; border-radius:4px; padding:0 5px; white-space:nowrap; }
 .cutm { position:absolute; top:0; width:8px; height:20px; background:#ff5a4e; border-radius:2px; cursor:pointer; z-index:6; clip-path:polygon(0 0,100% 0,50% 100%); }
 .cuth { position:absolute; top:0; bottom:0; width:12px; z-index:6; cursor:ew-resize; background:rgba(255,90,78,.55); }
 .cuth.l { border-radius:6px 0 0 6px; } .cuth.r { border-radius:0 6px 6px 0; } .cuth:hover { background:#ff5a4e; }
@@ -66,6 +67,9 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #login { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; z-index:20; }
 #login.on { display:flex; } #login div { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; width:380px; }
 #login input { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; margin:8px 0; }
+#designov { position:fixed; inset:0; z-index:30; background:#000; display:flex; flex-direction:column; }
+#designov .dbar { display:flex; align-items:center; gap:10px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); } #designov .dbar span { color:var(--dim); } #designov .sp { flex:1; }
+#designov iframe { flex:1; border:0; width:100%; }
 #issuelist { position:fixed; top:46px; right:330px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:none; z-index:10; max-width:420px; max-height:60vh; overflow:auto; }
 #issuelist.on { display:block; } #issuelist div { padding:4px 0; cursor:pointer; } #issuelist div:hover { color:var(--acc); }
 #keys { color:var(--dim); font-size:11px; margin-left:auto; }

@@ -188,9 +188,31 @@ const CAP_DEF = { font: "Anton", size: 150, y: .25, color: "#fff5f0", halo: .62,
 const CS = () => (ED.look.caption = { ...CAP_DEF, ...(ED.look.caption || {}) });
 const capText = (c, st) => { let t = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, ""); return st.upper ? t.toUpperCase() : t; };
 // how a caption arrives and leaves; pipeline/compositor/reel.py draw_caption does the same maths, keep them in step
+// ---- captions through the real Text Effects engine (look.capfx = a Text Effects design). A hidden copy of the effects site draws
+// each word; tools/caption_track.py does the same for the render, so the preview and the reel match.
+const fxrun = document.createElement("iframe"); fxrun.style.cssText = "position:fixed;left:-3000px;top:0;width:600px;height:1000px;border:0";
+document.body.appendChild(fxrun); let RUN = null, RUNKEY = "", RUNTXT = null;
+const encState = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, "");
+function runnerWin() { return new Promise(res => { if (fxrun.dataset.ok) return res(fxrun.contentWindow); fxrun.src = "../index.html#view=1";
+  const chk = () => { const w = fxrun.contentWindow; if (w && w.headless && w.FX && w.FX.list.length) { fxrun.dataset.ok = 1; res(w); } else setTimeout(chk, 100); }; fxrun.onload = chk; }); }
+async function loadRunner() {
+  const fx = ED.look.capfx; if (!fx) { RUN = null; return; }
+  const key = JSON.stringify(fx); if (key === RUNKEY && RUN) return; RUNKEY = key; RUN = null;
+  const w = await runnerWin(); const st = { ...fx, text: "WORD", transparent: true, exportRes: 540, aspect: "9:16" }; delete st.start; delete st.freeze;
+  if (st.fin && st.fin.preset) { const FP = w.eval("FINISH_PRESETS"); if (FP[st.fin.preset]) st.fin = { ...FP[st.fin.preset], ...st.fin, on: true }; }
+  try { await w.headless.load(st); RUN = w; RUNTXT = "WORD"; draw(); } catch (e) { msg("Caption effect didn't load: " + e.message); }
+}
+function drawCaptionFx(c, st) {
+  const fx = ED.look.capfx, txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " ";
+  if (RUNTXT !== txt) { RUN.headless.setText(txt); RUNTXT = txt; }
+  let age = T - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze);
+  RUN.headless.frame(age + (fx.start || 0));
+  ctx.drawImage(RUN.E.cv, 0, (st.y - .5) * H, W, H);
+}
 function drawCaption() {
   const st = CS(), c = capAt(T); CAP_Y = H * st.y;
-  if (!c) return; const age = T - c.s, left = c.e - T, txt = capText(c, st); let size = st.size * S;
+  if (!c) return;
+  if (ED.look.capfx) { if (RUN) drawCaptionFx(c, st); return; } const age = T - c.s, left = c.e - T, txt = capText(c, st); let size = st.size * S;
   const F = sz => `${sz}px "${st.font}"`;
   ctx.font = F(size); while (ctx.measureText(txt).width > W * .86 && size > 12) { size -= 2; ctx.font = F(size); }
   const m = ctx.measureText(txt), h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, cy = CAP_Y, base = cy + h / 2 - m.actualBoundingBoxDescent, bottom = cy + h / 2;
@@ -271,17 +293,17 @@ async function pullRemote(force) {
     UNDO.push(JSON.stringify(ED)); ED = JSON.parse(b64dec(j.content)); SHA = j.sha; dirty = false;
     if (SEL && !listOf(SEL.kind)[SEL.i]) SEL = null;
     for (const x of ED.bg) if (!["camera", "black"].includes(x.src)) img(x.src);
-    renderTL(); renderInsp(); checks(); draw(); renderCapPanel();
+    renderTL(); renderInsp(); checks(); draw(); renderCapPanel(); loadRunner();
     msg("Updated by Claude: " + ((c[0]?.commit?.message || "").replace(/^Reel Studio: /, "")) + " (Ctrl+Z to undo)");
   } finally { syncing = false; }
 }
 setInterval(() => pullRemote(), 15000);
 function change(fn, label) {
   UNDO.push(JSON.stringify(ED)); if (UNDO.length > 200) UNDO.shift(); REDO.length = 0;
-  fn(); dirty = true; autosave(); setTimeout(() => renderCapPanel(), 0); LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); if (label) msg(label + " (unsaved)");
+  fn(); dirty = true; autosave(); setTimeout(() => { renderCapPanel(); loadRunner(); }, 0); LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); if (label) msg(label + " (unsaved)");
   renderTL(); renderInsp(); checks(); draw();
 }
-function undo() { if (!UNDO.length) return; REDO.push(JSON.stringify(ED)); ED = JSON.parse(UNDO.pop()); dirty = true; autosave(); renderCapPanel(true); renderTL(); renderInsp(); checks(); draw(); msg("Undone"); }
+function undo() { if (!UNDO.length) return; REDO.push(JSON.stringify(ED)); ED = JSON.parse(UNDO.pop()); dirty = true; autosave(); renderCapPanel(true); loadRunner(); renderTL(); renderInsp(); checks(); draw(); msg("Undone"); }
 function redo() { if (!REDO.length) return; UNDO.push(JSON.stringify(ED)); ED = JSON.parse(REDO.pop()); dirty = true; autosave(); renderCapPanel(true); renderTL(); renderInsp(); checks(); draw(); msg("Redone"); }
 const listOf = kind => kind === "bg" ? ED.bg : kind === "him" ? ED.him : kind === "cap" ? ED.captions : ED.takeovers;
 const selItem = () => SEL ? listOf(SEL.kind)[SEL.i] : null;
@@ -373,7 +395,8 @@ function drawRange() {   // the red selection, with both edges draggable
   let d = $("rng"); if (!RANGE) { d?.remove(); return; }
   if (!d) { d = document.createElement("div"); d.id = "rng"; $("content").appendChild(d); }
   d.style.left = X(RANGE[0]) + "px"; d.style.width = Math.max(2, X(RANGE[1]) - X(RANGE[0])) + "px";
-  d.innerHTML = `<span>${(OUT(RANGE[1]) - OUT(RANGE[0])).toFixed(2)} s · Delete</span><i class="re l"></i><i class="re r"></i>`;
+  d.innerHTML = `<span>${(OUT(RANGE[1]) - OUT(RANGE[0])).toFixed(2)} s · <b class="rdel">Delete</b></span><i class="re l"></i><i class="re r"></i>`;
+  d.querySelector(".rdel").onpointerdown = e => { e.stopPropagation(); e.preventDefault(); rippleDelete(RANGE[0], RANGE[1]); };
   d.querySelectorAll(".re").forEach((h, k) => h.onpointerdown = e => {
     e.preventDefault(); e.stopPropagation(); const r = $("content").getBoundingClientRect();
     const mv = ev => { const v = TX(ev.clientX - r.left); if (k === 0) RANGE[0] = +Math.min(v, SRC(OUT(RANGE[1]) - .02)).toFixed(3); else RANGE[1] = +Math.max(v, SRC(OUT(RANGE[0]) + .02)).toFixed(3); drawRange(); seek(k === 0 ? RANGE[0] : SRC(Math.max(0, OUT(RANGE[1]) - .3))); };
@@ -446,6 +469,7 @@ function renderTL() {
   libUsed(); checks();
 }
 function selectRange(e, r) {
+  if (document.activeElement && document.activeElement.matches("input, select, textarea")) document.activeElement.blur();
   const x0 = e.clientX - r.left; let moved = false;
   const mv = ev => { const x = ev.clientX - r.left; if (!moved && Math.abs(x - x0) < 4) return; moved = true; const a = TX(Math.min(x0, x)), b = TX(Math.max(x0, x));
     RANGE = [a, b]; drawRange(); seek(a); };
@@ -585,7 +609,16 @@ function renderInsp() {
 const CAP_FONTS = ["Anton", "Bebas Neue", "Oswald", "Archivo Black", "Antonio", "Barlow Condensed", "Unbounded", "Syne", "Space Grotesk", "Rubik Mono One", "DM Serif Display", "Instrument Serif", "Grenze Gotisch", "IBM Plex Mono"];
 function capStyleUI() {
   const st = CS(), sel = (id, v, opts) => `<select id="${id}">${opts.map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`;
-  return `<h3>Captions (all)</h3>
+  const fx = ED.look.capfx;
+  const head = `<h3>Captions (all)</h3>
+    <div class="row"><label>look</label><div class="seg"><button id="cEng" class="${fx ? "on" : ""}">Text effects engine</button><button id="cSimple" class="${fx ? "" : "on"}">simple</button></div></div>`;
+  if (fx) return head + `<div class="row"><button id="cDesign" class="big" style="flex:1">Design caption effect…</button></div>
+    <div class="note">Effect: <b>${fx.effect}</b> · font ${fx.font}. Opens the full Text Effects app on one of your words: every effect, slider and finish.</div>` +
+    slider("height on screen", st.y, .06, .92, .005, v => CS().y = +v.toFixed(3)) +
+    slider("start into effect (s)", fx.start || 0, 0, 3, .01, v => ED.look.capfx.start = +v.toFixed(2)) +
+    slider("freeze after (s, 0 = never)", fx.freeze || 0, 0, 3, .01, v => ED.look.capfx.freeze = +v.toFixed(2)) +
+    `<div class="note">Each word plays the effect from "start into effect" when it lands. "Freeze after" holds it still once it has arrived. Scrub across words to see it.</div>`;
+  return head + `
     <div class="row"><label>font</label><select id="cfont">${CAP_FONTS.map(f => `<option ${f === st.font ? "selected" : ""} style="font-family:'${f}'">${f}</option>`).join("")}</select></div>
     <div class="row"><label>colour</label><input type="color" id="ccol" value="${st.color}" style="flex:none;width:44px;height:26px;background:none;border:0"><button id="cupper" class="${st.upper ? "on" : ""}">CAPITALS</button></div>` +
     slider("size", st.size, 40, 260, 2, v => CS().size = v) + slider("height on screen", st.y, .06, .92, .005, v => CS().y = +v.toFixed(3)) +
@@ -600,11 +633,24 @@ function capStyleUI() {
     `<div class="note">Scrub across a word (or press ←/→) to see the in and out. Double-click a slider to reset it.</div>`;
 }
 function wireCapStyle() {
+  $("cEng").onclick = () => { if (!ED.look.capfx) change(() => { ED.look.capfx = { effect: "stretch-echo", font: "Anton", upper: true, size: .16, ink: "#ffffff", start: .22, freeze: .14, fin: { preset: "Rowan glow scatter (readable)" } }; }, "Captions use the Text Effects engine"); loadRunner(); };
+  $("cSimple").onclick = () => change(() => { delete ED.look.capfx; }, "Simple captions");
+  if (ED.look.capfx) { $("cDesign").onclick = designCaption; return; }
   $("cfont").onchange = async e => { await document.fonts.load(`60px "${e.target.value}"`); change(() => { CS().font = e.target.value; }, "Caption font"); };
   $("ccol").oninput = e => { CS().color = e.target.value; dirty = true; draw(); }; $("ccol").onchange = () => change(() => {}, "Caption colour");
   $("cupper").onclick = () => change(() => { CS().upper = !CS().upper; }, "Caption case");
   $("cin").onchange = e => change(() => { CS().inFx = e.target.value; }, "Captions come in: " + e.target.value);
   $("cout").onchange = e => change(() => { CS().outFx = e.target.value; }, "Captions leave: " + e.target.value);
+}
+
+function designCaption() {   // the full Text Effects app in a window over the studio; "Use for captions" takes its design
+  const c = capAt(T) || ED.captions.find(x => keepAt(x.s + .01)) || { text: "WORD" }, fx = ED.look.capfx;
+  const st = { ...fx, text: c.text.replace(/[,.?!:;“”"]/g, "") || "WORD", aspect: "9:16" }; delete st.start; delete st.freeze;
+  const ov = document.createElement("div"); ov.id = "designov";
+  ov.innerHTML = `<div class="dbar"><b>Design the caption effect</b><span>Everything here applies to all captions. Your word: "${st.text}"</span><span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">Use for captions</button></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
+  document.body.appendChild(ov); const fr = ov.querySelector("iframe");
+  $("dCancel").onclick = () => ov.remove();
+  $("dUse").onclick = () => { try { const d = fr.contentWindow.headless.state(); change(() => { ED.look.capfx = { ...d, start: fx.start || 0, freeze: fx.freeze || 0 }; delete ED.look.capfx.preview; }, "Caption effect: " + d.effect); ov.remove(); loadRunner(); } catch (e) { msg("Couldn't read the design: " + e.message); } };
 }
 
 // ---------------------------------------------------------------- preview handles: drag the crop, drag/scroll yourself, drag the caption
@@ -766,9 +812,9 @@ async function boot() {
   media("peaks.json").then(u => u && fetch(u).then(r => r.json()).then(p => { PEAKS = p; drawWave(); }));
   for (const x of ED.takeovers) tkVid(x.clip);
   for (const x of ED.bg) if (!["camera", "black"].includes(x.src)) img(x.src);
-  await buildLib(); renderTL(); renderInsp(); renderCapPanel(true);
+  await buildLib(); renderTL(); renderInsp(); renderCapPanel(true); loadRunner();
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });
   requestAnimationFrame(loop);
 }
-window.studio = { get ED() { return ED; }, seek, draw, get T() { return T; } };   // for tests and the headless renderer
+window.studio = { get ED() { return ED; }, seek, draw, get T() { return T; }, ANIM, IMGS };   // for tests and the headless renderer
 boot();

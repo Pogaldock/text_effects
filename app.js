@@ -297,6 +297,9 @@ window.headless = {
   loadImage(dataUrl) { return new Promise(r => { const im = new Image(); im.onload = () => { E.image = im; r(true); }; im.src = dataUrl; }); },
   load(state) { loadGFonts(state.gfonts); const lk = (FX.byId[state.effect] || {}).look || {}; FIN = { ...FINISH_DEF, ...(state.fin || {}) }; const st2 = { ...state }; delete st2.fin; S = { ...DEF, ...lk, ...st2, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return new Promise(r => setTimeout(r, (state.gfonts || []).length ? 1500 : 0)).then(() => document.fonts.load(`${S.weight} 80px "${S.font}"`)).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
   frame(t) { renderAt(t); return true; },
+  // Reel Studio captions: swap the words without reloading the effect (fast), and read the current design back
+  setText(t) { if (S.text === t) return; S.text = t; apply(S.exportRes); },
+  state() { const o = shareState(); delete o.text; return JSON.parse(JSON.stringify(o)); },
   effects() { return FX.list.map(f => ({ id: f.id, name: f.name, from: f.from, desc: f.desc, duration: f.duration, params: f.params, look: f.look })); },
 };
 
