@@ -1150,10 +1150,10 @@ async function renderCaptionLayer() {
   let capLoaded = false, tkLoaded = "", D = 1, last = null; RUNKEY = ""; RUN = null; TKRUN = { key: "", w: null, D: 1, loading: "" };   // previews reload small afterwards
   const pk = document.createElement("canvas"); pk.width = CW * 3; pk.height = CH; const g = pk.getContext("2d");
   const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 3, height: CH }, fastStart: "in-memory" });
-  let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
+  let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { for (const hw of ["prefer-hardware", "no-preference"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS, hardwareAcceleration: hw }); if (ok.supported) { codec = c; HWACC = hw; break; } } if (codec) break; }
   if (!codec) { msg("This browser can't encode the effects layer"); return false; }
   const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg("Layer encode error: " + e.message) });
-  enc.configure({ codec, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS, bitrateMode: "variable" });
+  enc.configure({ codec, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS, bitrateMode: "variable", hardwareAcceleration: HWACC });
   const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing captions and live takeovers with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
   const bar = ov.querySelector("i"), lab = ov.querySelector("span"), t0 = performance.now();
   for (let fi = 0; fi < NF; fi++) {
@@ -1211,6 +1211,7 @@ async function demux(blob) {   // mp4 -> {config, samples} with mp4box.js
     f.appendBuffer(buf); f.flush();
   });
 }
+let HWACC = "no-preference";   // video encoder: the graphics chip's when it has one (2-3x faster)
 // tiny WebGL helpers for the layer: everything stays on the graphics chip (the canvas 2D masking was the slow part)
 function glPass(w, h, frag) {
   const c = document.createElement("canvas"); c.width = w; c.height = h; const gl = c.getContext("webgl2", { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true, antialias: false });
@@ -1247,10 +1248,10 @@ async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no
     const mk2 = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; };
     const MG = glPass(CW, CH, MASK_FS), PK = glPass(CW * 2, CH, PACK_FS), pk = PK.c;
     const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: CW * 2, height: CH }, fastStart: "in-memory" });
-    let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 10e6, framerate: FPS }); if (ok.supported) { codec = c; break; } }
+    let codec = null; for (const c of ["avc1.640033", "avc1.640034", "avc1.4d0033"]) { for (const hw of ["prefer-hardware", "no-preference"]) { const ok = await VideoEncoder.isConfigSupported({ codec: c, width: CW * 2, height: CH, bitrate: 10e6, framerate: FPS, hardwareAcceleration: hw }); if (ok.supported) { codec = c; HWACC = hw; break; } } if (codec) break; }
     if (!codec) throw new Error("this browser can't encode the layer");
     let encErr = null; const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => encErr = e });
-    enc.configure({ codec, width: CW * 2, height: CH, bitrate: 10e6, framerate: FPS, bitrateMode: "variable" });
+    enc.configure({ codec, width: CW * 2, height: CH, bitrate: 10e6, framerate: FPS, bitrateMode: "variable", hardwareAcceleration: HWACC });
     const isFull = t => { if (activeTk(t)) return false; const b = ED.bg.find(x => x.s <= t && t < x.e), h = ED.him.find(x => x.s <= t && t < x.e); return !!((b && b.src === "camera") || (h && h.mode === "full")); };
     // reel frames grouped by kept piece (in reel order); each piece is decoded from the keyframe before it
     const frameOf = (V, k) => { const t = k / FPS; let i = V.samples.findIndex(x => x.cts / x.timescale >= t - 1e-4); return i < 0 ? V.samples.length - 1 : i; };
