@@ -17,7 +17,15 @@ const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/
 const dec = s => JSON.parse(decodeURIComponent(escape(atob(s))));
 function shareState() { const fx = FX.byId[S.effect]; return { ...S, params: { [S.effect]: P() }, look: fx.look || undefined, fin: FIN }; }
 function loadFromHash() { const m = location.hash.match(/#s=([^&]+)/); if (!m) return false; try { const o = dec(m[1]); if (o.fin) FIN = { ...FINISH_DEF, ...o.fin }; delete o.fin; S = { ...DEF, ...o, params: { ...o.params } }; return true; } catch (e) { return false; } }
-let hashTimer; function writeHash() { clearTimeout(hashTimer); hashTimer = setTimeout(() => history.replaceState(null, "", "#s=" + enc(shareState())), 300); }
+let hashTimer; function writeHash() { clearTimeout(hashTimer); hashTimer = setTimeout(() => { history.replaceState(null, "", "#s=" + enc(shareState())); pushHist(); }, 300); }
+// undo / redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y): snapshots of every setting, the finish included
+const HIST = []; let hIdx = -1, restoring = false;
+function snap() { return JSON.stringify({ S, FIN }); }
+function pushHist() { if (restoring) return; const s = snap(); if (HIST[hIdx] === s) return; HIST.splice(hIdx + 1); HIST.push(s); if (HIST.length > 200) HIST.shift(); hIdx = HIST.length - 1; }
+function restore(i) { if (i < 0 || i >= HIST.length) return; restoring = true; hIdx = i; const o = JSON.parse(HIST[i]); S = o.S; FIN = o.FIN; saveFin();
+  $("txt").value = S.text; selectFx(S.effect, true); renderFinish(); dirtyLayout = true; history.replaceState(null, "", "#s=" + enc(shareState())); restoring = false; msg(i < HIST.length - 1 ? "Undo" : "Redo"); }
+addEventListener("keydown", e => { if (!(e.ctrlKey || e.metaKey)) return; if (e.target && e.target.id === "txt") return;
+  const k = e.key.toLowerCase(); if (k === "z" && !e.shiftKey) { e.preventDefault(); restore(hIdx - 1); } else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); restore(hIdx + 1); } });
 
 // ---------- engine ----------
 const E = new Engine($("cv"));
@@ -44,7 +52,7 @@ function ctl(id, spec, val, label) {
   if (typeof spec === "string" && spec[0] === "#") return `<div class="row">${lab}<input type="color" id="${id}" value="${val}"><output></output></div>`;
   if (spec === "bool") return `<div class="row">${lab}<input type="checkbox" id="${id}"${val ? " checked" : ""}><output></output></div>`;
   if (typeof spec[0] === "string") return `<div class="row">${lab}<select id="${id}">${spec.map(o => `<option${o == val ? " selected" : ""}>${o}</option>`).join("")}</select><output></output>${tip}</div>`;
-  return `<div class="row">${lab}<input type="range" id="${id}" min="${spec[0]}" max="${spec[1]}" step="${spec[3] || (spec[1] - spec[0]) / 200}" value="${val}"><output>${fmt(val)}</output>${tip}</div>`;
+  return `<div class="row">${lab}<input type="range" id="${id}" data-def="${spec[2]}" title="double-click: back to default" min="${spec[0]}" max="${spec[1]}" step="${spec[3] || (spec[1] - spec[0]) / 200}" value="${val}"><output>${fmt(val)}</output>${tip}</div>`;
 }
 const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? v : (+v).toFixed(Math.abs(v) < 1 ? 3 : 2)) : "";
 function bindInputs(root, get, set) {
@@ -52,6 +60,7 @@ function bindInputs(root, get, set) {
     const fn = () => { const v = e.type === "range" ? +e.value : e.type === "checkbox" ? e.checked : e.value; set(e.id.slice(2), v);
       const o = e.parentNode.querySelector("output"); if (o && e.type === "range") o.textContent = fmt(+e.value); writeHash(); };
     e.addEventListener("input", fn); e.addEventListener("change", fn);
+    if (e.type === "range") e.addEventListener("dblclick", () => { const d = e.dataset.def; if (d === undefined || d === "undefined") return; e.value = d; fn(); msg("Back to default"); });
   });
 }
 const FX_CATS = { "Type moves": ["stretch-echo", "flip-echo", "stutter-spin", "giant-crops", "wave-capsule", "stencil-build", "scanline-swap", "slice-morph", "extrude-fly"],
@@ -331,3 +340,10 @@ function setPh(k, v) { (S.params[S.effect] = S.params[S.effect] || {})[k] = v; w
   $("tlTotal").textContent = `loop ${tl.D.toFixed(2)}s`; }
 function playhead() { const fx = FX.byId[S.effect]; if (!fx.phases) return; const ph = $("ph"); if (!ph) return;
   const D = fxDur(), N = fx.perLine ? Math.max(1, E.wordCount || 1) : 1, x = ((tNow % D) / D * N) % 1; ph.style.left = (x * 100) + "%"; }
+
+// ---------- resets (Ctrl+Z undoes any of them) ----------
+const TYPO = ["size", "tracking", "leading", "margin", "weight", "italic", "upper", "offsetY", "wrap", "font"];
+$("resetType").onclick = () => { const lk = FX.byId[S.effect].look || {}; for (const k of TYPO) if (k !== "font") S[k] = k in lk ? lk[k] : DEF[k]; dirtyLayout = true; renderGlobals(); writeHash(); msg("Size & spacing reset"); };
+$("resetLook").onclick = () => { const lk = FX.byId[S.effect].look || {}; for (const k of ["ink", "bg", "transparent", "seed"]) S[k] = k in lk ? lk[k] : DEF[k]; dirtyLayout = true; renderGlobals(); writeHash(); msg("Colours reset"); };
+$("resetFin").onclick = () => { const k = FINISH_PRESETS[FIN.preset] ? FIN.preset : "Soft colour grain"; FIN = { ...FINISH_DEF, ...FINISH_PRESETS[k], on: true, preset: k }; saveFin(); renderFinish(); writeHash(); msg("Finish back to " + k); };
+$("resetAll").onclick = () => { delete S.params[S.effect]; const keep = { text: S.text, ownText: S.ownText }; S = { ...DEF, ...keep, effect: S.effect }; FIN = { ...FINISH_DEF }; saveFin(); selectFx(S.effect); renderFinish(); renderTimeline(); msg("Everything back to defaults (Ctrl+Z to undo)"); };

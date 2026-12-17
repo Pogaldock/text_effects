@@ -95,7 +95,7 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
     <div class="grp"><span class="lbl">Frame</span><div class="seg2" id="aspects"></div></div>
     <div class="grp"><label class="sw" title="The analog layer on top of every effect. It stays the same when you switch effects."><input type="checkbox" id="finOn"> Finish</label><select id="finPick" aria-label="Finish preset"></select></div>
     <div class="sp"></div>
-    <button class="btn" id="copylink" title="Copies a link with every setting. Paste it to Claude and it renders exactly this.">Copy link for Claude</button>
+    <button class="btn" id="resetAll" title="Everything back to this effect's defaults (your text stays). Ctrl+Z undoes it.">Reset all</button><button class="btn" id="copylink" title="Copies a link with every setting. Paste it to Claude and it renders exactly this.">Copy link for Claude</button>
     <div class="menu" id="saveMenu"><button class="btn main" id="saveBtn">Save ▾</button><div>
       <div class="row"><label for="exres">size</label><select id="exres"><option value="720">720 px</option><option value="1080" selected>1080 px</option><option value="1440">1440 px</option><option value="2160">2160 px (4K)</option></select><output></output></div>
       <div class="row"><label for="exfps">frames / sec</label><select id="exfps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select><output></output></div>
@@ -132,9 +132,9 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
       <div class="btns"><button class="btn small" id="localfonts">My computer's fonts</button><label class="btn small file">+ Font file<input type="file" id="fontfile" accept=".ttf,.otf,.woff,.woff2"></label><label class="btn small file">+ Fonts folder<input type="file" id="fontdir" webkitdirectory multiple></label></div>
       <div class="btns"><input type="text" id="gfont" class="mini" style="flex:1;width:auto" placeholder="Google Font name, e.g. Rubik Glitch"><button class="btn small" id="gfontadd">Add</button></div>
     </div></section>
-    <section class="acc" id="a-type"><h3>Size &amp; spacing <small id="sumType"></small></h3><div class="body"><div id="typeCtl"></div></div></section>
-    <section class="acc" id="a-look"><h3>Colours <small id="sumLook"></small></h3><div class="body"><div id="lookCtl"></div></div></section>
-    <section class="acc" id="a-fin"><h3>Finish settings <small id="sumFin"></small></h3><div class="body"><div id="finPresets" class="chips"></div><div id="finCtl" style="margin-top:6px"></div></div></section>
+    <section class="acc" id="a-type"><h3>Size &amp; spacing <small id="sumType"></small></h3><div class="body"><div id="typeCtl"></div><div class="btns"><button class="btn small" id="resetType">Reset size &amp; spacing</button></div></div></section>
+    <section class="acc" id="a-look"><h3>Colours <small id="sumLook"></small></h3><div class="body"><div id="lookCtl"></div><div class="btns"><button class="btn small" id="resetLook">Reset colours</button></div></div></section>
+    <section class="acc" id="a-fin"><h3>Finish settings <small id="sumFin"></small></h3><div class="body"><div id="finPresets" class="chips"></div><div id="finCtl" style="margin-top:6px"></div><div class="btns"><button class="btn small" id="resetFin">Back to the preset</button></div></div></section>
     <p id="msg"></p>
   </aside>
 </div>
