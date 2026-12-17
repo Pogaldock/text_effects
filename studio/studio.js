@@ -523,7 +523,7 @@ function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i
 }
 function dragMove(e, k, i) {   // slide a takeover or a caption (keeps its length)
   const x0 = e.clientX, it = listOf(k)[i], s0 = it.s, L = k === "cap" ? it.e - it.s : 0; let started = false;
-  const mv = ev => { if (Math.abs(ev.clientX - x0) < 4 && !started) return; let t = snapWord(s0 + TX(ev.clientX - x0));
+  const mv = ev => { if (Math.abs(ev.clientX - x0) < 4 && !started) return; let t = snapWord(SRC(Math.max(0, OUT(s0) + (ev.clientX - x0) / PXS)));
     if (k === "cap") { const C = ED.captions; if (C[i - 1]) t = Math.max(t, C[i - 1].e); if (C[i + 1]) t = Math.min(t, C[i + 1].s - L); t = +Math.max(0, t).toFixed(3); }
     if (t === it.s) return;
     if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } it.s = t; if (k === "cap") it.e = +(t + L).toFixed(3); dirty = true; seek(t + .02); renderTL(); msg(`Starts at ${fmt(t)}`); };
