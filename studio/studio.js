@@ -163,13 +163,13 @@ function drawImageItem(it) {
   ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H);
   if (!f) return; const im = f.d, iw = f.w, ih = f.h;
   const mode = it.crop ?? [.5, .5];
-  ctx.save(); ctx.filter = "brightness(.74) saturate(.8)";
+  const BR = .74 * (it.bright || 1); ctx.save(); ctx.filter = `brightness(${BR}) saturate(.8)`;
   if (mode === "tile") {
     const th = ih * W / iw, n = Math.ceil(H / th); let y = -Math.floor((th * n - H) / 2);
     while (y < H) { ctx.drawImage(im, 0, y, W, th); y += th; }
   } else if (mode === "fit") {
-    const [sw, sh] = cover(iw, ih); ctx.filter = "blur(15px) brightness(.41) saturate(.8)"; ctx.drawImage(im, (W - sw) / 2, (H - sh) / 2, sw, sh);
-    ctx.filter = "brightness(.74) saturate(.8)"; const h2 = ih * W / iw, y0 = Math.max(0, H * .3 - h2 / 2 + 100 * S); ctx.drawImage(im, 0, y0, W, h2);
+    const [sw, sh] = cover(iw, ih); ctx.filter = `blur(15px) brightness(${.41 * (it.bright || 1)}) saturate(.8)`; ctx.drawImage(im, (W - sw) / 2, (H - sh) / 2, sw, sh);
+    ctx.filter = `brightness(${BR}) saturate(.8)`; const h2 = ih * W / iw, y0 = Math.max(0, H * .3 - h2 / 2 + 100 * S); ctx.drawImage(im, 0, y0, W, h2);
   } else if (mode === "rot90") {
     const [sw, sh] = cover(ih, iw); ctx.translate(W / 2, H / 2); ctx.rotate(-Math.PI / 2); ctx.drawImage(im, -sh / 2, -sw / 2, sh, sw);
   } else {
@@ -205,6 +205,24 @@ function drawHim(scale, xc, lift = 0) {
 // ---- the filter on you: a finish preset from the effects site, run by a hidden copy of it (same shaders as the site).
 // look.himfx = {preset, amount}. The render does the same on the laptop's graphics chip (pipeline/studio/him_fx.py).
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// ---- brightness check: pictures much darker/brighter than the reel's usual level, each with a suggested fix (never automatic)
+function picLevel(it) {   // average brightness (0..1) of what the block shows, after the usual grade
+  const f = imgFrame(it.src, bgClock(it, it.s)); if (!f) return null;
+  const c = document.createElement("canvas"); c.width = 27; c.height = 48; const g = c.getContext("2d", { willReadFrequently: true });
+  try { g.drawImage(f.d, 0, 0, 27, 48); const d = g.getImageData(0, 0, 27, 48).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]; return m / (d.length / 4) / 255 * .74 * (it.bright || 1); } catch (e) { return null; }
+}
+function brightnessCheck() {
+  const items = ED.bg.map((b, i) => ({ b, i })).filter(({ b }) => !["camera", "black"].includes(b.src) && ED.keep.some(([a, e]) => Math.min(e, b.e) - Math.max(a, b.s) > .1));
+  const lv = items.map(x => ({ ...x, L: picLevel(x.b) })).filter(x => x.L != null); if (!lv.length) { $("brList").innerHTML = `<div class="note">Pictures still loading: try again in a few seconds.</div>`; return; }
+  const sorted = lv.map(x => x.L).sort((a, b) => a - b), med = sorted[Math.floor(sorted.length / 2)];
+  const out = lv.filter(x => x.L < med * .6 || x.L > med * 1.7).map(x => ({ ...x, fix: +Math.max(.5, Math.min(2.4, (x.b.bright || 1) * Math.pow(med / x.L, .7))).toFixed(2) }));
+  $("brList").innerHTML = out.length ? out.map((x, k) => `<div class="row" style="gap:6px;align-items:center"><img src="${THUMB[x.b.src] || ""}" style="width:28px;height:40px;object-fit:cover;border-radius:3px">
+      <span style="flex:1;font-size:11px">${fmt(OUT(x.b.s))} · ${x.L < med ? "dark" : "bright"} (${Math.round(x.L / med * 100)}% of usual)<br>suggest ${x.b.bright || 1} → <b>${x.fix}</b></span>
+      <button data-go="${k}">See</button><button data-ok="${k}">Apply</button></div>`).join("") + `<div class="note">Usual level = the middle of all your pictures. Leave anything that's meant to be dark.</div>`
+    : `<div class="note">Everything sits within a normal range of the usual level.</div>`;
+  $("brList").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const x = out[+b.dataset.go]; seek(x.b.s + .05); });
+  $("brList").querySelectorAll("[data-ok]").forEach(b => b.onclick = () => { const x = out[+b.dataset.ok]; change(() => { for (const y of ED.bg) if (y.src === x.b.src) y.bright = x.fix; }, `Brightness ${x.fix} on that picture`); });
+}
 const HIMFX = () => ({ preset: "Off", amount: 1, ...(ED.look.himfx || {}) });
 const himrun = document.createElement("iframe"); himrun.style.cssText = "position:fixed;left:-3000px;top:0;width:600px;height:1000px;border:0"; document.body.appendChild(himrun);
 let HW = null, HE = null, HFIN = null, HKEY = "", HLOADING = false, HPRESETS = null;
@@ -624,7 +642,7 @@ function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
-const CONTENT = ["src", "crop", "credit", "url", "in"];   // what moves with a background when blocks swap (the time slot stays)
+const CONTENT = ["src", "crop", "credit", "url", "in", "bright"];   // what moves with a background when blocks swap (the time slot stays)
 function dragSwap(e, i, el) {   // drag a background onto another: they trade places
   const x0 = e.clientX; let ghost = null, target = null;
   const mv = ev => {
@@ -698,8 +716,9 @@ function renderInsp() {
   if (!it) {
     box.innerHTML = capStyleUI() + youUI(null) + credUI() + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
+      `<h3 style="margin-top:16px">Brightness</h3><div class="row"><button id="brCheck">Check picture brightness</button></div><div id="brList"></div>` +
       `<div class="note">Click any block on the timeline to change it. Everything slides freely; edges stick to a word only when you're right next to one (hold Alt to stop that).</div>`;
-    wireCapStyle(); wireCred(); wireYou(); return;
+    wireCapStyle(); wireCred(); wireYou(); $("brCheck").onclick = brightnessCheck; return;
   }
   if (SEL.kind === "cap") {
     box.innerHTML = `<h3>Caption · ${fmt(it.s)} to ${fmt(it.e)}</h3>
@@ -718,6 +737,7 @@ function renderInsp() {
         `<img class="pv" src="${THUMB[it.src] || (it.url ? (/cloudfront/.test(it.url) ? arenaStill(it.url) : it.url) : "")}"><div class="note" style="word-break:break-all">${it.src}</div>
         <div class="row"><label>crop</label><div class="seg">${["focus", "fit", "tile", "rot90"].map(k => `<button data-m="${k}" class="${(focus ? "focus" : m) === k ? "on" : ""}">${k === "fit" ? "whole + blur" : k === "rot90" ? "rotate" : k}</button>`).join("")}</div></div>` +
         (isVid(it.src) ? slider("start into clip (s)", it.in || 0, 0, Math.max(1, (VIDS[it.src]?.duration || 10) - .1), .05, v => it.in = +v.toFixed(2)) + `<div class="note">Or Shift+drag the block to slide the clip.</div>` : "") +
+        slider("brightness", it.bright || 1, .4, 2.5, .05, v => it.bright = +v.toFixed(2)) +
         (focus ? slider("focus left–right", m[0], 0, 1, .01, v => it.crop = [+v.toFixed(3), it.crop[1]]) + slider("focus up–down", m[1], 0, 1, .01, v => it.crop = [it.crop[0], +v.toFixed(3)]) + `<div class="note">Or drag the picture.</div>` : "") +
         `<div class="row"><label>credit</label><input type="text" id="cred" value="${(it.credit || "").replace(/"/g, "&quot;")}" placeholder="who made it · where"></div>` +
         (!(it.credit || "").trim() ? `<div class="warn">Every outside image needs a credit.</div>` : "")) +
@@ -973,7 +993,7 @@ function replaceImage(i, src) {
   let o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src };
   const known = o.credit || CREDITS()[o.name];
   if (o.url) URLS[o.name] = o.url; NEWCLIP.delete(o.name); if (ED.clips?.[o.name]) delete ED.clips[o.name].new;
-  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; if (o.url) it.url = o.url; else delete it.url; if (o.check) it.creditCheck = true; else delete it.creditCheck; if (known && !junkCredit(known)) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, "Image swapped");
+  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; delete it.bright; if (o.url) it.url = o.url; else delete it.url; if (o.check) it.creditCheck = true; else delete it.creditCheck; if (known && !junkCredit(known)) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, "Image swapped");
   autoCredit(ED.bg[i]);
 }
 // ---- library (your wall's phone-picks/library.jsonl) and Are.na search
