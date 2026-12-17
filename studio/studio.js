@@ -369,7 +369,8 @@ function addTk() {
 let ISSUES = [];
 function checks() {
   const I = [];
-  ED.bg.forEach((x, i) => { if (!["camera", "black"].includes(x.src) && !(x.credit || "").trim()) I.push({ k: "bg", i, t: x.s, m: "image without a credit" }); });
+  ED.bg.forEach((x, i) => { if (!["camera", "black"].includes(x.src) && !(x.credit || "").trim()) I.push({ k: "bg", i, t: x.s, m: "image without a credit" });
+    else if (x.creditCheck) I.push({ k: "bg", i, t: x.s, m: `credit "${x.credit}" is only the website: who made it?` }); });
   ED.bg.forEach((x, i) => { if (x.e - x.s < .2) I.push({ k: "bg", i, t: x.s, m: `on screen only ${(x.e - x.s).toFixed(2)} s` }); });
   const nchk = ED.captions.filter(c => c.check).length;
   ED.takeovers.forEach((x, i) => { const n = ED.takeovers[i + 1]; if (n && tkEnd(x) > n.s + .01) I.push({ k: "tk", i, t: x.s, m: "overlaps the next takeover" }); });
@@ -656,7 +657,7 @@ function renderInsp() {
        <div class="note">Drag an image from the left onto this block to swap it.</div>` + credUI();
     wireCred();
     box.querySelectorAll("[data-m]").forEach(b => b.onclick = () => change(() => { it.crop = b.dataset.m === "focus" ? [.5, .5] : b.dataset.m; }, "Crop: " + b.textContent));
-    const c = $("cred"); if (c) c.onchange = () => change(() => { it.credit = c.value.trim(); }, "Credit changed");
+    const c = $("cred"); if (c) c.onchange = () => change(() => { it.credit = c.value.trim(); delete it.creditCheck; }, "Credit changed");
     $("toCam").onclick = () => change(() => { it.src = "camera"; delete it.crop; delete it.credit; }, "Camera");
     $("toBlack").onclick = () => change(() => { it.src = "black"; delete it.crop; delete it.credit; }, "Black");
   } else if (SEL.kind === "him") {
@@ -834,7 +835,7 @@ function replaceImage(i, src) {
   let o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src };
   const known = o.credit || CREDITS()[o.name];
   if (o.url) URLS[o.name] = o.url; NEWCLIP.delete(o.name); if (ED.clips?.[o.name]) delete ED.clips[o.name].new;
-  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; if (o.url) it.url = o.url; else delete it.url; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
+  change(() => { const it = ED.bg[i]; it.src = o.name; it.crop = [.5, .5]; delete it.in; if (o.url) it.url = o.url; else delete it.url; if (o.check) it.creditCheck = true; else delete it.creditCheck; if (known) it.credit = known; else delete it.credit; SEL = { kind: "bg", i }; }, known ? "Image swapped" : "Image swapped: add its credit");
 }
 // ---- library (your wall's phone-picks/library.jsonl) and Are.na search
 const safeName = s => s.replace(/[^\w.-]+/g, "_").slice(-80);
@@ -862,7 +863,9 @@ function tile(e) {   // one library/search image you can drag in
   const im = document.createElement("img"), gif = /\.gif(\?|$)/i.test(e.img), still = /cloudfront/.test(e.img) ? arenaStill(e.img) : e.img;
   im.src = still; im.loading = "lazy"; im.draggable = true; const name = safeName(e.file || e.img.split("/").pop().split("?")[0]);
   im.title = (e.credit || e.title || name) + (gif ? " (GIF: hover to play)" : "");
-  const payload = JSON.stringify({ name, url: e.img, credit: e.credit || "" });
+  let host = ""; try { host = new URL(e.page || e.img).hostname.replace(/^www\./, ""); } catch (er) {}
+  const auto = !e.credit && host && !/cloudfront|ytimg|googleusercontent/.test(host);   // nothing saved: say where it came from, and flag it to check
+  const payload = JSON.stringify({ name, url: e.img, credit: e.credit || (auto ? "via " + host : ""), check: auto || undefined });
   im.ondragstart = ev => ev.dataTransfer.setData("text/studio-img", payload);
   im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, payload); else msg("Select a background block first, or drag the image onto one"); };
   if (gif) { im.onmouseenter = () => im.src = /cloudfront/.test(e.img) ? arenaSmall(e.img) : e.img; im.onmouseleave = () => im.src = still; }
