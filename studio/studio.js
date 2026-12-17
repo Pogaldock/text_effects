@@ -1314,7 +1314,8 @@ async function render() {
   if (ISSUES.some(x => x.m !== "image without a credit" && !x.m.startsWith("on screen only")) && !confirm(`${ISSUES.length} rule problems. Render anyway?`)) return;
   if (!(await save())) return;
   if (needsLayer() && !(await renderCaptionLayer())) return;
-  if (HIMFX().preset !== "Off" && HIMFX().amount > 0 && !(await renderHimLayer())) return;   // the filter on you, made right here
+  // the filter on you isn't in the render yet (renderHimLayer stalls on the phone video's timing): render without it for now
+  if (HIMFX().preset !== "Off" && HIMFX().amount > 0) msg("Note: the filter on you isn't in this render yet, you'll be unfiltered");
   msg("Starting the render on GitHub…");
   let sha = null; const r0 = await gh(`contents/reels/${PROJ}/render-request.json?ref=main`); if (r0.ok) sha = (await r0.json()).sha;
   try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio", captions: needsLayer() ? `captions:${PROJ}/captions.mp4` : null }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
