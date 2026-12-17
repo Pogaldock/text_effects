@@ -81,18 +81,20 @@ FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration
 FX.register({ id: "ember-streak", name: "Ember streak title", from: "GIF #25", duration: 7.3,
   desc: "The title starts as a long red streak of light, opens vertically into glowing cream letters with the ends flaring up, holds, and collapses back into the streak.",
   look: { bg: "#0b0507", ink: "#ffe6cf", font: "Syne", weight: 700, upper: true, text: "ANCESTRA", size: 0.15, tracking: 0.06 },
-  params: { openAt: [0.02, 0.4, 0.27, 0.005, "when the title finishes opening (share of the loop)"], closeAt: [0.5, 0.98, 0.8, 0.005, "when it starts closing"], streak: [0, 600, 320, 1, "length of the light streak when closed"], streakWidth: [1, 3, 1.8, 0.01], flare: [0, 0.2, 0.07, 0.001, "how much the ends curl up"], glow: [0, 3, 1.2, 0.01], red: "#d0142c", core: [0, 1, 0.85, 0.01] },
+  params: { openAt: [0.02, 0.4, 0.22, 0.005, "when the title finishes opening (share of the loop)"], closeAt: [0.5, 0.98, 0.8, 0.005, "when it starts closing"], streak: [0, 1600, 900, 1, "length of the light streak when closed"], streakWidth: [1, 4, 2.6, 0.01], flare: [0, 0.2, 0.05, 0.001, "how much the ends curl up"], glow: [0, 3, 1.2, 0.01], wobble: [0, 0.6, 0.18, 0.005, "liquid wobble while it opens and as a streak"], red: "#d0142c", core: [0, 1, 0.85, 0.01] },
   render(E, P, t) {
     const D = 7.3, tt = A.time(t, D), s = tt / D;
     const open = Ease.inOutCubic(seg(s, P.openAt * .4, P.openAt)) * (1 - Ease.inOutCubic(seg(s, P.closeAt, Math.min(.999, P.closeAt + (1 - P.closeAt) * .8))));
     const closed = 1 - open;
-    const sy = Math.max(.03, open); const letters = E.letters(g => ({ sx: 1 + closed * (P.streakWidth - 1), sy, op: Math.min(8, .9 / sy) }), tt);
-    let L = F.dirBlur(E, letters, 0, P.streak * Math.pow(closed, 1.5));
-    L = F.bend(E, L, -P.flare * closed * (open > .02 ? 1 : .6), 5);
+    const sy = Math.max(.12, open); const wx = 1 + closed * (P.streakWidth - 1); const letters = E.letters(g => ({ x: (g.u - .5) * (wx - 1), sx: wx, sy, op: Math.min(8, .9 / sy) }), tt);
+    let L = E.blur(F.dirBlur(E, letters, 0, P.streak * Math.pow(closed, 1.5)), 34 * closed * E.scale);
+    L = F.fade(E, L, 1 + Math.pow(closed, 1.5) * P.streak / 1600);
+    L = F.displace(E, L, P.wobble * (4 * open * (1 - open) + .35 * closed), 3, tt, .8);
+    L = F.bend(E, L, P.flare * 4 * open * (1 - open), 6);
     const red = hex3(P.red);
     const halo = F.tint(E, E.blur(L, (26 + 40 * closed) * E.scale, null, 0.5), red);
-    const core = F.tint(E, L, mix3(hex3(E.inkHex || "#ffe6cf"), red, closed * (1 - P.core)), 1);
-    const out = E.run(`uniform float uG,uCl; void main(){ vec4 h=texture(uA,vUv)*uG, c=texture(uB,vUv); vec3 col=c.rgb+h.rgb*(1.-c.a*.6)+h.rgb*uCl*.8; float a=clamp(c.a+h.a*.9,0.,1.); o=vec4(col,a); }`,
+    const core = F.fade(E, F.tint(E, E.blur(L, 8 * closed * E.scale), mix3(hex3(E.inkHex || "#ffe6cf"), red, closed * (1 - P.core) + closed * .5), 1), .3 + .7 * open);
+    const out = E.run(`uniform float uG,uCl; void main(){ vec4 h=texture(uA,vUv)*uG, c=texture(uB,vUv); vec3 col=c.rgb+h.rgb*(1.-c.a*.6)+h.rgb*uCl*.8; float a=clamp(c.a+h.a*.9,0.,1.); col=min(col,vec3(a)); o=vec4(col,a); }`,
       { uA: halo, uB: core, uG: P.glow * (1 + closed), uCl: closed });
     return F.out(E, out);
   } });
