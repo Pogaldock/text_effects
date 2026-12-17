@@ -130,17 +130,26 @@ FX.register({ id: "extrude-fly", name: "Extrude fly-through", from: "GIF #4", du
 
 // #6 stutter spin: the word turns in 3D at a low frame rate with a short motion-blur ghost, shifting colour as it turns
 FX.register({ id: "stutter-spin", name: "Stutter spin", from: "GIF #6", duration: 1.1,
-  desc: "The word spins around like a product shot at a choppy frame rate, with a short motion-blur ghost and its colour shifting as it turns.",
+  desc: "The word turns like a solid object in a product shot: it has thickness, darkens as it turns away, shows its other colour on the back (still readable), bobs a little by hand, at a choppy frame rate with a short smear.",
   look: { bg: "#000000", ink: "#2f6fd8", font: "Archivo Black", weight: 400, upper: true, text: "FUGU", size: 0.24 },
-  params: { colour2: "#c9f28c", turns: [0.5, 3, 1, 0.5, "spins per loop"], ghost: [0, 8, 3, 1, "motion-blur copies"], blur: [0, 120, 40, 1, "sideways blur"], tiltY: [0, 0.6, 0.18, 0.01, "perspective tilt"], stepFps: [0, 30, 10, 1, "0 = smooth, low = choppy"] },
+  params: { colour2: "#c9f28c", turns: [0.5, 3, 1, 0.5, "spins per loop"], depth: [0, 0.2, 0.06, 0.005, "how thick the word is"],
+    shade: [0, 1, 0.6, 0.01, "how dark it gets edge-on"], ghost: [0, 8, 2, 1, "motion-blur copies"], blur: [0, 120, 22, 1, "sideways smear"],
+    tiltY: [0, 0.6, 0.16, 0.01, "perspective tilt"], bob: [0, 0.05, 0.012, 0.001, "hand-held bob"], stepFps: [0, 30, 12, 1, "0 = smooth, low = choppy"] },
   render(E, P, t) {
-    const D = 1.1, tt = A.time(t, D, P.stepFps);
-    const c2 = hex3(P.colour2);
-    const anim = (g, tk) => { const a = (tk / D) * P.turns * 2 * Math.PI, c = Math.cos(a), sn = Math.sin(a);
-      return { x: (g.u - .5) * (c - 1), sx: c, sy: 1 + P.tiltY * sn * (g.u - .5) * 2, col: mix3(E.ink, c2, .5 - .5 * Math.cos(a)) }; };
-    let L = E.letters(anim, tt, P.ghost > 0 ? { n: P.ghost, dt: .025, decay: .55 } : null);
-    if (P.blur > 0) L = F.add(E, L, F.dirBlur(E, L, 0, P.blur), .6);
-    return F.out(E, L);
+    const D = 1.1, tt = A.time(t, D, P.stepFps), c2 = hex3(P.colour2);
+    const ang = tk => (tk / D) * P.turns * 2 * Math.PI + 0.35 * Math.sin(tk / D * 2 * Math.PI) * 0.4;   // uneven speed: lingers on the faces
+    const a = ang(tt), c = Math.cos(a), sn = Math.sin(a), lit = 1 - P.shade * (1 - Math.abs(c));
+    const face = c >= 0 ? E.ink : c2, colNow = face.map(v => v * lit);
+    const bobY = P.bob * (Math.sin(tt * 7.3 + 1) * .6 + Math.sin(tt * 3.1) * .4);
+    const anim = (g, tk) => { const aa = ang(tk), cc = Math.cos(aa), s2 = Math.sin(aa), k = Math.max(.03, Math.abs(cc)), l2 = 1 - P.shade * (1 - Math.abs(cc));
+      return { x: (g.u - .5) * (k - 1), y: bobY, sx: k, sy: 1 + P.tiltY * s2 * (g.u - .5) * 2, col: (cc >= 0 ? E.ink : c2).map(v => v * l2) }; };
+    const L = E.letters(anim, tt, P.ghost > 0 ? { n: P.ghost, dt: .02, decay: .5 } : null);
+    // thickness: the face swept sideways while edge-on, darker than the face
+    const side = E.run(`uniform float uDx; uniform vec3 uCol; void main(){ float m=0.; for(int i=1;i<=32;i++){ float f=float(i)/32.; m=max(m,texture(uA,vUv+vec2(uDx*f,0.)).a); }
+        o=vec4(uCol*m,m); }`, { uA: L, uDx: sn * P.depth * (c >= 0 ? 1 : -1), uCol: colNow.map(v => v * .35) });
+    let R = F.over(E, L, side);
+    if (P.blur > 0) R = F.add(E, R, F.dirBlur(E, R, 0, P.blur * Math.abs(sn)), .4);
+    return F.out(E, R);
   } });
 
 // #5 giant crops: hard cuts every few frames into huge crops of single letters, with tiny text columns over the top
