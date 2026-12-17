@@ -39,18 +39,19 @@ Engine.prototype.buildGlyphs = function (o, lines, fs, lh, sc, font) {
     });
     cellW = Math.max(cellW, ...chars.map(c => meas.measureText(c).width));
   });
-  cellW = Math.ceil(cellW * sc + pad * 2 * sc);
-  const n = Math.max(1, glyphs.length), cols = Math.max(1, Math.floor(4096 / cellW)), rows = Math.ceil(n / cols);
-  const ch_ = Math.ceil(cellH * sc);
+  const mult = Math.max(1, Math.min(6, this.atlasScale || 1));
+  cellW = Math.ceil((cellW * sc + pad * 2 * sc) * mult);
+  const n = Math.max(1, glyphs.length); let cols = Math.max(1, Math.floor(4096 / cellW)); const rows = Math.ceil(n / cols);
+  const ch_ = Math.ceil(cellH * sc * mult);
   const at = document.createElement("canvas"); at.width = Math.min(4096, cols * cellW); at.height = Math.max(1, rows * ch_);
   const x = at.getContext("2d"); x.font = font; x.textBaseline = "middle"; x.textAlign = "center"; x.fillStyle = "#fff";
   x.setTransform(1, 0, 0, 1, 0, 0);
   glyphs.forEach((g, k) => {
     const cx = (k % cols) * cellW, cy = Math.floor(k / cols) * ch_;
-    x.save(); x.translate(cx + cellW / 2, cy + ch_ / 2); x.scale(sc, sc); x.fillText(g.ch, 0, 0); x.restore();
+    x.save(); x.translate(cx + cellW / 2, cy + ch_ / 2); x.scale(sc * mult, sc * mult); x.fillText(g.ch, 0, 0); x.restore();
     // screen position of the glyph centre (after the global fit scale), in GL uv (y up)
     const sx = w / 2 + (g.x + g.adv / 2 - w / 2) * sc, sy = h / 2 + (g.y - h / 2) * sc;
-    g.u = sx / w; g.v = 1 - sy / h; g.cw = cellW / w; g.chh = ch_ / h;
+    g.u = sx / w; g.v = 1 - sy / h; g.cw = cellW / mult / w; g.chh = ch_ / mult / h;
     g.solo = (1 - (h / 2 + (g.yMid - h / 2) * sc) / h) - g.v;   // y offset that puts this line alone in the middle (for word swaps)
     g.a = [cx / at.width, 1 - (cy + ch_) / at.height, (cx + cellW) / at.width, 1 - cy / at.height]; // atlas rect, GL uv
     g.k = k; g.n = glyphs.length; g.lineCount = lines.length;
@@ -159,6 +160,46 @@ const F = {
   tint(E, src, color, k = 1) { return E.run(`uniform vec3 uCol; uniform float uK; void main(){ vec4 c=texture(uA,vUv); vec3 b=c.a>0.?c.rgb/c.a:vec3(0); o=vec4(mix(b,uCol,uK)*c.a,c.a); }`, { uA: src, uCol: color, uK: k }); },
   // Scale a layer's opacity
   fade(E, src, k) { return E.run(`uniform float uK; void main(){ o=texture(uA,vUv)*uK; }`, { uA: src, uK: k }); },
+  // Noise erosion (blur + threshold with an fbm-modulated threshold): spiky ink-bleed edges, splatter when strong
+  erode(E, src, radius, amount, scale = 40, time = 0, threshold = .5) {
+    const b = E.blur(src, radius * E.scale);
+    return E.run(`uniform float uAm,uSc,uT,uTh; void main(){ vec4 c=texture(uA,vUv); float n=fbm(vUv*aspect()*uSc+vec2(uT*.7,uT*.3))-.5;
+        float th=uTh+n*uAm; float aa=max(fwidth(c.a)*1.2,.003); float a=smoothstep(th-aa,th+aa,c.a); o=vec4(vec3(1)*a,a); }`,
+      { uA: b, uAm: amount, uSc: scale, uT: time, uTh: threshold });
+  },
+  // Mosaic (pixelate in blocks), optional random per-block offset for glitchy blocks
+  mosaic(E, src, block, jitter = 0, seed = 0) {
+    if (block <= 1) return src;
+    return E.run(`uniform float uBlk,uJ,uS; void main(){ vec2 px=uBlk*uScale/uRes; vec2 cell=floor(vUv/px); vec2 j=(vec2(hash(cell+uS),hash(cell+uS+7.))-.5)*uJ*px*4.;
+        o=texture(uA,(cell+.5)*px+j); }`, { uA: src, uBlk: block, uJ: jitter, uS: seed });
+  },
+  // Outline: keep only a band around the edge of the layer's alpha (from a blurred copy)
+  outline(E, src, width) {
+    const b = E.blur(src, width * E.scale);
+    return E.run(`void main(){ float m=texture(uA,vUv).a; float band=1.-abs(m-.5)*2.; float a=smoothstep(.55,.8,band); o=vec4(vec3(1)*a,a); }`, { uA: b });
+  },
+  // Inflate (bevel shading from a blurred alpha height): puffy / gel / chrome looks.
+  // mode 0 = glossy plastic (fill, rim, highlight) ; 1 = liquid metal / iridescent gel
+  inflate(E, src, radius, fill, rim, light = [-.5, .7], gloss = 1, mode = 0) {
+    const h = E.blur(src, radius * E.scale);
+    return E.run(`uniform vec3 uFill,uRim; uniform vec2 uL; uniform float uGl,uMode; void main(){ vec2 px=1./uRes; float a=texture(uB,vUv).a;
+        float hx=texture(uA,vUv+vec2(px.x,0)).a-texture(uA,vUv-vec2(px.x,0)).a, hy=texture(uA,vUv+vec2(0,px.y)).a-texture(uA,vUv-vec2(0,px.y)).a;
+        float h=texture(uA,vUv).a; vec3 n=normalize(vec3(-hx,-hy,.012/uScale*uRes.y/1080.));
+        vec3 L=normalize(vec3(uL,.8)); float dif=clamp(dot(n,L),0.,1.); float spec=pow(clamp(dot(reflect(-L,n),vec3(0,0,1)),0.,1.),24.)*uGl;
+        vec3 col;
+        if(uMode<.5){ float rim=smoothstep(.62,.35,h); col=mix(uFill*(.55+.6*dif),uRim,rim*.85)+spec; }
+        else { vec3 irid=film(dot(n,vec3(0,0,1))*1.5+h); col=mix(uFill,irid,.55)*(.25+.9*dif)+spec*1.4; }
+        o=vec4(col*a,a); }`, { uA: h, uB: src, uFill: fill, uRim: rim, uL: light, uGl: gloss, uMode: mode });
+  },
+  // Halftone / ordered dither of the layer alpha (print/scan breakup)
+  halftone(E, src, size, angle = 45, mixAmt = 1) {
+    return E.run(`uniform float uSz,uAng,uM; void main(){ vec4 c=texture(uA,vUv); float a=uAng*PI/180.; vec2 p=mat2(cos(a),-sin(a),sin(a),cos(a))*(vUv*uRes)/(uSz*uScale);
+        vec2 f=fract(p)-.5; float d=length(f); float dot_=smoothstep(.5,.45,d/sqrt(max(c.a,1e-4))*.7); float aa=mix(c.a,dot_*step(.02,c.a),uM); o=vec4(vec3(1)*aa,aa); }`, { uA: src, uSz: size, uAng: angle, uM: mixAmt });
+  },
+  // Colourise a white/alpha layer with a flat colour (keeps alpha)
+  colour(E, src, col) { return E.run(`uniform vec3 uCol; void main(){ float a=texture(uA,vUv).a; o=vec4(uCol*a,a); }`, { uA: src, uCol: col }); },
+  // Layer from a single line (word) of the text, sharp
+  word(E, i) { return E.run(`uniform float uI; void main(){ float a=word(vUv,uI); o=vec4(uInk*a,a); }`, { uI: i }); },
   blur(E, src, r) { return E.blur(src, r * E.scale); },
   // Glow (AE "Glow"): blurred copy added on top, tinted
   glow(E, src, radius, intensity, color = null) {
@@ -217,3 +258,24 @@ const A = {
   // in -> hold -> out envelope (0..1) over s in [0,1]
   env(s, inEnd, outStart, outEnd = 1, ease = Ease.inOutCubic) { return ease(seg(s, 0, inEnd)) * (1 - ease(seg(s, outStart, outEnd))); },
 };
+
+// ---------- phase timelines: every effect's timing as named phases you can resize and re-curve ----------
+// def.phases = [{ id, label, dur (seconds), ease }]. Values can be overridden per state: P["t:" + id], P["e:" + id].
+const EASES = {
+  linear: Ease.lin, smooth: Ease.inOutCubic, "smooth+": Ease.inOutExpo, "fast start": Ease.outCubic, "slow start": Ease.inCubic,
+  snap: Ease.snap, overshoot: t => Ease.outBack(t), bounce: Ease.outElastic,
+};
+class Timeline {
+  constructor(def, P = {}) {
+    this.ph = (def.phases || []).map(p => ({ ...p, dur: Math.max(0.01, +(P["t:" + p.id] ?? p.dur)), ease: P["e:" + p.id] ?? p.ease ?? "smooth" }));
+    let acc = 0; this.ph.forEach(p => { p.start = acc; acc += p.dur; p.end = acc; }); this.D = acc || def.duration || 3;
+    this.by = Object.fromEntries(this.ph.map(p => [p.id, p]));
+  }
+  // eased progress of a phase at time t: 0 before it, 0..1 inside, 1 after
+  p(id, t) { const q = this.by[id]; if (!q) return 0; const x = seg(t, q.start, q.end); return (EASES[q.ease] || Ease.inOutCubic)(x); }
+  // raw (linear) progress
+  raw(id, t) { const q = this.by[id]; return q ? seg(t, q.start, q.end) : 0; }
+  // which phase is playing
+  at(t) { return this.ph.find(p => t < p.end) || this.ph[this.ph.length - 1]; }
+}
+const TL = (fx, P) => new Timeline(fx, P);

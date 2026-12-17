@@ -1,39 +1,30 @@
 // Batch 1. Each effect re-creates one of Rowan's focus GIFs (number = position in the breakdown, notes/breakdown.md).
 "use strict";
 
-// #1 Power -> your -> pulse. Built the After Effects way: per-letter scale keyframes + Echo + spectral zoom smear + glow.
-FX.register({ id: "stretch-echo", name: "Stretch echo swap", from: "GIF #1", duration: 0.96,
-  desc: "Each line shoots up tall letter by letter, dragging stepped grey echoes, then explodes into a purple/green prism smear that cross-fades into the next line; the last line lands tall and white and eases back down.",
+// #1 Power -> your -> pulse. Built the After Effects way: per-letter scale keyframes + Echo + chromatic zoom blur + glow.
+FX.register({ id: "stretch-echo", name: "Stretch echo swap", from: "GIF #1", duration: 0.96, perLine: true,
+  desc: "Each line rests, shoots up tall letter by letter dragging stepped grey echoes, explodes into a purple/green prism smear and collapses into the next line.",
   look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 500, upper: false, text: "Power\nyour\npulse", size: 0.11 },
-  params: { tall: [1, 5, 3, 0.05, "how tall the letters stretch"], stagger: [0, 0.15, 0.05, 0.005, "delay between letters, left to right"], echoes: [0, 30, 16, 1, "number of grey trailing copies"], echoGap: [0.002, 0.03, 0.01, 0.001, "time between copies: bigger = more spread-out steps"], echoDecay: [0.5, 0.98, 0.86, 0.01, "how fast the copies fade"],
-    smear: [0, 5, 2.6, 0.01, "length of the colour smear"], redSpread: [0, 2, 0.85, 0.01, "colour split: red channel reach"], greenSpread: [0, 2, 0.45, 0.01, "green reach (less = more green near the core)"], blueSpread: [0, 2, 1.1, 0.01, "blue reach (with red = the purple edges)"], softness: [0, 60, 22, 1, "blur on the smear"], glow: [0, 2, 0.6, 0.01], stepFps: [0, 60, 25, 1, "0 = smooth, low = choppy like the GIF"] },
+  phases: [{ id: "rest", label: "word rests", dur: 0.14, ease: "linear" }, { id: "grow", label: "stretches up", dur: 0.08, ease: "snap" }, { id: "smear", label: "prism smear", dur: 0.08, ease: "smooth" }, { id: "out", label: "collapses", dur: 0.06, ease: "slow start" }],
+  params: { tall: [1, 5, 3, 0.05, "how tall the letters stretch"], stagger: [0, 0.6, 0.25, 0.01, "delay between letters, left to right"],
+    echoes: [0, 30, 16, 1, "number of grey trailing copies"], echoGap: [0.002, 0.03, 0.006, 0.001, "time between copies: bigger = more spread-out steps"], echoDecay: [0.5, 0.98, 0.86, 0.01, "how fast the copies fade"],
+    smear: [0, 5, 2.6, 0.01, "length of the colour smear"], redSpread: [0, 2, 0.85, 0.01, "colour split: red channel reach"], greenSpread: [0, 2, 0.45, 0.01, "green reach (less = more green near the core)"], blueSpread: [0, 2, 1.1, 0.01, "blue reach (with red = the purple edges)"],
+    softness: [0, 60, 22, 1, "blur on the smear"], glow: [0, 2, 0.6, 0.01, "glow"], stepFps: [0, 60, 25, 1, "0 = smooth, low = choppy like the GIF"] },
   render(E, P, t) {
-    const D = 0.96, N = Math.max(1, E.wordCount);
-    const q = x => P.stepFps > 0 ? Math.floor(x * P.stepFps + 1e-6) / P.stepFps : x;
-    const tt = q(((t % D) + D) % D), segLen = D / N;
-    const wNow = Math.min(N - 1, Math.floor(tt / segLen)), sNow = (tt - wNow * segLen) / segLen, last = wNow === N - 1;
-    // per-letter transform of line g.line at time tk (seconds in the loop)
+    const tl = TL(this, P), N = Math.max(1, E.wordCount), L1 = tl.D, D = L1 * N;
+    const tt = A.time(t, D, P.stepFps), wNow = Math.min(N - 1, Math.floor(tt / L1)), u = tt - wNow * L1;
+    const grow = (g, uu) => { const d = A.delay(g, P.stagger, "left") * tl.by.grow.dur; return tl.p("grow", uu - d); };
     const anim = (g, tk) => {
-      if (tk < 0) return { op: 0 }; const w = Math.min(N - 1, Math.floor(tk / segLen)); const s = (tk - w * segLen) / segLen;
-      const lag = g.li * P.stagger;                         // letters further right start later
-      if (g.line === w && w < N - 1) {
-        const grow = Ease.snap(seg(s, .12 + lag, .45 + lag)), collapse = Ease.inCubic(seg(s, .78, 1));
-        const sy = lerp(1, P.tall, grow) * lerp(1, .25, collapse); return { y: g.solo + (sy - 1) * g.chh * .18, x: -grow * g.cw * .15, sx: lerp(1, 1.1, grow), sy, op: 1 - collapse * .6 };
-      }
-      if (g.line === w && w === N - 1) {
-        const land = Ease.snap(seg(s, .2, .38)), settle = Ease.outCubic(seg(s, .5 + lag * .5, .95));
-        return { y: g.solo, sx: .92 + .08 * settle, sy: lerp(lerp(P.tall * .7, P.tall * 1.05, land), 1, settle), op: 1 };
-      }
-      return { op: 0 };
+      if (tk < 0) tk += D; const w = Math.min(N - 1, Math.floor(tk / L1)), uu = tk - w * L1;
+      if (g.line !== w) return { op: 0 };
+      const gr = grow(g, uu), col = tl.p("out", uu), sy = lerp(1, P.tall, gr) * lerp(1, .3, col);
+      return { y: g.solo + (sy - 1) * g.chh * .18, x: -gr * g.cw * .15, sx: lerp(1, 1.1, gr), sy, op: 1 - col * .7 };
     };
-    // 1. letters with Echo (grey stepped copies trail behind while they grow)
-    const growing = !last && sNow > .1 && sNow < .55;
-    const layer = E.letters(anim, tt, growing && P.echoes > 0 ? { n: P.echoes, dt: P.echoGap, decay: P.echoDecay, tint: k => { const v = 1 - .6 * k / P.echoes; return [v, v, v]; } } : null);
-    // 2. prism smear: vertical spectral zoom blur, strongest mid-move (where a stretch & smear is strongest)
-    const smearAmt = last ? P.smear * (1 - seg(sNow, .1, .3)) : P.smear * Ease.inOutCubic(seg(sNow, .38, .62)) * (1 - .5 * seg(sNow, .85, 1));
+    const echoing = tl.raw("grow", u) > 0 && tl.raw("smear", u) < 1;
+    const layer = E.letters(anim, tt, echoing && P.echoes > 0 ? { n: P.echoes, dt: P.echoGap, decay: P.echoDecay, tint: k => { const v = 1 - .6 * k / P.echoes; return [v, v, v]; } } : null);
+    const smearAmt = P.smear * (tl.p("smear", u) - .6 * tl.p("out", u)) + P.smear * .5 * (1 - tl.p("rest", u)) * (1 - tl.raw("grow", u)) * 0;
     let out = layer;
     if (smearAmt > 0.01) {
-      const cy = (E.box[1] + E.box[3]) / 2;
       const sm = F.chromaZoom(E, layer, [0.5, 0.5], smearAmt, [0.05, 1], [P.redSpread, P.greenSpread, P.blueSpread]);
       const soft = E.blur(F.dirBlur(E, sm, 90, P.softness * 3), P.softness * 0.4 * E.scale);
       out = F.add(E, soft, layer, 1 - Math.min(1, smearAmt));
@@ -46,14 +37,16 @@ FX.register({ id: "stretch-echo", name: "Stretch echo swap", from: "GIF #1", dur
 FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration: 1.8,
   desc: "A liquid lens swells through the word: inside it the letters melt pink with a violet glow, the word throbs, violet oval rings ripple out to the sides, then it settles clean.",
   look: { bg: "#000000", ink: "#e9e9ee", font: "Inter", weight: 500, upper: false, text: "Pulse", size: 0.28 },
+  phases: [{ id: "rest", label: "still", dur: 0.25, ease: "linear" }, { id: "swell", label: "lens swells", dur: 0.45, ease: "smooth" }, { id: "ripple", label: "ripples", dur: 0.5, ease: "smooth" },
+    { id: "settle", label: "settles", dur: 0.45, ease: "smooth" }, { id: "rest2", label: "still", dur: 0.25, ease: "linear" }],
   params: { bulge: [0, 2, 0.7, 0.01, "how much the liquid lens magnifies"], radius: [0.05, 0.8, 0.36, 0.005, "size of the liquid lens"], melt: [0, 60, 26, 1, "how much letters melt together inside the lens"], travel: [0, 1, 0.5, 0.01, "how far the lens moves across the word"], pink: "#ff9be6", violet: "#6c5cff", glow: [0, 2, 1, 0.01], rings: [0, 1, 0.8, 0.01, "brightness of the ripple rings"], stepFps: [0, 30, 10, 1] },
   render(E, P, t) {
-    const D = 1.8; let tt = ((t % D) + D) % D; if (P.stepFps > 0) tt = Math.floor(tt * P.stepFps) / P.stepFps; const s = tt / D;
-    const env = Ease.inOutCubic(seg(s, .06, .3)) * (1 - Ease.inOutCubic(seg(s, .55, .78)));
+    const tl = TL(this, P), tt = A.time(t, tl.D, P.stepFps), s = tt / tl.D;
+    const env = tl.p("swell", tt) * (1 - tl.p("settle", tt));
     const throb = 1 - .28 * env * (.5 + .5 * Math.sin(s * 30 - 1.2));
     const base = E.letters(g => ({ sx: throb, sy: throb }), tt);
     const [x0, y0, x1, y1] = E.box, cy = (y0 + y1) / 2;
-    const c = [lerp(x0, x1, .28 + P.travel * Ease.inOutCubic(seg(s, .08, .55))), cy];
+    const c = [lerp(x0, x1, .28 + P.travel * (tl.p("swell", tt) * .5 + tl.p("ripple", tt) * .5)), cy];
     const R = P.radius * (.45 + .7 * env);
     const bul = F.bulge(E, base, c, R, P.bulge * env);
     const melted = F.goo(E, bul, P.melt * env + .01, .42);
@@ -66,7 +59,7 @@ FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration
         o=vec4(col*a,a); }`, { uA: bul, uB: melted, uC: E.blur(melted, 7 * E.scale), uCen: c, uR: R * 1.2, uEnv: env, uPink: hex3(P.pink), uVio: hex3(P.violet) });
     // violet glow behind the melted part + oval rings travelling outward
     const glow = E.blur(E.run(`uniform vec3 uVio; void main(){ float a=texture(uA,vUv).a; o=vec4(uVio*a,a); }`, { uA: melted, uVio: hex3(P.violet) }), 34 * E.scale, null, 0.5);
-    const ringT = seg(s, .38, .78);
+    const ringT = tl.raw("ripple", tt) * .7 + tl.raw("settle", tt) * .3;
     const out = E.run(`uniform float uEnv,uG,uRings,uRT; uniform vec3 uVio; void main(){ vec4 L=texture(uA,vUv), G=min(texture(uB,vUv)*uG*uEnv*2.2,vec4(1));
         vec2 cc=vec2((uBox.x+uBox.z)*.5,(uBox.y+uBox.w)*.5); vec2 d=(vUv-cc)/vec2((uBox.z-uBox.x)*.62,(uBox.w-uBox.y)*1.2);
         float r=length(d); float side=smoothstep(.25,.75,abs(d.x)/max(r,1e-4));
@@ -77,23 +70,26 @@ FX.register({ id: "liquid-pulse", name: "Liquid pulse", from: "GIF #9", duration
     return F.out(E, E.blur(out, 0));
   } });
 
-// #25 ANCESTRA: letters scale up from a squashed line (eased) + horizontal directional blur while squashed + Bend on the ends + red glow
+// #25 ANCESTRA: letters scale up from a squashed line + horizontal directional blur while squashed + Bend on the ends + red glow
 FX.register({ id: "ember-streak", name: "Ember streak title", from: "GIF #25", duration: 7.3,
-  desc: "The title starts as a long red streak of light, opens vertically into glowing cream letters with the ends flaring up, holds, and collapses back into the streak.",
+  desc: "From darkness a red streak of light fades in, opens vertically into glowing cream letters with the ends flaring up, holds, then closes back into the streak and fades out.",
   look: { bg: "#0b0507", ink: "#ffe6cf", font: "Syne", weight: 700, upper: true, text: "ANCESTRA", size: 0.15, tracking: 0.06 },
-  params: { openAt: [0.02, 0.4, 0.22, 0.005, "when the title finishes opening (share of the loop)"], closeAt: [0.5, 0.98, 0.8, 0.005, "when it starts closing"], streak: [0, 1600, 900, 1, "length of the light streak when closed"], streakWidth: [1, 4, 2.6, 0.01], flare: [0, 0.2, 0.05, 0.001, "how much the ends curl up"], glow: [0, 3, 1.2, 0.01], wobble: [0, 0.6, 0.18, 0.005, "liquid wobble while it opens and as a streak"], red: "#d0142c", core: [0, 1, 0.85, 0.01] },
+  phases: [{ id: "dark", label: "darkness", dur: 0.6, ease: "linear" }, { id: "appear", label: "streak appears", dur: 0.9, ease: "smooth" }, { id: "open", label: "opens", dur: 1.1, ease: "smooth" },
+    { id: "hold", label: "hold", dur: 2.6, ease: "linear" }, { id: "close", label: "closes", dur: 0.9, ease: "smooth" }, { id: "vanish", label: "streak fades", dur: 0.8, ease: "smooth" }, { id: "dark2", label: "darkness", dur: 0.4, ease: "linear" }],
+  params: { streak: [0, 1600, 900, 1, "length of the light streak when closed"], streakWidth: [1, 4, 2.6, 0.01, "how wide the letters spread when closed"], flare: [0, 0.2, 0.05, 0.001, "how much the ends curl up while opening"],
+    wobble: [0, 0.6, 0.18, 0.005, "liquid wobble while it opens and as a streak"], glow: [0, 3, 1.2, 0.01, "glow strength"], red: "#d0142c", core: [0, 1, 0.85, 0.01, "how cream (vs red) the letters are"] },
   render(E, P, t) {
-    const D = 7.3, tt = A.time(t, D), s = tt / D;
-    const open = Ease.inOutCubic(seg(s, P.openAt * .4, P.openAt)) * (1 - Ease.inOutCubic(seg(s, P.closeAt, Math.min(.999, P.closeAt + (1 - P.closeAt) * .8))));
-    const closed = 1 - open;
-    const sy = Math.max(.12, open); const wx = 1 + closed * (P.streakWidth - 1); const letters = E.letters(g => ({ x: (g.u - .5) * (wx - 1), sx: wx, sy, op: Math.min(8, .9 / sy) }), tt);
+    const tl = TL(this, P), tt = A.time(t, tl.D);
+    const vis = tl.p("appear", tt) * (1 - tl.p("vanish", tt)), open = tl.p("open", tt) * (1 - tl.p("close", tt)), closed = 1 - open;
+    const sy = Math.max(.12, open), wx = 1 + closed * (P.streakWidth - 1);
+    const letters = E.letters(g => ({ x: (g.u - .5) * (wx - 1), sx: wx, sy, op: Math.min(8, .9 / sy) * vis }), tt);
     let L = E.blur(F.dirBlur(E, letters, 0, P.streak * Math.pow(closed, 1.5)), 34 * closed * E.scale);
     L = F.fade(E, L, 1 + Math.pow(closed, 1.5) * P.streak / 1600);
     L = F.displace(E, L, P.wobble * (4 * open * (1 - open) + .35 * closed), 3, tt, .8);
     L = F.bend(E, L, P.flare * 4 * open * (1 - open), 6);
     const red = hex3(P.red);
     const halo = F.tint(E, E.blur(L, (26 + 40 * closed) * E.scale, null, 0.5), red);
-    const core = F.fade(E, F.tint(E, E.blur(L, 8 * closed * E.scale), mix3(hex3(E.inkHex || "#ffe6cf"), red, closed * (1 - P.core) + closed * .5), 1), .3 + .7 * open);
+    const core = F.fade(E, F.tint(E, E.blur(L, 8 * closed * E.scale), mix3(E.ink, red, closed * (1 - P.core) + closed * .5), 1), .3 + .7 * open);
     const out = E.run(`uniform float uG,uCl; void main(){ vec4 h=texture(uA,vUv)*uG, c=texture(uB,vUv); vec3 col=c.rgb+h.rgb*(1.-c.a*.6)+h.rgb*uCl*.8; float a=clamp(c.a+h.a*.9,0.,1.); col=min(col,vec3(a)); o=vec4(col,a); }`,
       { uA: halo, uB: core, uG: P.glow * (1 + closed), uCl: closed });
     return F.out(E, out);
@@ -184,38 +180,44 @@ FX.register({ id: "thermal", name: "Thermal camera", from: "heat map picks", dur
         o = uTransparent>.5 ? vec4(c*al,al) : vec4(c,1.); }`, { uA: g1, uB: g2, uCore: P.core, uGrain: P.grain, uBlooms: P.blooms, uMap: ["inferno", "turbo", "jet", "ice"].indexOf(P.map), uGain: P.gain });
   } });
 
-// heat-map picks: eye tracking
-FX.register({ id: "gaze-heatmap", name: "Eye-tracking heatmap", from: "heat map picks", duration: 3.2,
-  desc: "Gaze fixations land one by one in reading order: the text is sharp only where it was looked at, a jet heatmap builds up, numbered fixation circles joined by saccade lines.",
+// heat-map picks: eye tracking. Fixations (random walk through the text, new path every loop if you want), Gaussian heat, jet colour map
+FX.register({ id: "gaze-heatmap", name: "Eye-tracking heatmap", from: "heat map picks", duration: 3.4,
+  desc: "Gaze lands on the text one fixation at a time; the text is only sharp where it was looked at and an eye-tracking heatmap builds up, then everything fades and a new path starts.",
   look: { bg: "#000000", ink: "#ffffff", font: "Anton", weight: 400, upper: true, text: "ETERNAL\nHUNGER", size: 0.25 },
-  params: { fixations: [1, 16, 7, 1], radius: [0.02, 0.3, 0.06, 0.005], blurRest: [0, 40, 16, 1], dimRest: [0, 1, 0.5, 0.01], heat: [0, 1, 0.6, 0.01], path: ["on", "off"], map: ["jet", "inferno", "turbo"], order: ["reading", "random"] },
-  render(E, P) {
-    const N = P.fixations, pts = [];
-    const r = (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(E.seed * 997 + 13);
-    const [x0, y0, x1, y1] = E.box;
-    for (let i = 0; i < N; i++) pts.push([x0 + (x1 - x0) * (0.06 + 0.88 * r()), y0 + (y1 - y0) * (0.12 + 0.76 * r()), 0.6 + 0.8 * r()]);
-    if (P.order === "reading") { const rows = Math.max(1, E.wordCount), rh = (y1 - y0) / rows; pts.sort((a, b) => (Math.floor((y1 - a[1]) / rh) - Math.floor((y1 - b[1]) / rh)) || a[0] - b[0]); }
-    const flat = new Array(48).fill(0); pts.forEach((p, i) => { flat[i * 3] = p[0]; flat[i * 3 + 1] = p[1]; flat[i * 3 + 2] = p[2]; });
+  phases: [{ id: "look", label: "looking", dur: 2.4, ease: "linear" }, { id: "hold", label: "hold", dur: 0.5, ease: "linear" }, { id: "fade", label: "fade out", dur: 0.6, ease: "smooth" }],
+  params: { fixations: [1, 24, 8, 1, "how many places the eye lands"], randomness: [0, 1, 0.6, 0.01, "0 = reads left to right, 1 = jumps around anywhere"],
+    newPath: ["every loop", "always the same"], radius: [0.02, 0.3, 0.06, 0.005, "size of each hot spot"], sizeVary: [0, 1, 0.6, 0.01, "some looks last longer (bigger spots)"],
+    blurRest: [0, 40, 16, 1, "blur on the parts not looked at"], dimRest: [0, 1, 0.5, 0.01, "darken the parts not looked at"], heat: [0, 1, 0.6, 0.01, "heatmap colour strength"],
+    map: ["jet", "inferno", "turbo"], markers: ["none", "dots", "dots + lines"] },
+  render(E, P, t) {
+    const tl = TL(this, P), tt = A.time(t, tl.D), loop = P.newPath === "every loop" ? Math.floor(t / tl.D) : 0;
+    const N = P.fixations, pts = [], r = (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(E.seed * 997 + 13 + loop * 7919);
+    const [x0, y0, x1, y1] = E.box, rows = Math.max(1, E.wordCount), rh = (y1 - y0) / rows;
+    for (let i = 0; i < N; i++) {
+      // reading order: march along rows left to right, then randomness pulls each look anywhere in the text
+      const f = (i + .5) / N, row = Math.min(rows - 1, Math.floor(f * rows)), fx = (f * rows) % 1;
+      const rx = x0 + (x1 - x0) * (0.05 + .9 * fx), ry = y1 - rh * (row + .5);
+      const ax = x0 + (x1 - x0) * r(), ay = y0 + (y1 - y0) * r();
+      pts.push([lerp(rx, ax, P.randomness) + (r() - .5) * .02, lerp(ry, ay, P.randomness) + (r() - .5) * .02, 1 + (r() - .5) * 1.6 * P.sizeVary]);
+    }
+    const flat = new Array(72).fill(0); pts.forEach((p, i) => { flat[i * 3] = p[0]; flat[i * 3 + 1] = p[1]; flat[i * 3 + 2] = p[2]; });
     const bl = E.blur(E.run(`void main(){o=vec4(txt(vUv));}`), P.blurRest * E.scale);
-    return E.run(`uniform float uF[48]; uniform float uN,uR,uDim,uHeat,uPath,uMap;
-      float seg(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
-      void main(){ vec2 ar=aspect(); float shown=uP*1.15*uN; float heat=0.; float path=0.;
-        vec2 prev=vec2(-1);
-        for(int i=0;i<16;i++){ float fi=float(i); if(fi>=uN) break; float a=clamp(shown-fi,0.,1.); if(a<=0.) break;
-          vec2 c=vec2(uF[i*3],uF[i*3+1]); float s=uF[i*3+2]; float d=length((vUv-c)*ar);
-          float R=uR*s; heat+=a*exp(-d*d/(2.*R*R*.35));
-          if(uPath>.5){ float cr=(.012+.012*s); path=max(path,a*smoothstep(.0025,.0,abs(d-cr)));
-            if(prev.x>=0.) path=max(path,a*.8*smoothstep(.002,.0,seg(vUv*ar,prev*ar,c*ar))*step(cr,d)); }
+    const shown = tl.raw("look", tt) * N * 1.08, fade = 1 - tl.p("fade", tt);
+    return E.run(`uniform float uF[72]; uniform float uN,uR,uDim,uHeat,uMk,uMap,uShown,uFade;
+      float seg2(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h);}
+      void main(){ vec2 ar=aspect(); float heat=0., mk=0.; vec2 prev=vec2(-1);
+        for(int i=0;i<24;i++){ float fi=float(i); if(fi>=uN) break; float a=clamp(uShown-fi,0.,1.); if(a<=0.) break; a=a*a*(3.-2.*a);
+          vec2 c=vec2(uF[i*3],uF[i*3+1]); float s=uF[i*3+2]; float d=length((vUv-c)*ar); float R=uR*s;
+          heat+=a*exp(-d*d/(2.*R*R*.35));
+          if(uMk>.5){ float cr=.006+.006*s; mk=max(mk,a*smoothstep(.003,.0,d-cr));
+            if(uMk>1.5&&prev.x>=0.) mk=max(mk,a*.7*smoothstep(.0018,.0,seg2(vUv*ar,prev*ar,c*ar))); }
           prev=c; }
-        heat=clamp(heat,0.,1.);
-        float sharp=txt(vUv), soft=texture(uA,vUv).a;
-        float look=smoothstep(.05,.5,heat);
+        heat=clamp(heat,0.,1.)*uFade; mk*=uFade;
+        float sharp=txt(vUv), soft=texture(uA,vUv).a, look=smoothstep(.05,.5,heat);
         float tx=mix(soft*(1.-uDim), sharp, look);
-        vec3 hc = uMap<.5?jet(heat):uMap<1.5?inferno(heat):turbo(heat);
-        float ha=uHeat*smoothstep(.08,.55,heat);
-        vec3 col=mix(uInk*tx, hc, ha*.85); float al=clamp(max(tx,ha),0.,1.);
-        col=mix(col,vec3(1),path); al=max(al,path);
-        o=outc(col/max(al,.001),al); }`, { uA: bl, uF: flat, uN: N, uR: P.radius, uDim: P.dimRest, uHeat: P.heat, uPath: P.path === "on" ? 1 : 0, uMap: ["jet", "inferno", "turbo"].indexOf(P.map) });
+        vec3 hc=uMap<.5?jet(heat):uMap<1.5?inferno(heat):turbo(heat); float ha=uHeat*smoothstep(.08,.55,heat);
+        vec3 col=mix(uInk*tx,hc,ha*.85); float al=clamp(max(tx,ha),0.,1.); col=mix(col,vec3(1),mk); al=max(al,mk);
+        o=outc(col/max(al,.001),al); }`, { uA: bl, uF: flat, uN: N, uR: P.radius, uDim: P.dimRest, uHeat: P.heat, uMk: ["none", "dots", "dots + lines"].indexOf(P.markers), uMap: ["jet", "inferno", "turbo"].indexOf(P.map), uShown: shown, uFade: fade });
   } });
 
 // #14 red ellipse window

@@ -26,11 +26,11 @@ let dirtyLayout = true;
 function size(short) { const [a, b] = ASPECTS[S.aspect]; return a < b ? [short, Math.round(short * b / a)] : [Math.round(short * a / b), short]; }
 function apply(short) {
   const [w, h] = size(short); E.setSize(w, h);
-  E.ink = hex3(S.ink); E.inkHex = S.ink; E.bg = hex3(S.bg); E.transparent = S.transparent; E.seed = S.seed; E.scale = Math.min(w, h) / 1080;
+  E.ink = hex3(S.ink); E.inkHex = S.ink; E.atlasScale = (FX.byId[S.effect] || {}).atlasScale || 1; E.bg = hex3(S.bg); E.transparent = S.transparent; E.seed = S.seed; E.scale = Math.min(w, h) / 1080;
   E.layout({ text: S.text || " ", font: S.font, weight: S.weight, italic: S.italic, size: S.size, leading: S.leading, tracking: S.tracking, upper: S.upper, margin: S.margin, offsetY: S.offsetY });
   E.clearPrev();
 }
-const fxDur = () => (FX.byId[S.effect].duration || 3) / S.speed;
+const fxDur = () => { const fx = FX.byId[S.effect]; const D = fx.phases ? TL(fx, P()).D * (fx.perLine ? Math.max(1, E.wordCount || 1) : 1) : (fx.duration || 3); return D / S.speed; };
 function renderAt(t) { const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
 
 // ---------- UI ----------
@@ -61,7 +61,7 @@ function selectFx(id, keepLook) {
   S.effect = id; const fx = FX.byId[id];
   if (!keepLook && fx.look) { const { text, ...rest } = fx.look; Object.assign(S, rest); if (!S.ownText && text) S.text = text; $("txt").value = S.text; } // the GIF's colours/font; your text stays once you've typed
   renderList(); renderParams(); renderGlobals(); dirtyLayout = true; t0 = performance.now(); E.clearPrev?.(); writeHash();
-  $("fxname").textContent = fx.name; $("fxdesc").textContent = fx.desc || "";
+  $("fxname").textContent = fx.name; $("fxdesc").textContent = fx.desc || ""; tlSel = null; renderTimeline();
 }
 function renderParams() {
   const fx = FX.byId[S.effect], cur = P();
@@ -96,7 +96,7 @@ function loop(now) {
     if (dirtyLayout) { try { apply(S.preview); } catch (e) { msg(e.message); } dirtyLayout = false; }
     if (playing) tNow = (now - t0) / 1000;
     try { renderAt(tNow); } catch (e) { console.error(e); msg(e.message); playing = false; }
-    const D = fxDur(); $("scrub").value = Math.round(((tNow % D) / D) * 1000); $("tc").textContent = (tNow % D).toFixed(2) + " / " + D.toFixed(2) + "s";
+    const D = fxDur(); $("scrub").value = Math.round(((tNow % D) / D) * 1000); $("tc").textContent = (tNow % D).toFixed(2) + " / " + D.toFixed(2) + "s"; playhead();
   }
   requestAnimationFrame(loop);
 }
@@ -110,7 +110,7 @@ $("copylink").onclick = async () => { writeHash(); clearTimeout(hashTimer); hist
   try { await navigator.clipboard.writeText(location.href); msg("Link copied. Paste it to Claude and it renders exactly this."); } catch (e) { msg("Copy failed: the link is in the address bar."); } };
 $("copyjson").onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(shareState())); msg("Settings copied as JSON."); } catch (e) { msg("Copy failed."); } };
 $("rand").onclick = () => { const fx = FX.byId[S.effect], cur = {}; for (const [k, s] of Object.entries(fx.params || {})) if (Array.isArray(s) && typeof s[0] === "number") cur[k] = +(s[0] + Math.random() * (s[1] - s[0])).toFixed(3); S.params[S.effect] = { ...P(), ...cur }; renderParams(); writeHash(); };
-$("reset").onclick = () => { delete S.params[S.effect]; selectFx(S.effect); };
+$("reset").onclick = () => { delete S.params[S.effect]; selectFx(S.effect); renderTimeline(); };
 
 // ---------- export ----------
 function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
@@ -155,3 +155,36 @@ window.headless = {
   selectFx(S.effect, fromHash);
   requestAnimationFrame(loop);
 })();
+
+// ---------- phase timeline strip ----------
+const PH_COL = ["#3b3b44", "#b8321f", "#7a3fd1", "#1f7a6b", "#a5781a", "#2e5fb8", "#8a2f63", "#4b6b1f"];
+let tlSel = null;
+function curveSVG(name) { const f = EASES[name]; let d = ""; for (let i = 0; i <= 24; i++) { const x = i / 24, y = Math.max(-.2, Math.min(1.25, f(x))); d += (i ? "L" : "M") + (2 + x * 24).toFixed(1) + " " + (16 - y * 13).toFixed(1); }
+  return `<svg viewBox="0 0 28 18"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`; }
+function renderTimeline() {
+  const fx = FX.byId[S.effect], wrap = $("tlwrap");
+  if (!fx.phases) { wrap.style.display = "none"; return; } wrap.style.display = "";
+  const tl = TL(fx, P()); const box = $("tl");
+  box.innerHTML = tl.ph.map((p, i) => `<div class="seg${tlSel === p.id ? " sel" : ""}" data-id="${p.id}" style="width:${p.dur / tl.D * 100}%;background:${PH_COL[i % PH_COL.length]}"><b>${p.label}</b><span>${p.dur.toFixed(2)}s · ${p.ease}</span>${i < tl.ph.length - 1 || true ? '<div class="grip" data-id="' + p.id + '"></div>' : ""}</div>`).join("") + '<div id="ph"></div>';
+  $("tlTotal").textContent = (fx.perLine ? `${tl.D.toFixed(2)}s per line × ${E.wordCount || 1} lines` : `loop ${tl.D.toFixed(2)}s`);
+  box.querySelectorAll(".seg").forEach(el => el.onclick = e => { if (e.target.classList.contains("grip")) return; tlSel = tlSel === el.dataset.id ? null : el.dataset.id; renderTimeline(); });
+  box.querySelectorAll(".grip").forEach(g => g.onpointerdown = e => {
+    e.preventDefault(); e.stopPropagation(); const id = g.dataset.id, start = e.clientX, d0 = tl.by[id].dur, pxPerSec = box.clientWidth / tl.D;
+    g.setPointerCapture(e.pointerId);
+    g.onpointermove = ev => { const v = Math.max(0.02, d0 + (ev.clientX - start) / pxPerSec); setPh("t:" + id, +v.toFixed(3)); };
+    g.onpointerup = () => { g.onpointermove = null; renderTimeline(); };
+  });
+  const ed = $("tlEdit");
+  if (!tlSel || !tl.by[tlSel]) { ed.innerHTML = `<span>Tip: the loop flows best when it starts and ends on the same calm part.</span>`; return; }
+  const p = tl.by[tlSel];
+  ed.innerHTML = `<b style="color:#fff">${p.label}:</b> speed curve ` + Object.keys(EASES).map(n => `<button data-e="${n}" class="${n === p.ease ? "on" : ""}" title="${n}">${curveSVG(n)}${n}</button>`).join("") +
+    ` <label style="margin-left:6px">length <input type="number" id="phLen" step="0.05" min="0.02" value="${p.dur.toFixed(2)}" style="width:64px;background:#0b0b0d;border:1px solid var(--line);border-radius:6px;padding:3px 5px"> s</label>`;
+  ed.querySelectorAll("button").forEach(b => b.onclick = () => { setPh("e:" + p.id, b.dataset.e); renderTimeline(); });
+  $("phLen").onchange = e => { setPh("t:" + p.id, Math.max(0.02, +e.target.value)); renderTimeline(); };
+}
+function setPh(k, v) { (S.params[S.effect] = S.params[S.effect] || {})[k] = v; writeHash(); const tl = TL(FX.byId[S.effect], P());
+  // live-resize without rebuilding the DOM
+  const box = $("tl"); tl.ph.forEach(p => { const el = box.querySelector(`.seg[data-id="${p.id}"]`); if (el) { el.style.width = p.dur / tl.D * 100 + "%"; el.querySelector("span").textContent = `${p.dur.toFixed(2)}s · ${p.ease}`; } });
+  $("tlTotal").textContent = `loop ${tl.D.toFixed(2)}s`; }
+function playhead() { const fx = FX.byId[S.effect]; if (!fx.phases) return; const ph = $("ph"); if (!ph) return;
+  const D = fxDur(), N = fx.perLine ? Math.max(1, E.wordCount || 1) : 1, x = ((tNow % D) / D * N) % 1; ph.style.left = (x * 100) + "%"; }

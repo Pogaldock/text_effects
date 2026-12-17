@@ -1,0 +1,165 @@
+// Batch 2. Same building blocks: E.letters (per-letter animator + echo), F.* filters, A.* timing helpers.
+"use strict";
+
+// #2 MIRA: a sequence of filter "moods" on one word: directional blur, noise erosion + splatter, glow, outline, blob, mosaic
+FX.register({ id: "ink-erosion", name: "Ink erosion", from: "GIF #2", duration: 3.36,
+  desc: "The word cycles through states: smeared sideways, eaten by spiky ink erosion and splatter, clean, glowing, hollow outline, a gooey blob, then breaks into pixel blocks.",
+  look: { bg: "#000000", ink: "#8af06c", font: "Space Grotesk", weight: 700, upper: true, text: "MIRA", size: 0.3 },
+  params: { smear: [0, 300, 120, 1, "sideways blur at the start"], erosion: [0, 1.2, 0.55, 0.01, "how spiky the ink edges get"], splatter: [0, 1, 0.45, 0.01, "how far the burst throws ink"], grain: [10, 120, 45, 1, "size of the erosion texture (bigger = finer)"], blob: [0, 80, 40, 1, "how gooey the blob state gets"], blocks: [2, 40, 14, 1, "pixel block size at the end"], stepFps: [0, 30, 25, 1, "0 = smooth, low = choppy"] },
+  render(E, P, t) {
+    const D = 3.36, tt = A.time(t, D, P.stepFps), s = tt / D;
+    let L = E.letters(() => ({}), tt);
+    const hb = A.env(seg(s, .05, .2), .4, .6);
+    if (hb > 0) L = F.dirBlur(E, L, 0, P.smear * hb);
+    const er = A.env(seg(s, .18, .44), .35, .75);
+    if (er > 0) { const burst = Math.exp(-Math.pow((s - .34) * 18, 2)); L = F.displace(E, L, P.splatter * burst, 6, tt * 3, 1); L = F.erode(E, L, 6 + 10 * er, P.erosion * er, P.grain, tt * 2); }
+    const gl = A.env(seg(s, .46, .58), .3, .7);
+    const ol = seg(s, .58, .7) > 0 && s < .7 ? 1 : 0;
+    if (ol) L = F.outline(E, L, 10);
+    const bl = A.env(seg(s, .7, .84), .35, .7);
+    if (bl > 0) { L = F.displace(E, L, .25 * bl, 2.5, tt, .4); L = F.goo(E, L, P.blob * bl + .1, .35); }
+    const mo = A.env(seg(s, .85, 1), .3, .8);
+    if (mo > 0) L = F.mosaic(E, L, P.blocks * mo, mo, Math.floor(tt * 25));
+    L = F.colour(E, L, E.ink);
+    if (gl > 0) L = F.glow(E, F.dirBlur(E, L, 0, 60 * gl), 30, 1.4 * gl, E.ink);
+    return F.out(E, L);
+  } });
+
+// #8 outline <-> blob: stroke width on the text's distance field, two rows out of phase, jagged with noise
+FX.register({ id: "outline-blob", name: "Outline to blob", from: "GIF #8", duration: 2.0,
+  desc: "Jagged hollow outlines inflate into solid black blobs, collapse into a flat bar and deflate back to thin outlines; each row runs out of phase. Choppy 10fps.",
+  look: { bg: "#cbcbcb", ink: "#000000", font: "Rubik Mono One", weight: 400, upper: true, text: "BLOB\nBLOB", size: 0.2, leading: 1.6 },
+  params: { stroke: [0.5, 10, 2.5, 0.1, "thin outline width"], inflate: [0, 60, 26, 0.5, "how fat the blob gets"], jag: [0, 30, 9, 0.5, "jagged edges"], jagScale: [2, 60, 18, 1, "size of the jags"], flat: [0, 1, 0.7, 0.01, "squash into a flat bar"], phase: [0, 1, 0.5, 0.01, "offset between rows"], stepFps: [0, 30, 10, 1, "0 = smooth, low = choppy"] },
+  render(E, P, t) {
+    const D = 2, tt = A.time(t, D, P.stepFps);
+    return F.out(E, E.run(`uniform float uT,uStroke,uInf,uJag,uJs,uFlat,uPh;
+      void main(){ float rows=max(1.,uWordCount); float h=(uBox.w-uBox.y)/rows; float ri=clamp(floor((uBox.w-vUv.y)/h),0.,rows-1.);
+        float s=fract(uT/2.+ri*uPh);
+        float grow=smoothstep(.0,.35,s)*(1.-smoothstep(.55,.9,s)); float flt=smoothstep(.3,.45,s)*(1.-smoothstep(.5,.62,s))*uFlat;
+        float cy=uBox.w-(ri+.5)*h; vec2 q=vec2(vUv.x,(vUv.y-cy)*(1.+flt*3.)+cy);
+        float d=sdf(q)/uScale; d+=(noise(q*uRes/uJs*uScale)-.5)*uJag;
+        float w=mix(uStroke,uInf,grow); float fill=smoothstep(.5,.7,grow);
+        float outline=smoothstep(1.,-1.,abs(d)-w); float solid=smoothstep(1.,-1.,d-w);
+        float a=mix(outline,solid,fill); o=vec4(uInk*a,a); }`, { uT: tt, uStroke: P.stroke, uInf: P.inflate, uJag: P.jag, uJs: P.jagScale, uFlat: P.flat, uPh: P.phase }));
+  } });
+
+// #24 SPIRITED: letters pop in (outBack, staggered, random tilt), scatter and pile, then shrink to dots; merged with goo and shaded with Inflate
+FX.register({ id: "puff-burst", name: "Puff burst", from: "GIF #24", duration: 5.8,
+  desc: "Puffy inflated letters pop out of a dot one by one, tumble into a pile, hold, then shrink back into dots and vanish.",
+  look: { bg: "#c4766a", ink: "#ff19d6", font: "Unbounded", weight: 900, upper: true, text: "SPIRITED", size: 0.17 },
+  params: { rim: "#9e0024", puff: [4, 60, 22, 1, "how inflated the letters look"], merge: [0, 30, 8, 1, "letters melt into each other"], scatter: [0, 1, 0.55, 0.01, "how far letters tumble"], tilt: [0, 60, 26, 1, "random tilt (degrees)"], stagger: [0, 0.6, 0.3, 0.01, "delay between letters"], gloss: [0, 2, 1, 0.01, "shine"] },
+  render(E, P, t) {
+    const D = 5.8, tt = A.time(t, D), s = tt / D;
+    const anim = g => { const d = A.delay(g, P.stagger, "random");
+      const pop = Ease.outBack(seg(s, .1 + d * .5, .3 + d * .5), 2.2), out = Ease.inCubic(seg(s, .78 + d * .2, .95 + d * .05));
+      const r1 = rnd(g.k, 1) - .5, r2 = rnd(g.k, 2) - .5, sc = pop * (1 - out) + .0001;
+      return { x: r1 * P.scatter * .12 * pop * (1 - out * .5), y: r2 * P.scatter * .1 * pop - (g.line - (g.lineCount - 1) / 2) * 0, rot: (rnd(g.k, 4) - .5) * 2 * P.tilt * Math.PI / 180 * pop, sx: sc, sy: sc, op: sc > .02 ? 1 : 0 }; };
+    let L = E.letters(anim, tt);
+    if (P.merge > 0) L = F.goo(E, L, P.merge, .5);
+    L = F.inflate(E, L, P.puff, E.ink, hex3(P.rim), [-.4, .6], P.gloss, 0);
+    return F.out(E, L);
+  } });
+
+// #7 slice morph: the glyph is cut into irregular blocks that slide apart and re-assemble into the next line
+FX.register({ id: "slice-morph", name: "Slice morph", from: "GIF #7", duration: 5.37,
+  desc: "Each character breaks into irregular slabs that slide and swap, re-assembling into the next line of your text.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Rubik Mono One", weight: 400, upper: true, text: "2\n0\n?\nJ", size: 0.55 },
+  params: { cells: [2, 24, 7, 1, "how many slabs across"], shift: [0, 0.3, 0.09, 0.005, "how far slabs slide"], hold: [0, 0.8, 0.45, 0.01, "time each character rests"], rough: [0, 1, 0.6, 0.01, "irregular slab sizes"] },
+  render(E, P, t) {
+    const D = 5.37, tt = A.time(t, D), N = Math.max(1, E.wordCount), c = A.wordCycle(tt, D, N);
+    return F.out(E, E.run(`uniform float uA0,uB0,uS,uCells,uShift,uHold,uRough;
+      void main(){ float k=smoothstep(uHold,1.,uS); float env=sin(k*PI);
+        vec2 g=vUv*vec2(uCells,uCells*1.4); vec2 id=floor(g+vec2(hash1(floor(g.y)*3.7)*uRough,0.));
+        float r1=hash(id+3.1), r2=hash(id+9.7), sw=hash(id+1.3);
+        vec2 off=(vec2(r1,r2)-.5)*uShift*env*vec2(1.,.6);
+        float useB=step(sw*.8+.1,k);
+        vec2 q=vUv+off; float a=mix(word(q,uA0),word(q,uB0),useB);
+        o=vec4(uInk*a,a); }`, { uA0: c.w, uB0: (c.w + 1) % N, uS: c.s, uCells: P.cells, uShift: P.shift, uHold: P.hold, uRough: P.rough }));
+  } });
+
+// #29 kick: wobbly handwritten word with a glossy iridescent gel bevel
+FX.register({ id: "gel-stroke", name: "Wet gel", from: "GIF #29", duration: 2.4,
+  desc: "A handwritten word made of wet, glossy gel with oily rainbow highlights, wobbling like liquid.",
+  look: { bg: "#3a3a3c", ink: "#55664f", font: "Pinyon Script", weight: 400, upper: false, text: "kick", size: 0.42 },
+  params: { wobble: [0, 0.4, 0.08, 0.005, "liquid wobble"], wobbleScale: [0.5, 10, 3, 0.1, "size of the wobble"], thickness: [0, 30, 12, 0.5, "makes the strokes fatter"], bevel: [2, 30, 6, 0.5, "how rounded the gel looks"], gloss: [0, 3, 1.6, 0.01, "shine"], rainbow: [0, 1, 0.8, 0.01, "oily colours in the highlights"] },
+  render(E, P, t) {
+    const D = 2.4, tt = A.time(t, D);
+    let L = E.letters(() => ({}), tt);
+    L = F.displace(E, L, P.wobble, P.wobbleScale, tt * 2.5, .6);
+    if (P.thickness > 0) L = F.goo(E, L, P.thickness, .18);
+    const shaded = F.inflate(E, L, P.bevel, E.ink, [0, 0, 0], [-.5, .6], P.gloss, 1);
+    const plain = F.inflate(E, L, P.bevel, E.ink, [0, 0, 0], [-.5, .6], P.gloss, 0);
+    return F.out(E, E.run(`uniform float uK; void main(){ o=mix(texture(uB,vUv),texture(uA,vUv),uK); }`, { uA: shaded, uB: plain, uK: P.rainbow }));
+  } });
+
+// #31 E: horizontal scan-slices shift sideways with halftone breakup while the character swaps to the next line
+FX.register({ id: "scanline-swap", name: "Scanline swap", from: "GIF #31", duration: 4.34,
+  desc: "The letter is sliced into horizontal scanlines that shear sideways, breaking up into halftone, and it swaps into the next character of your text.",
+  look: { bg: "#e4e4e4", ink: "#111111", font: "DM Serif Display", weight: 400, upper: false, text: "E\n€\nƐ", size: 0.5 },
+  params: { lines: [10, 200, 70, 1, "number of slices"], shear: [0, 0.4, 0.12, 0.005, "how far slices slide"], stretch: [0, 1, 0.35, 0.01, "vertical stretch during the swap"], dots: [2, 30, 7, 0.5, "halftone dot size"], hold: [0, 0.8, 0.4, 0.01, "rest time per character"], stepFps: [0, 30, 14, 1, "0 = smooth, low = choppy"] },
+  render(E, P, t) {
+    const D = 4.34, tt = A.time(t, D, P.stepFps), N = Math.max(1, E.wordCount), c = A.wordCycle(tt, D, N);
+    const L = E.run(`uniform float uA0,uB0,uS,uLines,uShear,uStr,uHold,uT;
+      void main(){ float k=smoothstep(uHold,1.,uS); float env=sin(k*PI);
+        float row=floor(vUv.y*uLines); float r=hash1(row*1.37+floor(uT*14.)); float dx=pow(r,3.)*uShear*env*(hash1(row)>.5?1.:-.4);
+        float cy=.5; vec2 q=vec2(vUv.x-dx,(vUv.y-cy)/(1.+uStr*env*(1.+r))+cy);
+        float a=mix(word(q,uA0),word(q,uB0),step(.5,k+ (r-.5)*.3*env));
+        float broken=step(.35,abs(dx)/max(uShear*.5,1e-4))*env;
+        o=vec4(vec3(1)*a,a*(1.-broken*.0)) ; o.g=broken; }`, { uA0: c.w, uB0: (c.w + 1) % N, uS: c.s, uLines: P.lines, uShear: P.shear, uStr: P.stretch, uHold: P.hold, uT: tt });
+    // halftone only where slices broke away
+    const ht = F.halftone(E, L, P.dots, 45, 1);
+    return F.out(E, E.run(`void main(){ vec4 a=texture(uA,vUv), h=texture(uB,vUv); float br=a.g; float al=mix(a.a,h.a,br); o=vec4(uInk*al,al); }`, { uA: L, uB: ht }));
+  } });
+
+// #4 extrude: spatial echo = extrusion. Copies stacked in depth (scaled toward the camera), red-lit sides, pink front, camera push + spin
+FX.register({ id: "extrude-fly", name: "Extrude fly-through", from: "GIF #4", duration: 5.2,
+  desc: "Thick 3D-extruded letters lit red; the camera pushes in close along the bevels, then pulls back while the block turns.",
+  look: { bg: "#000000", ink: "#f5b6b2", font: "Archivo Black", weight: 400, upper: true, text: "NO", size: 0.42 },
+  params: { depth: [2, 40, 22, 1, "extrusion depth (copies)"], depthScale: [0, 0.1, 0.022, 0.001, "perspective between depth slices"], push: [1, 8, 3.2, 0.05, "how close the camera gets"], turn: [0, 1, 0.45, 0.01, "how much the block turns"], side: "#ff2414", glow: [0, 2, 0.8, 0.01, "red glow"] },
+  render(E, P, t) {
+    const D = 5.2, tt = A.time(t, D), s = tt / D;
+    const push = 1 + (P.push - 1) * Ease.inOutCubic(1 - seg(s, .2, .55)) * (1 - seg(s, .9, 1) * 0);
+    const turn = Math.sin(s * Math.PI * 2) * P.turn;
+    const side = hex3(P.side), front = E.ink, dt = 1e-4;
+    const anim = (g, tk) => { const k = Math.round((tt - tk) / dt); const z = 1 + k * P.depthScale;
+      const sc = push / z, c = Math.cos(turn);
+      return { x: (g.u - .5) * (sc * c - 1) + Math.sin(turn) * k * .004 * push, y: (g.v - .5) * (sc - 1) + k * .002 * push, sx: sc * c, sy: sc,
+        col: k === 0 ? front : mix3(side, [0, 0, 0], Math.min(.85, k / P.depth * .9)) }; };
+    let L = E.letters(anim, tt, { n: P.depth, dt, decay: 1 });
+    if (P.glow > 0) L = F.glow(E, L, 40, P.glow, side);
+    return F.out(E, L);
+  } });
+
+// #6 stutter spin: the word turns in 3D at a low frame rate with a short motion-blur ghost, shifting colour as it turns
+FX.register({ id: "stutter-spin", name: "Stutter spin", from: "GIF #6", duration: 1.1,
+  desc: "The word spins around like a product shot at a choppy frame rate, with a short motion-blur ghost and its colour shifting as it turns.",
+  look: { bg: "#000000", ink: "#2f6fd8", font: "Archivo Black", weight: 400, upper: true, text: "FUGU", size: 0.24 },
+  params: { colour2: "#c9f28c", turns: [0.5, 3, 1, 0.5, "spins per loop"], ghost: [0, 8, 3, 1, "motion-blur copies"], blur: [0, 120, 40, 1, "sideways blur"], tiltY: [0, 0.6, 0.18, 0.01, "perspective tilt"], stepFps: [0, 30, 10, 1, "0 = smooth, low = choppy"] },
+  render(E, P, t) {
+    const D = 1.1, tt = A.time(t, D, P.stepFps);
+    const c2 = hex3(P.colour2);
+    const anim = (g, tk) => { const a = (tk / D) * P.turns * 2 * Math.PI, c = Math.cos(a), sn = Math.sin(a);
+      return { x: (g.u - .5) * (c - 1), sx: c, sy: 1 + P.tiltY * sn * (g.u - .5) * 2, col: mix3(E.ink, c2, .5 - .5 * Math.cos(a)) }; };
+    let L = E.letters(anim, tt, P.ghost > 0 ? { n: P.ghost, dt: .025, decay: .55 } : null);
+    if (P.blur > 0) L = F.add(E, L, F.dirBlur(E, L, 0, P.blur), .6);
+    return F.out(E, L);
+  } });
+
+// #5 giant crops: hard cuts every few frames into huge crops of single letters, with tiny text columns over the top
+FX.register({ id: "giant-crops", name: "Giant crop cuts", from: "GIF #5", duration: 1.83, atlasScale: 6,
+  desc: "Hard cuts every couple of frames through enormous close-ups of your letters, white on black, with tiny columns of micro-text scattered on top.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Inter", weight: 500, upper: true, text: "SONG FROM HELL", size: 0.12 },
+  params: { cutEvery: [1, 8, 2, 1, "frames between cuts (at 30fps)"], zoom: [2, 20, 8, 0.5, "how huge the crops are"], micro: [0, 1, 0.6, 0.01, "amount of micro-text"], microSize: [0.02, 0.2, 0.06, 0.005, "size of the micro-text"] },
+  render(E, P, t) {
+    const D = 1.83, tt = A.time(t, D), cut = Math.floor(tt * 30 / P.cutEvery);
+    const gs = E.glyphs, g = gs[Math.floor(rnd(cut, 5) * gs.length) % gs.length];
+    const z = P.zoom * (.7 + .6 * rnd(cut, 6)), ox = (rnd(cut, 7) - .5) * g.cw * .6, oy = (rnd(cut, 8) - .5) * g.chh * .4;
+    const cu = g.u + ox, cv = g.v + oy;
+    // zoom by moving + scaling every glyph around the crop centre: stays razor sharp at any zoom
+    const L = E.letters(h => ({ x: .5 + (h.u - cu) * z - h.u, y: .5 + (h.v - cv) * z - h.v, sx: z, sy: z }), tt);
+    return F.out(E, E.run(`uniform float uMic,uMs,uCut;
+      void main(){ float a=texture(uA,vUv).a; float m=0.;
+        for(int i=0;i<4;i++){ float fi=float(i); if(hash1(fi+uCut*1.3)>uMic) continue; vec2 c=vec2(hash1(fi*7.1+uCut),hash1(fi*3.3+uCut*2.));
+          vec2 p=(vUv-c)/vec2(uMs*.35,uMs*3.)+vec2(.5); if(p.x>0.&&p.x<1.&&p.y>0.&&p.y<1.){ p.y=fract(p.y*5.); m=max(m,txt(vec2(mix(uBox.x,uBox.z,p.x),mix(uBox.y,uBox.w,p.y)))*.9); } }
+        float al=max(a,m); o=vec4(uInk*al,al); }`, { uA: L, uMic: P.micro, uMs: P.microSize, uCut: cut }));
+  } });

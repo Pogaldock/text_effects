@@ -126,14 +126,17 @@ class Engine {
   }
   // Gaussian blur (separable). dir: [1,0] horizontal only, [0,1] vertical only, null both.
   blur(src, radius, dir = null, scale = 1) {
+    // Big blurs run on a smaller copy (the standard "downsample then blur" trick): faster, and every tap lands on a real
+    // texel, so no dotty sampling patterns show up after a threshold. Radius is in full-resolution pixels.
     if (radius <= 0.01) return src;
+    let s = scale; while (radius * s > 24 && s > 0.125) s /= 2;
     const f = `uniform vec2 uDir; uniform float uR;
-      void main(){ float sig=max(uR/2.,.5); float step=max(1.,uR/24.); vec4 acc=vec4(0); float wsum=0.;
-        for(int i=-24;i<=24;i++){ float x=float(i)*step; if(abs(x)>uR*1.5) continue; float w=exp(-x*x/(2.*sig*sig));
+      void main(){ float sig=max(uR/2.,.5); vec4 acc=vec4(0); float wsum=0.;
+        for(int i=-36;i<=36;i++){ float x=float(i); if(abs(x)>uR*1.5+1.) continue; float w=exp(-x*x/(2.*sig*sig));
           acc+=texture(uA,vUv+uDir*x/uRes)*w; wsum+=w; } o=acc/wsum; }`;
     let a = src;
-    if (!dir || dir[0]) a = this.run(f, { uA: a, uDir: [1, 0], uR: radius * (dir ? dir[0] : 1) * scale }, "tmp", scale);
-    if (!dir || dir[1]) a = this.run(f, { uA: a, uDir: [0, 1], uR: radius * (dir ? dir[1] : 1) * scale }, "tmp", scale);
+    if (!dir || dir[0]) a = this.run(f, { uA: a, uDir: [1, 0], uR: radius * (dir ? dir[0] : 1) * s }, "tmp", s);
+    if (!dir || dir[1]) a = this.run(f, { uA: a, uDir: [0, 1], uR: radius * (dir ? dir[1] : 1) * s }, "tmp", s);
     return a;
   }
   // ---------- text layout ----------
