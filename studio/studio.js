@@ -335,6 +335,26 @@ function previewCut() {   // play 1 s either side of the playhead so you hear th
 function restoreCut(i) {   // bring back what was cut between keep part i-1 and i (i = 0: the start, i = keep.length: the end)
   change(() => { const K = ED.keep; if (i === 0) K[0][0] = 0; else if (i === K.length) K[K.length - 1][1] = +TAKELEN().toFixed(3); else { K[i - 1][1] = K[i][1]; K.splice(i, 1); } }, "Cut brought back");
 }
+function nudgeRange(side, dir, big) {   // Ctrl+arrows move the start of the selection, Alt+arrows its end (Shift = bigger steps)
+  if (!RANGE) { msg("Select a silence first (N)"); return; }
+  const st = (big ? .1 : .02) * dir, i = side === "start" ? 0 : 1, o = OUT(RANGE[i]) + st, lim = OUTLEN();
+  let v = SRC(Math.max(0, Math.min(lim, o)));
+  if (i === 0) v = Math.min(v, SRC(OUT(RANGE[1]) - .02)); else v = Math.max(v, SRC(OUT(RANGE[0]) + .02));
+  RANGE[i] = +v.toFixed(3); drawRange(); seek(i === 0 ? RANGE[0] : SRC(Math.max(0, OUT(RANGE[1]) - .3)));
+  msg(`Selection ${(OUT(RANGE[1]) - OUT(RANGE[0])).toFixed(2)} s: Delete removes it`);
+}
+function drawRange() {   // the red selection, with both edges draggable
+  let d = $("rng"); if (!RANGE) { d?.remove(); return; }
+  if (!d) { d = document.createElement("div"); d.id = "rng"; $("content").appendChild(d); }
+  d.style.left = X(RANGE[0]) + "px"; d.style.width = Math.max(2, X(RANGE[1]) - X(RANGE[0])) + "px";
+  d.innerHTML = `<span>${(OUT(RANGE[1]) - OUT(RANGE[0])).toFixed(2)} s · Delete</span><i class="re l"></i><i class="re r"></i>`;
+  d.querySelectorAll(".re").forEach((h, k) => h.onpointerdown = e => {
+    e.preventDefault(); e.stopPropagation(); const r = $("content").getBoundingClientRect();
+    const mv = ev => { const v = TX(ev.clientX - r.left); if (k === 0) RANGE[0] = +Math.min(v, SRC(OUT(RANGE[1]) - .02)).toFixed(3); else RANGE[1] = +Math.max(v, SRC(OUT(RANGE[0]) + .02)).toFixed(3); drawRange(); seek(k === 0 ? RANGE[0] : SRC(Math.max(0, OUT(RANGE[1]) - .3))); };
+    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  });
+}
 function gaps() {   // every silence still in the reel: before the first word, between words, after the last word (source seconds)
   const ws = WD().filter(w => keepAt(w.s + .01)), G = [], P = .04;
   if (ws.length) G.push([ED.keep[0][0], ws[0].s - P]);
@@ -391,7 +411,7 @@ function renderTL() {
   });
   ED.him.forEach((x, i) => { const d = blk("him", i, x.s, x.e, "youb", x.mode === "full" ? "full frame (camera)" : `size ${x.scale} · x ${x.x}`); handles(d, "him", i, i > 0, false); lane.him.appendChild(d); });
   const ph = document.createElement("div"); ph.id = "ph"; content.appendChild(ph); placePlayhead();
-  if (RANGE) { const d = document.createElement("div"); d.id = "rng"; d.style.left = X(RANGE[0]) + "px"; d.style.width = Math.max(2, X(RANGE[1]) - X(RANGE[0])) + "px"; d.innerHTML = `<span>${(OUT(RANGE[1]) - OUT(RANGE[0])).toFixed(2)} s · Delete</span>`; content.appendChild(d); }
+  drawRange();
   // ruler: click/drag = move playhead. Voice row (or Shift+drag anywhere empty) = select a stretch of time across all layers
   content.onpointerdown = e => {
     if (e.target.closest(".blk")) return; const r = content.getBoundingClientRect(), lane = e.target.closest(".lane")?.dataset.lane;
@@ -402,8 +422,7 @@ function renderTL() {
 function selectRange(e, r) {
   const x0 = e.clientX - r.left; let moved = false;
   const mv = ev => { const x = ev.clientX - r.left; if (!moved && Math.abs(x - x0) < 4) return; moved = true; const a = TX(Math.min(x0, x)), b = TX(Math.max(x0, x));
-    RANGE = [a, b]; let d = $("rng"); if (!d) { d = document.createElement("div"); d.id = "rng"; $("content").appendChild(d); }
-    d.style.left = X(a) + "px"; d.style.width = X(b) - X(a) + "px"; d.innerHTML = `<span>${(OUT(b) - OUT(a)).toFixed(2)} s · Delete</span>`; seek(a); };
+    RANGE = [a, b]; drawRange(); seek(a); };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (!moved) { RANGE = null; $("rng")?.remove(); seek(TX(x0)); } else msg("Delete removes the selected time from every layer (Esc to cancel)"); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
@@ -652,8 +671,12 @@ addEventListener("keydown", e => {
   else if (k === "b") bladeAll();
   else if (k === "p") previewCut();
   else if (k === "escape") { SEL = null; RANGE = null; renderTL(); renderInsp(); }
+  else if ((k === "arrowright" || k === "arrowleft") && (e.ctrlKey || e.metaKey) && RANGE) { e.preventDefault(); nudgeRange("start", k === "arrowright" ? 1 : -1, e.shiftKey); }
+  else if ((k === "arrowright" || k === "arrowleft") && e.altKey && RANGE) { e.preventDefault(); nudgeRange("end", k === "arrowright" ? 1 : -1, e.shiftKey); }
   else if (k === "arrowright" || k === "arrowleft") { e.preventDefault(); const ws = WD(), i = ws.findIndex(w => w.s > T + .01); const j = k === "arrowright" ? i : Math.max(0, (i < 0 ? ws.length : i) - 2); if (ws[j]) { seek(ws[j].s + .01); placePlayhead(true); } }
 });
+// Alt+←/→ is also the browser's back/forward: keep the editor on screen if it slips through
+history.pushState({ studio: 1 }, ""); addEventListener("popstate", () => history.pushState({ studio: 1 }, ""));
 addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 // ---------------------------------------------------------------- boot
