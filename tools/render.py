@@ -61,7 +61,9 @@ def main():
     from playwright.sync_api import sync_playwright
     srv, port = serve()
     with sync_playwright() as pw:
-        b = pw.chromium.launch(executable_path=chrome(), args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"])
+        gpu = os.environ.get("RENDER_GPU") == "1"     # on a machine with a real graphics card (Rowan's laptop): use it
+        args = ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-webgl"] if gpu else ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"]
+        b = pw.chromium.launch(executable_path=chrome(), args=args)
         pg = b.new_page(viewport={"width": 1400, "height": 900})
         errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
         pg.goto(f"http://127.0.0.1:{port}/index.html"); pg.wait_for_function("window.headless && window.FX && FX.list.length>0")
