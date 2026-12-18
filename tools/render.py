@@ -80,7 +80,8 @@ def main():
         grab = lambda t: base64.b64decode(pg.evaluate("t=>{headless.frame(t);return E.cv.toDataURL('image/png').split(',')[1]}", t))
         if a.multi:
             for job in json.load(open(a.multi)):
-                st = {"effect": job["effect"], "aspect": job.get("aspect", "1:1"), "exportRes": a.res, "fin": {"on": False, "preset": "Off"}}
+                st = {"effect": job["effect"], "aspect": job.get("aspect", "1:1"), "exportRes": job.get("res", a.res), "fin": {"on": False, "preset": "Off"}, "params": {job["effect"]: job.get("params", {})}}
+                if job.get("text"): st["text"] = job["text"]
                 errs.clear()
                 try:
                     pg.evaluate("s=>headless.load(s)", st)

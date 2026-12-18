@@ -275,8 +275,8 @@ $("reset").onclick = () => { delete S.params[S.effect]; selectFx(S.effect); rend
 // ---------- export ----------
 function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 const fileBase = () => (S.text.trim().split(/\s+/).slice(0, 3).join("-") || "text").toLowerCase().replace(/[^a-z0-9-]/g, "") + "_" + S.effect;
-async function exportFrames(onFrame) {
-  busy = true; const res = +$("exres").value, fps = +$("exfps").value, n = Math.max(1, Math.round(fxDur() * fps * +$("exloops").value));
+async function exportFrames(onFrame, resOverride) {
+  busy = true; const res = resOverride || +$("exres").value, fps = +$("exfps").value, n = Math.max(1, Math.round(fxDur() * fps * +$("exloops").value));
   apply(res);
   const st0 = performance.now();
   for (let i = 0; i < n; i++) { renderAt(i / fps); await onFrame(i, n, fps); if (i % 3 === 0) { const pc = Math.round((i + 1) / n * 100), el = (performance.now() - st0) / 1000, eta = Math.max(0, el / (i + 1) * (n - i - 1));
@@ -286,13 +286,17 @@ async function exportFrames(onFrame) {
 $("expng").onclick = () => { busy = true; apply(+$("exres").value); renderAt(tNow); $("cv").toBlob(b => { download(b, fileBase() + ".png"); busy = false; dirtyLayout = true; }, "image/png"); };
 $("exmp4").onclick = async () => {
   if (!window.VideoEncoder) { msg("This browser can't encode MP4 (use Chrome or Edge), or export a PNG sequence."); return; }
-  const [w, h] = size(+$("exres").value), fps = +$("exfps").value;
+  // phones: memory is tight, so cap the size and bitrate and keep the encoder queue short (a 1080p float pipeline + a big
+  // encoder queue was crashing mobile browsers)
+  const phone = matchMedia("(max-width: 760px)").matches || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  const res = phone ? Math.min(720, +$("exres").value) : +$("exres").value; if (phone && res < +$("exres").value) msg("Phone: saving at 720 px to stay within memory.");
+  const [w, h] = size(res), fps = +$("exfps").value, br = phone ? 8e6 : 24e6;
   const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: w, height: h }, fastStart: "in-memory" });
-  let codec = null; for (const c of ["avc1.640034", "avc1.640033", "avc1.4d0034", "avc1.42003e"]) { const s = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: 24e6, framerate: fps }); if (s.supported) { codec = c; break; } }
+  let codec = null; for (const c of ["avc1.640034", "avc1.640033", "avc1.4d0034", "avc1.42003e"]) { const s = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: br, framerate: fps }); if (s.supported) { codec = c; break; } }
   if (!codec) { msg("No H.264 encoder for this size here: try PNG sequence."); return; }
   const enc = new VideoEncoder({ output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => msg(e.message) });
-  enc.configure({ codec, width: w, height: h, bitrate: 24e6, framerate: fps, bitrateMode: "variable" });
-  await exportFrames(async (i, n, fps) => { const fr = new VideoFrame($("cv"), { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(fr, { keyFrame: i % (fps * 2) === 0 }); fr.close(); if (enc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 10)); });
+  enc.configure({ codec, width: w, height: h, bitrate: br, framerate: fps, bitrateMode: "variable" });
+  await exportFrames(async (i, n, fps) => { const fr = new VideoFrame($("cv"), { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(fr, { keyFrame: i % (fps * 2) === 0 }); fr.close(); while (enc.encodeQueueSize > (phone ? 1 : 4)) await new Promise(r => setTimeout(r, 8)); }, phone ? res : null);
   await enc.flush(); muxer.finalize(); download(new Blob([muxer.target.buffer], { type: "video/mp4" }), fileBase() + ".mp4"); msg("MP4 saved.");
 };
 $("exseq").onclick = async () => {
