@@ -197,17 +197,27 @@ FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", d
         o=vec4(mix(uBg,uInk,best),1.); }`, { uHf: H, uN: P.threads, uF0: P.first, uPi: P.pitch, uTh: P.thin, uSw: P.swell, uSp: P.spread, uCl: 1 - P.centre, uPh: h, uZm: [P.zoomX, P.zoomY], uE0: P.edgeLo, uE1: P.edgeHi, uYo: P.yOff }));
   } });
 
-// 0164 SPACE: tall condensed letters made only of horizontal white stripes; the stripes wave sideways in a running sine so the
-// whole word shimmers like a flag of lines.
-FX.register({ id: "stripe-wave", name: "Stripe wave", from: "Saved GIF 0164", duration: 1,
-  desc: "Your letters drawn only in horizontal stripes that wave and roll like a flag of lines.",
-  look: { bg: "#000000", ink: "#ffffff", font: "Bebas Neue", weight: 400, upper: true, text: "SPACE", size: 0.5, margin: 1, aspect: "1:1" },
-  params: { pitch: [4, 80, 40, 0.5, "stripe spacing"], thick: [0.1, 0.9, 0.5, 0.01, "stripe thickness"], wave: [0, 2, 0.14, 0.01, "wave height"], waveFreq: [0.5, 12, 2, 0.1, "waves across"],
-    edge: [0, 0.1, 0.006, 0.001, "letter edges wobble"], tall: [1, 8, 3.6, 0.05, "stretch letters tall"] },
+// 0164 SPACE (rebuilt from Rowan's reading): REEDED / FLUTED GLASS in front of a tall word. The glass is a stack of horizontal
+// glass rods; each rod is a small cylindrical lens that shows the strip of letter behind it FLIPPED upside down (about the rod's
+// own centre), so the word is rebuilt from upside-down slices. The glass slides up over the still word, so each rod rolls through
+// the letter. Measured: 20 rods of 24 px (of 480), moving up ~1 px per frame = one rod per loop (1 s), rods show 2.9x their height of letter, flipped (read off the A's legs).
+// Undoing the glass over all 25 frames rebuilt the hidden word: plain SPACE in a regular geometric sans (Futura-like -> Jost),
+// 1.5-98.5% x 9-92% y. The tall condensed look comes only from the rods.
+FX.register({ id: "stripe-wave", name: "Reeded glass", from: "Saved GIF 0164", duration: 1,
+  desc: "Your word seen through sliding reeded glass: every horizontal glass rod flips its slice of the letters upside down, and the glass rolls slowly upward.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Jost", weight: 450, upper: true, text: "SPACE", size: 0.5, margin: 1, aspect: "1:1" },
+  params: { rods: [4, 60, 20, 1, "glass rods"], mag: [-6, 6, 3.1, 0.01, "rod magnification (negative = not flipped)"], speed: [-3, 3, 1, 1, "rods slid per loop"],
+    phase: [0, 1, 0.17, 0.01, "glass start position"], x0: [0, 0.2, 0.01, 0.001, "word left"], x1: [0.8, 1, 0.99, 0.001, "word right"],
+    y0: [0, 0.2, 0.09, 0.001, "word top"], y1: [0.8, 1, 0.92, 0.001, "word bottom"] },
   render(E, P, t) {
-    const D = 1, tt = A.time(t, D);
-    const L = E.run(`uniform float uE,uT,uTall; void main(){ float w=sin(vUv.y*40.+uT*6.283)*uE; vec2 q=vec2(vUv.x+w,(vUv.y-.5)/uTall+.5); o=texture(uText,q); }`, { uE: P.edge, uT: tt, uTall: P.tall });
-    return F.out(E, K.lines(E, L, { pitch: P.pitch, thick: P.thick, bend: 0, thicken: 0, soft: 0, inside: 1, wave: P.wave, waveFreq: P.waveFreq, t: tt }));
+    const f = A.time(t, 1), ink = K.inkRows(E);
+    return F.out(E, E.run(KIT_GLSL + `uniform float uR,uM,uPh,uX0,uX1,uY0,uY1; uniform vec2 uIk;
+      void main(){ float y=1.-vUv.y, bh=1./uR;                          // y from the top
+        float p=(y+uPh)/bh; float c=(floor(p)+.5)*bh-uPh;                  // centre of the rod over this pixel (rods slide up)
+        float src=c-(y-c)*uM;                                               // the rod flips (and scales) the slice behind it
+        float ty=(src-uY0)/(uY1-uY0), tx=(vUv.x-uX0)/(uX1-uX0);
+        float a=(ty<0.||ty>1.||tx<0.||tx>1.)?0.:strip(uText,tx-.5,mix(uIk.y,uIk.x,ty));
+        o=vec4(uInk*a,a); }`, { uR: P.rods, uM: P.mag, uPh: (P.speed * f + P.phase) / P.rods, uX0: P.x0, uX1: P.x1, uY0: P.y0, uY1: P.y1, uIk: ink }));
   } });
 
 // 0137 R: a page of small black dots in a grid; the letter is drawn by the same dots grown until they merge into a solid glyph,

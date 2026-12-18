@@ -7,7 +7,7 @@
 "use strict";
 
 // ---------- styles: any text in any font, fitted to the frame like the main layout (cached per text/font/size) ----------
-const KIT_FONTS = ["Roboto Condensed", "Archivo Narrow", "Sofia Sans Extra Condensed", "Archivo", "Anton", "Antonio", "Archivo Black", "Barlow Condensed", "Bebas Neue", "DM Serif Display", "Grenze Gotisch", "IBM Plex Mono", "Instrument Serif",
+const KIT_FONTS = ["Jost", "Roboto Condensed", "Archivo Narrow", "Sofia Sans Extra Condensed", "Archivo", "Anton", "Antonio", "Archivo Black", "Barlow Condensed", "Bebas Neue", "DM Serif Display", "Grenze Gotisch", "IBM Plex Mono", "Instrument Serif",
   "Inter", "Jacquard 24", "Major Mono Display", "Oswald", "Pinyon Script", "Rubik Mono One", "Space Grotesk", "Space Mono", "Syne", "Unbounded", "UnifrakturMaguntia"];
 if (typeof document !== "undefined" && document.fonts) KIT_FONTS.forEach(f => { try { document.fonts.load(`400 40px "${f}"`); document.fonts.load(`700 40px "${f}"`); } catch (e) {} });
 Engine.prototype.styledText = function (lines, s = {}) {

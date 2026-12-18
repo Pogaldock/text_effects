@@ -13,6 +13,8 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Only then mark it done in notes/saved-gifs.md.
 
 ## Patterns found so far
+- Once the transform is measured, invert it on the GIF frames to rebuild the hidden source (font, weight, layout). Never guess fonts first.
+- Diagonal edges in the source (A, V, W legs) act as rulers: their x per row reads off any vertical remapping directly.
 - A fixed set of physical things (threads, cards, stripes) must be modelled as that fixed set, looping over the real N items, never as a repeating pattern that can invent or drop items.
 - FIRST measure the loop length (repeat of frames) and the surface (row cuts/boundaries per frame); fit geometry before words.
 - Discrete per-frame states are common (weights, phrases, colours, styles change every frame at 8-14 fps). Encode the exact
@@ -107,6 +109,19 @@ Read this before every GIF. Add a line every time a check shows my first reading
   thickness of every thread down columns at each letter's peak) found it at once: error 28.6 -> 2.7.
 - Lesson: score the thing that is physically there. For line/thread effects compare thread-by-thread, not pixels; for rows, row
   bands; IoU only as a final sanity check. Also check that the COUNT of visible items matches before anything else.
+
+### 0164 Space (reeded glass)
+- Rowan's reading: "stripes through each letter; each slice is the letter flipped upside down; the bars scroll up along the
+  letter, bottom to top; the sum gives the letter". Physical object: REEDED / FLUTED GLASS (horizontal glass rods, each a little
+  cylinder lens that flips the strip behind it), sliding up over a still word.
+- Old guess ("stripes waving like a flag") was wrong.
+- Measured: 20 rods of 24 px, sliding up ~1 px/frame (one rod per 1 s loop). Read the lens directly off the A: inside a band the
+  leg edge moves the OPPOSITE way to the real leg and 2.9x as fast -> each rod shows ~3x its height of letter, flipped.
+- Biggest win: INVERT THE PROCESS to recover the source. Undoing the measured glass over all 25 frames rebuilt the hidden word:
+  plain SPACE in a regular geometric sans (Futura-like), not the tall condensed font I assumed. The tall look came from the rods.
+  Added Jost (Futura revival) to the site. IoU .22 -> .42; fonts alone had barely moved it while the source was unknown.
+- Lessons: (1) once the transform is measured, run it backwards on the GIF to recover the true source (font, layout, weight)
+  instead of guessing fonts. (2) A diagonal edge in the source (A legs) is a ruler: its position per row reads off the mapping.
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.
