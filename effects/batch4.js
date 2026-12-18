@@ -22,7 +22,7 @@ FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", 
     capB: [0.05, 0.4, 0.208, 0.001, "phrase B letter height"], pitchB: [0.05, 0.5, 0.2333, 0.001, "phrase B line spacing"], wB: [0.2, 1, 0.570, 0.001, "phrase B width"], dyB: [-0.1, 0.1, 0, 0.001, "phrase B up/down"],
     track: [-0.15, 0.2, -0.06, 0.002, "letter spacing (negative = letters overlap and fuse, like the GIF)"], face: [0, 12, 8, 1, "typeface (0 = your font, 8 = closest to the GIF)"], invert: [0, 1, 1, 1, "phrase B black on white"] },
   prep(E, txt, L, k) { // CPU, once per phrase: each line drawn at the GIF's measured cap height / line pitch / width, exact distance field (vertical steps x k)
-    const key = [txt, JSON.stringify(L), E.w, E.h, (typeof S !== "undefined" && S.font), k].join("|"); this._c = this._c || {}; if (this._c[key]) return this._c[key];
+    const key = [E.layoutId, txt, JSON.stringify(L), E.w, E.h, (typeof S !== "undefined" && S.font), (typeof S !== "undefined" && S.weight), k].join("|"); this._c = this._c || {}; if (this._c[key]) return this._c[key];
     const q = Math.min(1, 560 / Math.max(E.w, E.h)), W = Math.round(E.w * q), H = Math.round(E.h * q), font = L.face || (typeof S !== "undefined" && S.font) || "Barlow Condensed", fs = 200;
     const x = document.createElement("canvas").getContext("2d"), lines = txt.split("\n"); try { x.fontStretch = L.st || "normal"; } catch (e) {} x.font = `${L.wt || 700} ${fs}px "${font}", sans-serif`; try { x.letterSpacing = (fs * L.track) + "px"; } catch (e) {}
     const ms = lines.map(l => x.measureText(l)), cap = Math.max(...ms.map(m => m.actualBoundingBoxAscent)), wide = Math.max(...ms.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight));
@@ -45,7 +45,7 @@ FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", 
       // hairline frames = a SHORT EXPOSURE of the defocused regular print: only where ink piles up under the bokeh (thick sides
       // of curves, joins) still crosses the threshold, so strokes break into pointed spikes and crescents like the GIF.
       // (defocus must be wider than half a stroke, or stems plateau at full ink and can't be cut finely)
-      const regTh = (128 + pr.offsetFor(.15) * 127 / pr.R) / 255, k2 = [txt, E.w, E.h, P.hairFocus, Math.round(P.aniso), JSON.stringify(L)].join("|");
+      const regTh = (128 + pr.offsetFor(.15) * 127 / pr.R) / 255, k2 = [E.layoutId, (typeof S !== "undefined" && S.font), (typeof S !== "undefined" && S.weight), txt, E.w, E.h, P.hairFocus, Math.round(P.aniso), JSON.stringify(L)].join("|");
       this._h = this._h || {};
       if (!this._h[k2]) { const gl = E.gl, rt = E.rt(E.w, E.h);
         const reg = E.run(`uniform float uTh; void main(){ o=vec4(step(texture(uA,vUv).a,uTh)); }`, { uA: pr.tex, uTh: regTh });

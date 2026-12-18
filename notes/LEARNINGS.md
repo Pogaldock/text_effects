@@ -30,6 +30,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Hairline weights break into pieces because the thinnest strokes vanish first; a little noise on the cut-off reproduces it.
 
 ## Engine gotchas
+- Any cache of something measured from the text MUST be keyed on E.layoutId (changes with text, font, weight, size, spacing). Keying on the words alone reused an old font's measurements and cut the tops off taller fonts (Rowan: Arial Rounded O in Waterfall).
 - When patching code by text replacement, never put a // comment before other code on the same line: it silently eats it (bit me twice).
 - Never name a uniform uA/uB/uC/uP (built into the shader header) or uSeed. Check: grep the shader for those before running.
 - E.blur radius is in full-res pixels; multiply by E.scale. Per-axis blur: E.blur(src, r, [1, .5]).

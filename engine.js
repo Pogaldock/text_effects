@@ -155,7 +155,7 @@ class Engine {
     const { w, h } = this, gl = this.gl;
     let lines = (o.upper ? o.text.toUpperCase() : o.text).split("\n").filter((l, i, a) => l.trim() || a.length === 1);
     const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
-    const fs = o.size * Math.min(w, h), lh = fs * o.leading;
+    const fs = o.size * Math.min(w, h); let lh = fs * o.leading;
     const font = `${o.italic ? "italic " : ""}${o.weight} ${fs}px "${o.font}", sans-serif`;
     x.font = font; x.textBaseline = "middle"; x.textAlign = "center";
     try { x.letterSpacing = (o.tracking * fs) + "px"; } catch (e) {}
@@ -163,6 +163,10 @@ class Engine {
     if (o.wrap) { const maxW = w * o.margin, out = [];
       for (const l of lines) { let cur = ""; for (const word of l.split(/\s+/)) { const t = cur ? cur + " " + word : word; if (cur && x.measureText(t).width > maxW) { out.push(cur); cur = word; } else cur = t; } out.push(cur); }
       lines = out; }
+    // never crop letters: every effect reads the text through its line slots (uBox split by lines), so a glyph that reaches past
+    // its slot (round overshoot, tall fonts like Arial Rounded, accents) used to be cut flat. Make each slot hold the real ink.
+    { let need = 0; lines.forEach(l => { const m = x.measureText(l || " "); need = Math.max(need, m.actualBoundingBoxAscent || 0, m.actualBoundingBoxDescent || 0); });
+      lh = Math.max(lh, need * 2 * 1.04); }
     // letter spacing is added after every letter, the last one too: take it off so lines are truly centred
     const trail = (o.tracking || 0) * fs;
     let maxw = 1; lines.forEach(l => maxw = Math.max(maxw, x.measureText(l).width - trail));

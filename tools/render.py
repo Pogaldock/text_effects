@@ -82,6 +82,7 @@ def main():
             for job in json.load(open(a.multi)):
                 st = {"effect": job["effect"], "aspect": job.get("aspect", "1:1"), "exportRes": job.get("res", a.res), "fin": {"on": False, "preset": "Off"}, "params": {job["effect"]: job.get("params", {})}}
                 if job.get("text"): st["text"] = job["text"]
+                st.update(job.get("state", {}))   # any look override: font, weight, size, leading...
                 errs.clear()
                 try:
                     pg.evaluate("s=>headless.load(s)", st)

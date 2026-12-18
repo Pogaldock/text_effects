@@ -216,7 +216,9 @@ K.sdfRows = (canvas, cap = 400) => {
 // Real vertical ink extent of the text inside its box, as [bottom, top] in 0..1 of the box height (measured, not guessed),
 // so an effect can crop the box padding exactly without clipping letters. Cached per text and size.
 K.inkRows = function (E) {
-  const key = JSON.stringify([E.lines, E.w, E.h]); E._inkRows = E._inkRows || {};
+  const key = [E.layoutId, E.w, E.h].join("|");   // layoutId changes with ANY text/font/size/spacing change (keying on the words alone reused a
+  // previous font's height and cut the tops off taller fonts: Rowan's Arial Rounded O in Waterfall)
+  E._inkRows = E._inkRows || {};
   if (E._inkRows[key]) return E._inkRows[key];
   const gl = E.gl, W = 128, H = 256, rt = E.rt(W, H);
   E.run(`void main(){ o=vec4(texture(uText,vec2(mix(uBox.x,uBox.z,vUv.x),mix(uBox.y,uBox.w,vUv.y))).a); }`, {}, rt);
