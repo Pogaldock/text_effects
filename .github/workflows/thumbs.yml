@@ -1,0 +1,43 @@
+# Keeps the effect list's thumbnails in step with the effects: whenever effects change, render the thumbnail of every effect
+# that has none or whose code changed (tools/thumbs_auto.py), on several machines at once, and commit them back.
+name: thumbs
+on:
+  push:
+    branches: [main]
+    paths: ["effects/**", ".github/workflows/thumbs.yml", "tools/thumbs_auto.py"]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: thumbs, cancel-in-progress: false }
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4, 5, 6] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Which thumbnails are stale
+        id: s
+        run: echo "ids=$(python tools/thumbs_auto.py stale ${{ matrix.part }} 6)" >> $GITHUB_OUTPUT
+      - if: steps.s.outputs.ids != ''
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install playwright pillow && python -m playwright install --with-deps chromium
+          export CHROME=$(python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path); p.stop()")
+          python tools/thumbs.py ${{ steps.s.outputs.ids }}
+      - uses: actions/upload-artifact@v4
+        if: steps.s.outputs.ids != ''
+        with: { name: "thumbs-${{ matrix.part }}", path: "thumbs/*.mp4", retention-days: 1 }
+  commit:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "thumbs-*", path: thumbs, merge-multiple: true }
+      - name: Commit new thumbnails
+        run: |
+          python tools/thumbs_auto.py mark
+          git config user.name "thumbs-bot"; git config user.email "thumbs-bot@users.noreply.github.com"
+          git add thumbs; git diff --cached --quiet && exit 0
+          git commit -m "thumbs: render new/changed effect thumbnails"; git pull --rebase -q; git push
