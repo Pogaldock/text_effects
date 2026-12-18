@@ -38,6 +38,24 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Final: the PHYSICAL process. Printed type shot slightly out of focus through a lens (disc-shaped bokeh blur, a bit wider than
   tall), copied on high-contrast film at a different exposure each frame (threshold chosen to hit the measured coverage), a heavier
   print for the heavy frames, extra defocus for the melted ones. Rounding, crescent hairlines and balloon letters all fall out of it.
+- Then per-frame overlap scoring (tools/gif_score.py, IoU of ink masks at the GIF's own frame times) + grid search over the
+  parameters: .52 -> .68. Biggest single gains: laying out each line to the GIF's measured cap height / line pitch / width (+.06),
+  and the closest typeface (Archivo Narrow 700) (+.04). Score plateaus on hairline frames (1-px offsets kill IoU), so judge those by eye.
+- Rowan's notes that fixed things: "theirs rounds" (corners) -> lens defocus re-cut; "see how theirs join" -> letters overlap and
+  FUSE (negative letter spacing, -0.06), the join smoothed by the same defocus.
+- Hairlines took 4 tries: uniform erosion (continuous outlines: wrong), erosion counting vertical steps more (bars survive as
+  blocks: wrong), counting horizontal steps more (uniform slivers: wrong), SHORT EXPOSURE of the defocused print (only where ink
+  piles up survives -> pointed crescents and spikes: right). Defocus must be wider than half a stroke or stems plateau at 100%.
+- So the full physical recipe: print (closest face, tight overlapping letters, laid out to the measured boxes) -> per frame,
+  either a short exposure of a defocused copy (hairlines) or the print grown/thinned to the measured ink and re-cut through a
+  slightly defocused lens (regular/heavy) or a strongly defocused one (melted).
 - Lesson: ask "how would a human have made this with a camera, a lens, film, a photocopier, paper?" FIRST, and model that
   process (bokeh disc blur, exposure threshold, film grain, misregistration, scan lines) instead of fitting shapes with math.
   The math-shape fits got closer each time but never had the right "feel"; the physical model did on the first try.
+
+## Toolkit (fxkit.js) built so far, reusable on the next GIFs
+- K.frameAt(t, durations): replay a GIF's exact clock.
+- K.sdfOf / K.sdfTex / offsetFor(coverage): exact weight change to a measured ink amount. K.sdfRows: row-only distance.
+- Disc bokeh blur (Vogel spiral taps) + threshold: lens defocus, exposure; readPixels histogram -> threshold for exact coverage.
+- E.styledText, E.canvasLayer (2D overlays), K.lines / dots / pills / bars / balls / rows / op / heat.
+- tools/gif_frames.py (consecutive frames), gif_compare.py (side by side at same instants), gif_score.py (IoU + param search).

@@ -17,20 +17,20 @@ const COV69 = "A198A306B041B138B341A066A198A413B104B277A022A117A254A413B104B277A
 FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", duration: 10,
   desc: "Two phrases (split with a / line) flicker one weight per frame, hairline to light to heavy to melted, white on black then black on white: the GIF's exact frame-by-frame weights.",
   look: { bg: "#000000", ink: "#ffffff", font: "Barlow Condensed", weight: 700, upper: true, text: "IT'S\nSO\nOVER\n/\nWE\nARE\nSO\nBACK", size: 0.3, aspect: "9:16" },
-  params: { round: [0, 40, 16, 0.5, "corner rounding (lens defocus)"], melt: [0, 90, 26, 0.5, "defocus on the melted frames"], aniso: [1, 8, 1, 1, "weight grows sideways vs evenly"],
+  params: { round: [0, 40, 16, 0.5, "corner rounding (lens defocus)"], melt: [0, 90, 16, 0.5, "defocus on the melted frames"], aniso: [1, 8, 1, 1, "weight grows sideways vs evenly"], hairAt: [0, 0.2, 0.09, 0.005, "below this ink amount, frames are hairlines"], hairFocus: [1, 120, 22, 0.5, "defocus on the hairline (short exposure) frames"], hairX: [0.3, 3, 1, 0.05, "that defocus wider (>1) or taller (<1)"],
     weight: [-0.2, 0.2, 0, 0.005, "heavier / lighter"], capA: [0.05, 0.4, 0.231, 0.001, "phrase A letter height"], pitchA: [0.05, 0.5, 0.3135, 0.001, "phrase A line spacing"], wA: [0.2, 1, 0.689, 0.001, "phrase A width"], dyA: [-0.1, 0.1, 0, 0.001, "phrase A up/down"],
     capB: [0.05, 0.4, 0.208, 0.001, "phrase B letter height"], pitchB: [0.05, 0.5, 0.2333, 0.001, "phrase B line spacing"], wB: [0.2, 1, 0.570, 0.001, "phrase B width"], dyB: [-0.1, 0.1, 0, 0.001, "phrase B up/down"],
-    track: [-0.05, 0.2, 0.02, 0.002, "letter spacing"], face: [0, 12, 8, 1, "typeface (0 = your font, 8 = closest to the GIF)"], invert: [0, 1, 1, 1, "phrase B black on white"] },
+    track: [-0.15, 0.2, -0.06, 0.002, "letter spacing (negative = letters overlap and fuse, like the GIF)"], face: [0, 12, 8, 1, "typeface (0 = your font, 8 = closest to the GIF)"], invert: [0, 1, 1, 1, "phrase B black on white"] },
   prep(E, txt, L, k) { // CPU, once per phrase: each line drawn at the GIF's measured cap height / line pitch / width, exact distance field (vertical steps x k)
     const key = [txt, JSON.stringify(L), E.w, E.h, (typeof S !== "undefined" && S.font), k].join("|"); this._c = this._c || {}; if (this._c[key]) return this._c[key];
     const q = Math.min(1, 560 / Math.max(E.w, E.h)), W = Math.round(E.w * q), H = Math.round(E.h * q), font = L.face || (typeof S !== "undefined" && S.font) || "Barlow Condensed", fs = 200;
     const x = document.createElement("canvas").getContext("2d"), lines = txt.split("\n"); try { x.fontStretch = L.st || "normal"; } catch (e) {} x.font = `${L.wt || 700} ${fs}px "${font}", sans-serif`; try { x.letterSpacing = (fs * L.track) + "px"; } catch (e) {}
     const ms = lines.map(l => x.measureText(l)), cap = Math.max(...ms.map(m => m.actualBoundingBoxAscent)), wide = Math.max(...ms.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight));
     const sy = L.cap * H / cap, sx = L.maxw * W / wide, n = lines.length, top = (H - ((n - 1) * L.pitch * H + L.cap * H)) / 2 + L.dy * H;
-    const c = document.createElement("canvas"); c.width = W; c.height = H * k; const ctx = c.getContext("2d"); ctx.scale(1, k); try { ctx.fontStretch = L.st || "normal"; } catch (e) {} ctx.font = x.font; try { ctx.letterSpacing = (fs * L.track) + "px"; } catch (e) {} ctx.fillStyle = "#fff";
+    const kx = k < 1 ? Math.round(1 / k) : 1, ky = k >= 1 ? Math.round(k) : 1; const c = document.createElement("canvas"); c.width = W * kx; c.height = H * ky; const ctx = c.getContext("2d"); ctx.scale(kx, ky); try { ctx.fontStretch = L.st || "normal"; } catch (e) {} ctx.font = x.font; try { ctx.letterSpacing = (fs * L.track) + "px"; } catch (e) {} ctx.fillStyle = "#fff";
     lines.forEach((l, i) => { const m = ms[i]; ctx.save(); ctx.translate(W / 2, top + i * L.pitch * H + L.cap * H); ctx.scale(sx, sy); ctx.fillText(l, -(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 2 + m.actualBoundingBoxLeft, 0); ctx.restore(); });
     if (Object.keys(this._c).length > 8) this._c = {};
-    const t = K.sdfTex(E, K.sdfOf(c), W, H * k, Math.min(W, H) * .12); t.q = q; return this._c[key] = t;
+    const t = K.sdfTex(E, K.sdfOf(c), W * kx, H * ky, Math.min(W, H) * .12 * Math.max(kx, 1)); t.q = q; return this._c[key] = t;
   },
   render(E, P, t) {
     const n = COV69.length / 4, f = K.frameAt(t, Array.from({ length: n }, (_, i) => [80, 90, 80][i % 3]));
@@ -40,12 +40,30 @@ FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", 
     const FACES = [null, ["Oswald", 700], ["Antonio", 700], ["Bebas Neue", 400], ["Barlow Condensed", 400], ["Anton", 400], ["Roboto Condensed", 700], ["Roboto Condensed", 600], ["Archivo Narrow", 700], ["Sofia Sans Extra Condensed", 700], ["Archivo", 700, "extra-condensed"], ["Archivo", 600, "condensed"], ["Roboto Condensed", 800]], fc = FACES[Math.round(P.face || 0)] || null;
     const L = isB ? { face: fc && fc[0], wt: fc && fc[1], st: fc && fc[2], cap: P.capB, pitch: P.pitchB, maxw: P.wB, track: P.track, dy: P.dyB } : { face: fc && fc[0], wt: fc && fc[1], st: fc && fc[2], cap: P.capA, pitch: P.pitchA, maxw: P.wA, track: P.track, dy: P.dyA };
     const pr = this.prep(E, txt, L, Math.max(1, Math.round(P.aniso))), off = pr.offsetFor(cov), th = (128 + off * 127 / pr.R) / 255;
-    // 1. the print at this frame's weight (hard edge)
-    let m = E.run(`uniform float uTh; void main(){ o=vec4(step(texture(uA,vUv).a,uTh)); }`, { uA: pr.tex, uTh: th });
-    // 2. copied through a defocused lens (disc bokeh, 96 taps) and cut at half
-    const r = (cov > .38 ? P.melt : P.round) * E.scale;
-    if (r > .5) m = E.run(`uniform float uR; void main(){ float acc=0.; for(int i=0;i<96;i++){ float fi=float(i)+.5; float rr=sqrt(fi/96.); float a=fi*2.39996;
-        acc+=texture(uA,vUv+vec2(cos(a),sin(a))*rr*uR/uRes).a; } acc/=96.; float w=fwidth(acc)*.7+1e-4; o=vec4(smoothstep(.5-w,.5+w,acc)); }`, { uA: m, uR: r });
+    let m;
+    if (cov < P.hairAt) {
+      // hairline frames = a SHORT EXPOSURE of the defocused regular print: only where ink piles up under the bokeh (thick sides
+      // of curves, joins) still crosses the threshold, so strokes break into pointed spikes and crescents like the GIF.
+      // (defocus must be wider than half a stroke, or stems plateau at full ink and can't be cut finely)
+      const regTh = (128 + pr.offsetFor(.15) * 127 / pr.R) / 255, k2 = [txt, E.w, E.h, P.hairFocus, Math.round(P.aniso), JSON.stringify(L)].join("|");
+      this._h = this._h || {};
+      if (!this._h[k2]) { const gl = E.gl, rt = E.rt(E.w, E.h);
+        const reg = E.run(`uniform float uTh; void main(){ o=vec4(step(texture(uA,vUv).a,uTh)); }`, { uA: pr.tex, uTh: regTh });
+        E.run(`uniform vec2 uR; void main(){ float acc=0.; for(int i=0;i<128;i++){ float fi=float(i)+.5; float rr=sqrt(fi/128.); float a=fi*2.39996; acc+=texture(uA,vUv+vec2(cos(a),sin(a))*rr*uR/uRes).a; } o=vec4(acc/128.); }`,
+          { uA: reg, uR: [P.hairFocus * E.scale * P.hairX, P.hairFocus * E.scale] }, rt);
+        const px = new Float32Array(E.w * E.h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); gl.readPixels(0, 0, E.w, E.h, gl.RGBA, gl.FLOAT, px);
+        const v = new Float32Array(E.w * E.h); for (let i = 0; i < v.length; i++) v[i] = px[i * 4 + 3]; v.sort();
+        for (const o of Object.values(this._h)) { gl.deleteTexture(o.rt.tex); gl.deleteFramebuffer(o.rt.fb); } this._h = {}; this._h[k2] = { rt, v }; }
+      const H2 = this._h[k2], thv = H2.v[Math.max(0, Math.min(H2.v.length - 1, Math.floor((1 - cov) * H2.v.length)))];
+      m = E.run(`uniform float uTh; void main(){ float a=texture(uA,vUv).a; float w=fwidth(a)*.6+1e-5; o=vec4(smoothstep(uTh-w,uTh+w,a)); }`, { uA: H2.rt, uTh: thv });
+    } else {
+      // 1. the print at this frame's weight (hard edge)
+      m = E.run(`uniform float uTh; void main(){ o=vec4(step(texture(uA,vUv).a,uTh)); }`, { uA: pr.tex, uTh: th });
+      // 2. copied through a defocused lens (disc bokeh, 96 taps) and cut at half
+      const r = (cov > .38 ? P.melt : P.round) * E.scale;
+      if (r > .5) m = E.run(`uniform float uR; void main(){ float acc=0.; for(int i=0;i<96;i++){ float fi=float(i)+.5; float rr=sqrt(fi/96.); float a=fi*2.39996;
+          acc+=texture(uA,vUv+vec2(cos(a),sin(a))*rr*uR/uRes).a; } acc/=96.; float w=fwidth(acc)*.7+1e-4; o=vec4(smoothstep(.5-w,.5+w,acc)); }`, { uA: m, uR: r });
+    }
     const inv = P.invert > .5 && isB;
     return E.run(`uniform float uI; void main(){ float a=texture(uA,vUv).a; vec3 bg=uI>.5?uInk:uBg, fg=uI>.5?uBg:uInk; o=uTransparent>.5?vec4(fg*a,a):vec4(mix(bg,fg,a),1.); }`, { uA: m, uI: inv ? 1 : 0 });
   } });
