@@ -73,6 +73,9 @@ Read this before every GIF. Add a line every time a check shows my first reading
   (5) Text box padding: letters only filled ~75% of each row. A FIXED inset clipped letters (Rowan: "yours cuts off bits of the
   letters, theirs doesn't") because the padding isn't symmetric. Fix: K.inkRows(E) measures the letters' real bottom/top and maps
   rows exactly onto them. Rule: never crop by a guessed amount, measure the ink. (IoU .65 -> .66, and whole letters.)
+  (6) Rowan: "why does only one appear, theirs both appear at the same time". The outer window grew faster than the centre one
+  (reach 1.2 vs centre 0.9). Measured: both new words grow at the same rate (.031 vs .037 per frame). Linked windows must share one
+  clock and one growth rate; check symmetry pairs frame by frame, not only the overall score. Reach .9, seam .5 -> IoU .69.
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.

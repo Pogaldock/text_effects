@@ -113,10 +113,10 @@ FX.register({ id: "twist-rows", name: "Twisted prism", from: "Saved GIF 0116", d
 FX.register({ id: "hourglass-rows", name: "Hourglass rows", from: "Saved GIF 0120", duration: 0.8,
   desc: "Three windows of your word scrolling down: a steady centre word, and above and below it new copies born as thin slivers that stretch as they move out, inside an hourglass outline.",
   look: { bg: "#0b0b0b", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "WOAH", size: 0.3, aspect: "16:9" },
-  params: { seam: [0.15, 0.6, 0.45, 0.005, "centre window half-height"], reach: [0.5, 3, 1.2, 0.01, "outer row length (over the edge = cropped)"],
+  params: { seam: [0.15, 0.6, 0.5, 0.005, "centre window half-height"], reach: [0.5, 3, 0.9, 0.01, "outer row length (over the edge = cropped)"],
     curve: [0.5, 3, 1, 0.01, "stretch curve (1 = even, higher = thinner at the seam)"], gap: [0, 0.3, 0.02, 0.005, "gap between rows"],
     width: [0.2, 1.5, 0.95, 0.01, "word width at the centre"], flare: [0, 3, 1.4, 0.01, "how much the curve widens the ends"],
-    phC: [0, 1, 0, 0.01, "centre timing"], phB: [0, 1, 0.06, 0.01, "lower window timing"], phT: [0, 1, 0, 0.01, "upper window timing"], speed: [-2, 2, 1, 1, "rows per loop"], inset: [0, 10, 0, 0.5, "extra space kept above and below the letters (%)"], curvature: [0.05, 4, 1, 0.01, "how strongly the surface curves"] },
+    phC: [0, 1, 0, 0.01, "centre timing"], phB: [0, 1, 0, 0.01, "lower window timing"], phT: [0, 1, 0, 0.01, "upper window timing"], speed: [-2, 2, 1, 1, "rows per loop"], inset: [0, 10, 0, 0.5, "extra space kept above and below the letters (%)"], curvature: [0.05, 4, 1, 0.01, "how strongly the surface curves"] },
   render(E, P, t) {
     const D = 0.8, f = P.speed * A.time(t, D) / D;
     return F.out(E, E.run(KIT_GLSL + `uniform float uSm,uRc,uQ,uG,uW,uFl,uPc,uPb,uPt,uT,uCv; uniform vec2 uInk2;
