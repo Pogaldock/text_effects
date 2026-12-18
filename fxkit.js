@@ -178,3 +178,28 @@ Object.assign(K, {
   // a scalar layer (alpha) from an expression of the layer m and position: GLSL snippet returns float
   scalar(E, src, glsl, u = {}) { return E.run(`uniform float uT,uK1,uK2,uK3; void main(){ float m=texture(uA,vUv).a; vec2 p=vUv*aspect(); float v=${glsl}; o=vec4(clamp(v,0.,1.)); }`, { uA: src, uT: 0, uK1: 0, uK2: 0, uK3: 0, ...u }); },
 });
+// exact GIF frame index at time t (seconds) from the GIF's own frame durations (ms) — for effects that replay a GIF's timing
+K.frameAt = (t, durs) => { const T = durs.reduce((a, b) => a + b, 0); let ms = ((t * 1000) % T + T) % T; for (let i = 0; i < durs.length; i++) { if (ms < durs[i]) return i; ms -= durs[i]; } return durs.length - 1; };
+// exact signed distance (pixels, negative inside) of a canvas's alpha mask — Felzenszwalb EDT, CPU, for weight changes that
+// keep true letter shapes (thin by shrinking the outline, bold/melted by growing it). Returns Float32Array (W*H, top row first).
+K.sdfOf = (canvas) => {
+  const W = canvas.width, H = canvas.height, d = canvas.getContext("2d").getImageData(0, 0, W, H).data, INF = 1e20;
+  const edt = inside => { const g = new Float32Array(W * H); for (let i = 0; i < W * H; i++) g[i] = ((d[i * 4 + 3] > 127) === inside) ? 0 : INF;
+    const f = new Float32Array(Math.max(W, H)), z = new Float32Array(Math.max(W, H) + 1), v = new Int32Array(Math.max(W, H)), out = new Float32Array(Math.max(W, H));
+    const pass = (n) => { let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+      for (let q = 1; q < n; q++) { let s; do { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); } while (s <= z[k] && --k >= 0); k++; v[k] = q; z[k] = s; z[k + 1] = INF; }
+      k = 0; for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const p = v[k]; out[q] = (q - p) * (q - p) + f[p]; } };
+    for (let x = 0; x < W; x++) { for (let y = 0; y < H; y++) f[y] = g[y * W + x]; pass(H); for (let y = 0; y < H; y++) g[y * W + x] = out[y]; }
+    for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) f[x] = g[y * W + x]; pass(W); for (let x = 0; x < W; x++) g[y * W + x] = out[x]; }
+    return g; };
+  const outD = edt(true), inD = edt(false), sd = new Float32Array(W * H);   // outD: distance to nearest inside pixel
+  for (let i = 0; i < W * H; i++) sd[i] = d[i * 4 + 3] > 127 ? -(Math.sqrt(inD[i]) - .5) : Math.sqrt(outD[i]) - .5;
+  return sd;
+};
+// signed distance -> texture (8-bit, 128 = edge, range +-R px) plus sorted distances so any ink coverage maps to an exact offset
+K.sdfTex = (E, sd, W, H, R) => {
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"), im = x.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) { const v = Math.max(0, Math.min(255, 128 + sd[i] * 127 / R)); im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = 255; im.data[i * 4 + 3] = v; }
+  x.putImageData(im, 0, 0); const sorted = Float32Array.from(sd).sort();
+  return { tex: E.canvasTex(c), sorted, R, offsetFor: cov => sorted[Math.max(0, Math.min(sorted.length - 1, Math.floor(cov * sorted.length)))] };
+};

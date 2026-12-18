@@ -4,23 +4,46 @@
 const L4 = (E, t, anim) => E.letters(anim || (() => ({})), t);
 const split = txt => { const parts = txt.split(/\n\s*\/\s*\n/); return parts.length > 1 ? parts : [txt]; };
 
-// 0069 "IT'S SO OVER / WE ARE SO BACK": tall condensed stack; the two phrases swap on every beat with black/white inverted,
-// the letters squash and stretch (scale X / Y bounce) and get a little bolder each swap, the last beat drops to a thin outline.
+// 0069 "IT'S SO OVER / WE ARE SO BACK", rebuilt from measurements of every frame. The GIF is a variable-weight ladder: each
+// frame shows one phrase at one weight, stepping hairline -> light -> regular -> bold -> heavy -> melted, 120 frames at
+// 90/80/90 ms. COV69 holds the measured ink coverage of each GIF frame (A = white on black, B = black on white); every frame
+// here is thresholded to exactly that coverage, so the weights match frame for frame. Text blocks are stretched to the GIF's
+// measured boxes (A 69 x 86 percent of the frame, B 57 x 92). Split your two phrases with a "/" line.
+const COV69 = "A198A306B041B138B341A066A198A413B104B277A022A117A254A413B104B277A022A117A255B041B138B342A066A198A255A306B041B138B341A066A198A412B104B277A022A117A255A413B104B277A022A117A255B041B138B341A066A198A255A413B104B277A022A117A254B041B138B341A066A198A306B041B138B341A065A198A306B104B277A022A117A254A306A413B104B277A022A117A254B041B138B341A066A198A306B041B138B342A065A198A306B104B277A022A117A254A306B041B138B341A066A198A306B104B277A022A117A255A413B104B277A022A117A254A413B139B341A066A198A306";
 FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", duration: 10,
-  desc: "A tall condensed word stack that bounces between two phrases (split them with a / line), black and white flipping on every beat, getting bolder each time, ending in a thin outline.",
-  look: { bg: "#000000", ink: "#ffffff", font: "Anton", weight: 400, upper: true, text: "IT'S\nSO\nOVER\n/\nWE\nARE\nSO\nBACK", size: 0.3, aspect: "9:16" },
-  params: { beats: [2, 20, 8, 1, "swaps per loop"], squash: [0, 0.6, 0.22, 0.01, "squash and stretch"], bolder: [0, 20, 7, 0.1, "how much bolder it gets"],
-    outline: [0, 1, 1, 1, "last beat is an outline (1 = yes)"], invert: [0, 1, 1, 1, "flip black/white on the second phrase"] },
+  desc: "Two phrases (split with a / line) flicker one weight per frame, hairline to light to heavy to melted, white on black then black on white: the GIF's exact frame-by-frame weights.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Barlow Condensed", weight: 400, upper: true, text: "IT'S\nSO\nOVER\n/\nWE\nARE\nSO\nBACK", size: 0.3, aspect: "9:16" },
+  params: { weight: [-0.2, 0.2, 0, 0.005, "shift every weight (heavier / lighter)"], melt: [0, 80, 28, 0.5, "how melted the heaviest weight is"], boxW: [0.3, 1, 0.69, 0.01, "text block width"], boxH: [0.3, 1, 0.86, 0.01, "text block height"],
+    invert: [0, 1, 1, 1, "phrase B black on white"] },
+  prep(E, txt, bw, bh) { // CPU: draw the phrase stretched into its box, blur it twice, keep the alpha histograms
+    const key = [txt, bw, bh, E.w, E.h, (typeof S !== "undefined" && S.font)].join("|"); this._c = this._c || {}; if (this._c[key]) return this._c[key];
+    const W = E.w, H = E.h, font = (typeof S !== "undefined" && S.font) || "Barlow Condensed";
+    const x = document.createElement("canvas").getContext("2d"), lines = txt.split("\n"), fs = 200; x.font = `400 ${fs}px "${font}", sans-serif`;
+    let mw = 1, asc = 0; lines.forEach(l => { const m = x.measureText(l); mw = Math.max(mw, m.actualBoundingBoxLeft + m.actualBoundingBoxRight); asc = Math.max(asc, m.actualBoundingBoxAscent); });
+    const lh = asc * 1.12, blockH = lh * (lines.length - 1) + asc, sx = W * bw / mw, sy = H * bh / blockH;
+    const draw = ctx => { ctx.save(); ctx.translate(W / 2, H * (1 - bh) / 2); ctx.scale(sx, sy); ctx.font = x.font; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#fff";
+      lines.forEach((l, k) => { const m = ctx.measureText(l); ctx.fillText(l, -(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 2 + m.actualBoundingBoxLeft, asc + k * lh); }); ctx.restore(); };
+    // drawn on a canvas 2x taller: distances measured there count vertical steps double, so weight grows mostly sideways
+    // (the GIF's condensed font fattens horizontally and keeps its line gaps)
+    const c = document.createElement("canvas"); c.width = W; c.height = H * 2; const cx = c.getContext("2d"); cx.scale(1, 2); draw(cx);
+    const out = K.sdfTex(E, K.sdfOf(c), W, H * 2, Math.min(W, H) * .12);
+    return this._c[key] = out;
+  },
   render(E, P, t) {
-    const D = 10, tt = A.time(t, D), N = P.beats, b = Math.min(N - 1, Math.floor(tt / D * N)), s = tt / D * N - b;
-    const ph = split(S_text(E)), txt = ph[b % ph.length];
-    let L = asLayer(E, E.styledText(txt, { font: (typeof S !== "undefined" && S.font) || "Anton", weight: 400, size: .42, leading: .92, upper: true, margin: .94 }));
-    const bounce = Math.sin(Math.min(1, s * 3) * Math.PI) * Math.exp(-s * 2);
-    L = E.run(`uniform vec2 uS; void main(){ vec2 c=vec2(.5); o=texture(uA,(vUv-c)/uS+c); }`, { uA: L, uS: [1 - P.squash * bounce, 1 + P.squash * bounce * .7] });
-    L = K.weight(E, L, P.bolder * b / Math.max(1, N - 2));
-    if (P.outline > .5 && b === N - 1) L = F.outline(E, L, 2.2);
-    const inv = P.invert > .5 && b % 2 === 1;
-    return E.run(`uniform float uI; void main(){ float a=texture(uA,vUv).a; vec3 bg=uI>.5?uInk:uBg, fg=uI>.5?uBg:uInk; o=uTransparent>.5?vec4(fg*a,a):vec4(mix(bg,fg,a),1.); }`, { uA: L, uI: inv ? 1 : 0 });
+    const n = COV69.length / 4, f = K.frameAt(t, Array.from({ length: n }, (_, i) => [80, 90, 80][i % 3]));
+    const ph = split(S_text(E)), isB = COV69[f * 4] === "B", cov = Math.max(.002, +COV69.substr(f * 4 + 1, 3) / 1000 * (1 + P.weight * 3));
+    const txt = ph[(isB ? 1 : 0) % ph.length], box = isB ? [P.boxW * .826, Math.min(1, P.boxH * 1.07)] : [P.boxW, P.boxH];
+    const pr = this.prep(E, txt, box[0], box[1]), off = pr.offsetFor(cov), th = (128 + off * 127 / pr.R) / 255;
+    const inv = P.invert > .5 && isB;
+    // melted weights: the distance field is softened first so the grown letters round off into balloons like the GIF;
+    // hairlines: the cut-off wanders a little so the thinnest strokes break into pieces
+    let src = pr.tex, thr = th;
+    if (cov > .29) { // the heavy weights are smoothed like the GIF: grown shape blurred and re-cut at half, so corners balloon and counters fill
+      const m = E.run(`uniform float uTh; void main(){ o=vec4(step(texture(uA,vUv).a,uTh)); }`, { uA: pr.tex, uTh: th });
+      src = E.run(`void main(){ o=vec4(1.-texture(uA,vUv).a); }`, { uA: E.blur(m, (cov > .38 ? P.melt : P.melt * .3) * E.scale, [1, .5]) }); thr = .62; }
+    const brk = Math.max(0, (.07 - cov) / .05);
+    return E.run(`uniform float uTh,uI,uBr; void main(){ float a=texture(uA,vUv).a; float th=uTh+(noise(vUv*vec2(7.,4.)*vec2(uRes.x/uRes.y,1.)*3.)-.58)*uBr*.09; float w=fwidth(a)*.7+1e-4; float m=1.-smoothstep(th-w,th+w,a);
+      vec3 bg=uI>.5?uInk:uBg, fg=uI>.5?uBg:uInk; o=uTransparent>.5?vec4(fg*m,m):vec4(mix(bg,fg,m),1.); }`, { uA: src, uTh: thr, uI: inv ? 1 : 0, uBr: brk });
   } });
 // the raw text the user typed (lines joined) — layout keeps E.lines; "/" separator lines are filtered out of the main layout on purpose
 function S_text(E) { return (E.lines || []).join("\n"); }
