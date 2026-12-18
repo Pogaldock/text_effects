@@ -224,16 +224,38 @@ FX.register({ id: "stripe-wave", name: "Reeded glass", from: "Saved GIF 0164", d
         o=vec4(uInk*a,a); }`, { uR: P.rods, uM: P.mag, uPh: (P.speed * f + P.phase) / P.rods, uX0: P.x0, uX1: P.x1, uY0: P.y0, uY1: P.y1, uIk: ink }));
   } });
 
-// 0137 R: a page of small black dots in a grid; the letter is drawn by the same dots grown until they merge into a solid glyph,
-// which sways and breathes slightly.
-FX.register({ id: "dot-grid-letter", name: "Dot grid letter", from: "Saved GIF 0137", duration: 4,
-  desc: "A page of small dots; your letters are the same dots grown so big they merge solid, softly swaying and breathing.",
-  look: { bg: "#ffffff", ink: "#000000", font: "Archivo Black", weight: 400, upper: true, text: "R", size: 0.7, aspect: "1:1" },
-  params: { cell: [6, 80, 34, 0.5, "dot spacing"], small: [0, 0.4, 0.2, 0.005, "background dot size"], sway: [0, 0.1, 0.03, 0.001, "sway"], breathe: [0, 0.3, 0.08, 0.005, "breathe"] },
+// 0137 R (rebuilt from Rowan's reading): LIQUID MERGING. A fixed grid of ink droplets and the letter as one more body of ink;
+// both have surface tension, so where the letter's edge comes near a droplet they bridge and flow into one (a smooth union of
+// their distance fields), and pull apart again as the letter slides on. Measured: 20x20 dots, pitch 23.96 px of 480, radius
+// 6.2 px, grid centred; the letter slides in a straight line (+165, +97 px) and back on a 4 s loop, using the slide curve
+// measured frame by frame. The hidden R (median of the aligned frames) matched Geist 600, 6% wider, best of 10 grotesques.
+FX.register({ id: "dot-grid-letter", name: "Liquid dots", from: "Saved GIF 0137", duration: 4,
+  desc: "Your text slides over a grid of ink droplets; like liquid with surface tension, droplets near its edge bridge and merge into it, then let go.",
+  look: { bg: "#ffffff", ink: "#000000", font: "Geist", weight: 600, upper: true, text: "R", size: 0.7, aspect: "1:1" },
+  params: { dots: [4, 60, 20, 1, "droplets across"], radius: [0.5, 15, 6.2, 0.1, "droplet radius (px at 480)"], tension: [0, 30, 2, 0.25, "surface tension (merge reach, px)"],
+    moveX: [-300, 300, 165, 1, "slide right (px)"], moveY: [-300, 300, 97, 1, "slide down (px)"], startX: [-300, 300, -95, 1, "start offset x"], startY: [-300, 300, -15, 1, "start offset y"],
+    ease: [0, 1, 1, 0.01, "motion (1 = the GIF's measured slide, 0 = plain smooth)"], grow: [-10, 10, -4, 0.1, "letter bolder/thinner (px)"], scale: [0.3, 3, 1.5, 0.01, "letter size"], wide: [0.5, 2, 1.06, 0.01, "letter width"], blend: [0, 1, 1, 1, "merge style: 0 smooth, 1 beaded (metaball)"] },
   render(E, P, t) {
-    const D = 4, tt = A.time(t, D), w = 2 * Math.PI * tt / D;
-    const L = L4(E, tt, g => ({ x: Math.sin(w + g.k) * P.sway, y: Math.sin(w * 2 + g.k) * P.sway * .5, sx: 1 + Math.sin(w) * P.breathe, sy: 1 + Math.cos(w) * P.breathe }));
-    return F.out(E, K.dots(E, L, { cell: P.cell, min: P.small, max: .9, soft: 1 }));
+    // the slide, measured frame by frame from the GIF (same curve on x and y: a straight line), on the GIF's own clock
+    const PATH = [0,0,.006,.012,.024,.036,.061,.127,.158,.194,.285,.358,.467,.588,.709,.782,.879,.908,.964,.992,1,.995,.973,.914,.882,.789,.711,.589,.467,.365,.291,.203,.161,.129,.067,.038,.026,.014,.006,0,0];
+    const D = 4, u = A.time(t, D) / D, q = u * (PATH.length - 1), k0 = Math.min(PATH.length - 2, Math.floor(q));
+    const meas = PATH[k0] + (PATH[k0 + 1] - PATH[k0]) * (q - k0), tri = u < .5 ? u * 2 : 2 - u * 2;
+    const e = P.ease * meas + (1 - P.ease) * (.5 - .5 * Math.cos(Math.PI * tri));
+    const key = [E.layoutId, E.w, E.h].join("|");
+    if (this._k !== key) {                                                                        // letter distance field, once per layout
+      const S2 = 360, c = document.createElement("canvas"); c.width = c.height = S2; const x = c.getContext("2d");
+      x.drawImage(E.textCanvas, 0, 0, S2, S2); const sd = K.sdfOf(c);
+      if (this._sd) E.gl.deleteTexture(this._sd.tex); this._sd = K.sdfTex(E, sd, S2, S2, 64); this._k = key; }
+    const off = [(P.startX + P.moveX * e) / 480, (P.startY + P.moveY * e) / 480];
+    return F.out(E, E.run(`uniform sampler2D uSd; uniform vec2 uOff; uniform float uN,uRd,uK,uGr,uR,uSc,uWd,uBm;
+      float smin(float a,float b,float k){ float h=clamp(.5+.5*(b-a)/max(k,1e-4),0.,1.); return mix(b,a,h)-k*h*(1.-h); }
+      void main(){ vec2 p=vUv*480.;                                                              // work in px of a 480 frame
+        vec2 lu=(vUv-.5-vec2(uOff.x,-uOff.y))/(uSc*vec2(uWd,1.))+.5;                                          // letter moved (screen down = -y) and scaled
+        float dl=(lu.x<0.||lu.y<0.||lu.x>1.||lu.y>1.)?uR*480./360.:(texture(uSd,lu).a*255.-128.)/127.*uR*480./360.;
+        dl=dl*uSc-uGr;
+        float pitch=480./uN; vec2 g=(floor(p/pitch)+.5)*pitch; float dd=length(p-g)-uRd;         // nearest droplet
+        float d=uBm<.5?smin(dl,dd,uK):-uK*log(exp(-dl/max(uK,1e-3))+exp(-dd/max(uK,1e-3))); float aa=fwidth(d)*.7+.35; float a=1.-smoothstep(-aa,aa,d);
+        o=vec4(mix(uBg,uInk,a),1.); }`, { uSd: this._sd.tex, uOff: off, uN: P.dots, uRd: P.radius, uK: P.tension, uGr: P.grow, uR: this._sd.R, uSc: P.scale, uWd: P.wide, uBm: P.blend }));
   } });
 
 // 0138 SOFT: one letter at a time made of soft translucent grey balls with bright rims, on a dark crumpled card; the balls

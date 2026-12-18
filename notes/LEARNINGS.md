@@ -13,6 +13,8 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Only then mark it done in notes/saved-gifs.md.
 
 ## Patterns found so far
+- Moving shape over a still background: track its path by cross-correlation, then align all frames on it and take the median to recover the shape cleanly.
+- Never assume an easing curve: measure the motion per frame and use it as a lookup table when it isn't a textbook curve.
 - Once the transform is measured, invert it on the GIF frames to rebuild the hidden source (font, weight, layout). Never guess fonts first.
 - Diagonal edges in the source (A, V, W legs) act as rulers: their x per row reads off any vertical remapping directly.
 - A fixed set of physical things (threads, cards, stripes) must be modelled as that fixed set, looping over the real N items, never as a repeating pattern that can invent or drop items.
@@ -124,6 +126,19 @@ Read this before every GIF. Add a line every time a check shows my first reading
   Added Jost (Futura revival) to the site. IoU .22 -> .42; fonts alone had barely moved it while the source was unknown.
 - Lessons: (1) once the transform is measured, run it backwards on the GIF to recover the true source (font, layout, weight)
   instead of guessing fonts. (2) A diagonal edge in the source (A legs) is a ruler: its position per row reads off the mapping.
+
+### 0137 Liquid dots
+- Rowan's reading: "each dot is a pool of liquid with surface tension, the letter is liquid too; when they come together they
+  merge". Model: smooth union of the letter's distance field and a fixed droplet grid's distance field. Old guess ("letter made of
+  grown dots, swaying") was wrong: the letter is solid and SLIDES over still dots.
+- Measured: 20x20 droplets, pitch 23.96/480, radius 6.2 px. Path tracked frame by frame by cross-correlating the letter core:
+  a straight line (+165, +97 px) and back on a 4 s loop, but NOT a cosine ease (slow 0.5 s creep, fast sweep). Using the measured
+  curve as a lookup table: IoU .81 -> .85.
+- Hidden letter rebuilt by aligning every frame on that path and taking the MEDIAN (fixed dots blur away, the moving letter stays).
+  Scored 10 grotesques' R against it: Geist 600 (vertical leg) won, 6% wider. Added Geist to the site.
+- Exponential (metaball) blend beat the polynomial smooth-min (.878 -> .889): beads along every edge like theirs.
+- Final IoU .89. Lessons: (1) a moving object over a still background: align on the motion and take the median to recover it.
+  (2) Measure the motion curve, don't assume an ease. (3) The blend function itself is part of the look; test more than one.
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.
