@@ -59,3 +59,15 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Disc bokeh blur (Vogel spiral taps) + threshold: lens defocus, exposure; readPixels histogram -> threshold for exact coverage.
 - E.styledText, E.canvasLayer (2D overlays), K.lines / dots / pills / bars / balls / rows / op / heat.
 - tools/gif_frames.py (consecutive frames), gif_compare.py (side by side at same instants), gif_score.py (IoU + param search).
+
+### 0116 Twisted ribbon
+- Guess 1 (spread samples): letters spinning round their vertical axis (scaleX), top and bottom halves opposite. Score n/a, looked wrong.
+- Guess 2: ribbon twisting round its long axis, letters flipping upside down past edge-on. Wrong: the GIF never flips letters.
+- Guess 3: a round paper ROLL with the word printed round it, twisted, back of the paper showing through. IoU .32 -> .42 once the
+  rows were laid on the GIF's measured span (rows are much taller than a normal line: 72% of the frame for 3 rows).
+- Final so far: a FLAT vertical scroll (no squash at the edges), offset growing along x (shear), 2 copies of the word per loop,
+  1-bit stipple from motion blur. IoU .50. The deciding clue: the T crossbars are slanted (shear), letters are full height (no
+  cylinder squash), rows are identical (no row offset).
+- Lessons: (1) measure the layout extents FIRST (rows/box/spans) before tuning motion: the layout fix was the biggest jump again.
+  (2) Test structurally different hypotheses as switchable modes and let the score pick (roll vs flat scroll: +.08 at once).
+  (3) Zoom to 3x on a single row over consecutive frames before modelling; spread samples misled me twice.
