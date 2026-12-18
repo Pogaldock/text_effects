@@ -46,3 +46,5 @@ jobs:
           ffmpeg -y -framerate $FPS -i frames/f%05d.png -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -movflags +faststart "$NAME.mp4"
       - uses: actions/upload-artifact@v4
         with: { name: flipbook-mp4, path: "*.mp4", retention-days: 7 }
+      - uses: actions/upload-artifact@v4          # the lossless frames themselves (one PNG per frame)
+        with: { name: flipbook-png-frames, path: frames, retention-days: 7, compression-level: 0 }
