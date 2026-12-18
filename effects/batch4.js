@@ -169,7 +169,7 @@ FX.register({ id: "wave-stack", name: "Waterfall", from: "Saved GIF 0134", durat
 // depth) and spread 12% away from the centre line (central perspective: the centre thread stays straight, threads above bend
 // up, below bend down). Soft rounded bump (edges ramp over 1-2 threads). One letter per 25 frames, height = sin(pi*u).
 FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", duration: 5.37,
-  desc: "A cloth of fine horizontal threads; each letter of your text pushes up into it from behind in turn, so the threads swell and spread over the letter, then relax flat.",
+  desc: "A cloth of fine horizontal threads; each letter (or word, or the whole text: see split) pushes up into it from behind in turn, so the threads swell and spread over the letter, then relax flat.",
   look: { bg: "#f8f8f8", ink: "#1a1a1a", font: "Archivo Black", weight: 400, upper: true, text: "STRIPED", size: 0.5, aspect: "4:3" },
   params: { threads: [6, 48, 28, 1, "number of threads"], first: [0, 0.3, 0.101, 0.001, "first thread (from top)"], pitch: [0.01, 0.06, 0.02844, 0.0002, "thread spacing"],
     thin: [0.5, 4, 1.5, 0.05, "thread thickness flat (px at 360)"], swell: [0, 12, 5, 0.1, "extra thickness at full push (px)"],
@@ -177,15 +177,19 @@ FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", d
     soft: [0, 40, 28, 0.5, "bump softness (px)"], size: [0.3, 1.2, 0.82, 0.01, "letter size"], lead: [0, 1, 0.42, 0.01, "timing offset (letter periods)"],
     zoomX: [0.5, 2, 1.15, 0.01, "letter width scale"], zoomY: [0.5, 2, 1.42, 0.01, "letter height scale"],
     edgeLo: [0, 0.5, 0, 0.01, "where the edge bevel starts"], edgeHi: [0.2, 1, 1, 0.01, "where the push reaches full height (lower = flatter top)"],
-    yOff: [-0.2, 0.2, 0.01, 0.002, "letter up/down"] },
+    yOff: [-0.2, 0.2, 0.01, 0.002, "letter up/down"], split: SPLIT_PARAM, fill: [0.2, 1, 0.74, 0.01, "height a word fills (words / lines mode)"] },
   render(E, P, t) {
     const durs = Array.from({ length: 175 }, (_, i) => i === 164 ? 150 : 30), ms = A.time(t, 5.37) * 1000;
     let fr = 0, acc = 0; while (fr < 174 && acc + durs[fr] <= ms) { acc += durs[fr]; fr++; } fr += (ms - acc) / durs[fr];   // GIF's own clock
-    const chars = [...(E.lines || ["S"]).join("")].filter(c => c.trim()), N = Math.max(1, chars.length);
+    const chars = K.units(E, P.split), N = Math.max(1, chars.length), letters = Math.round(P.split) === 0;
     const per = 175 / N, pos = fr / per + P.lead, k = Math.floor(pos), u = pos - k, h = Math.sin(Math.PI * u);
     const ch = chars[((k % N) + N) % N] || " ";
-    const L = asLayer(E, E.styledText(ch, { font: (typeof S !== "undefined" && S.font) || "Archivo Black", weight: 400, size: P.size, margin: .9 }));
-    const H = E.blur(E.blur(L, P.soft * E.h / 360, [1, 0]), P.soft * E.h / 360, [0, 1]);   // the pushed shape: soft rounded bump
+    const L = asLayer(E, E.styledText(ch, { font: (typeof S !== "undefined" && S.font) || "Archivo Black", weight: (typeof S !== "undefined" && S.weight) || 400, size: P.size, margin: letters ? .9 : .86 }));
+    // words / lines / whole text: stretch the piece tall so it fills the threads like a single letter does (readable as a caption)
+    let zy = P.zoomY, cy = P.yOff;
+    if (!letters) { const sp = K.inkSpanTex(E, L, [ch, E.layoutId, P.size].join("|")); zy = P.fill / Math.max(.02, sp[1] - sp[0]); cy = P.yOff + (.5 - (sp[0] + sp[1]) / 2) * zy; }
+    const sf = P.soft * E.h / 360 / (letters ? 1 : Math.max(1, [...ch.replace(/\s/g, "")].length * .6));   // thinner strokes in words need a tighter bump
+    const H = E.blur(E.blur(L, sf, [1, 0]), sf, [0, 1]);   // the pushed shape: soft rounded bump
     return F.out(E, E.run(`uniform sampler2D uHf; uniform vec2 uZm; uniform float uE0,uE1,uYo; uniform float uN,uF0,uPi,uTh,uSw,uSp,uCl,uPh;
       void main(){ float best=0., px=1./uRes.y;
         for(int j=0;j<64;j++){ if(float(j)>=uN) break;
@@ -194,7 +198,7 @@ FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", d
           float yc=uCl+(y0-uCl)*(1.+uSp*h);                                   // spread away from the centre line
           float hw=(uTh+uSw*h)*px*uRes.y/360.*.5;                           // half thickness
           float d=abs(vUv.y-yc); best=max(best,1.-smoothstep(hw-px*.6,hw+px*.6,d)); }
-        o=vec4(mix(uBg,uInk,best),1.); }`, { uHf: H, uN: P.threads, uF0: P.first, uPi: P.pitch, uTh: P.thin, uSw: P.swell, uSp: P.spread, uCl: 1 - P.centre, uPh: h, uZm: [P.zoomX, P.zoomY], uE0: P.edgeLo, uE1: P.edgeHi, uYo: P.yOff }));
+        o=vec4(mix(uBg,uInk,best),1.); }`, { uHf: H, uN: P.threads, uF0: P.first, uPi: P.pitch, uTh: P.thin, uSw: P.swell, uSp: P.spread, uCl: 1 - P.centre, uPh: h, uZm: letters ? [P.zoomX, P.zoomY] : [1, zy], uE0: P.edgeLo, uE1: P.edgeHi, uYo: cy }));
   } });
 
 // 0164 SPACE (rebuilt from Rowan's reading): REEDED / FLUTED GLASS in front of a tall word. The glass is a stack of horizontal

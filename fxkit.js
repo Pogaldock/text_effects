@@ -227,3 +227,25 @@ K.inkRows = function (E) {
   gl.deleteTexture(rt.tex); gl.deleteFramebuffer(rt.fb);
   const r = hi < 0 ? [0, 1] : [lo / H, (hi + 1) / H]; E._inkRows = { [key]: r }; return r;
 };
+
+// Shared "split" choice for effects that show the text one piece at a time: 0 = letters, 1 = words, 2 = lines, 3 = whole text.
+// Every such effect should offer it as a param (SPLIT_PARAM) so the same effect works for titles (letters) and captions (words).
+const SPLIT_PARAM = [0, 3, 0, 1, "show one at a time: 0 letters, 1 words, 2 lines, 3 whole text"];
+K.units = function (E, mode) {
+  const lines = (E.lines && E.lines.length ? E.lines : [""]).map(l => l.trim()).filter(Boolean);
+  const m = Math.round(mode || 0);
+  if (m === 3) return [lines.join("\n")];
+  if (m === 2) return lines;
+  if (m === 1) return lines.join(" ").split(/\s+/).filter(Boolean);
+  return [...lines.join("")].filter(c => c.trim());
+};
+// Vertical ink extent [bottom, top] (0..1 of the frame) of any texture, measured once per key (e.g. "word|font|layoutId").
+K.inkSpanTex = function (E, tex, key) {
+  E._inkSpan = E._inkSpan || new Map(); if (E._inkSpan.has(key)) return E._inkSpan.get(key);
+  const gl = E.gl, W = 128, H = 256, rt = E.rt(W, H);
+  E.run(`void main(){ o=vec4(texture(uA,vUv).a); }`, { uA: tex }, rt);
+  const px = new Float32Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px);
+  let lo = H, hi = -1; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > .25) { lo = Math.min(lo, y); hi = Math.max(hi, y); break; }
+  gl.deleteTexture(rt.tex); gl.deleteFramebuffer(rt.fb);
+  const r = hi < 0 ? [0, 1] : [lo / H, (hi + 1) / H]; if (E._inkSpan.size > 64) E._inkSpan.clear(); E._inkSpan.set(key, r); return r;
+};
