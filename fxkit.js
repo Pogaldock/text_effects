@@ -212,3 +212,16 @@ K.sdfRows = (canvas, cap = 400) => {
     last = 1e9; for (let x = W - 1; x >= 0; x--) { const ins = d[(o + x) * 4 + 3] > 127; if (x < W - 1 && ins !== (d[(o + x + 1) * 4 + 3] > 127)) last = x + .5; const dd = Math.min(sd[o + x], last - x, cap); sd[o + x] = ins ? -dd : dd; } }
   return sd;
 };
+
+// Real vertical ink extent of the text inside its box, as [bottom, top] in 0..1 of the box height (measured, not guessed),
+// so an effect can crop the box padding exactly without clipping letters. Cached per text and size.
+K.inkRows = function (E) {
+  const key = JSON.stringify([E.lines, E.w, E.h]); E._inkRows = E._inkRows || {};
+  if (E._inkRows[key]) return E._inkRows[key];
+  const gl = E.gl, W = 128, H = 256, rt = E.rt(W, H);
+  E.run(`void main(){ o=vec4(texture(uText,vec2(mix(uBox.x,uBox.z,vUv.x),mix(uBox.y,uBox.w,vUv.y))).a); }`, {}, rt);
+  const px = new Float32Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, px);
+  let lo = H, hi = -1; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > .25) { lo = Math.min(lo, y); hi = Math.max(hi, y); break; }
+  gl.deleteTexture(rt.tex); gl.deleteFramebuffer(rt.fb);
+  const r = hi < 0 ? [0, 1] : [lo / H, (hi + 1) / H]; E._inkRows = { [key]: r }; return r;
+};

@@ -114,12 +114,12 @@ FX.register({ id: "hourglass-rows", name: "Hourglass rows", from: "Saved GIF 012
   desc: "Three windows of your word scrolling down: a steady centre word, and above and below it new copies born as thin slivers that stretch as they move out, inside an hourglass outline.",
   look: { bg: "#0b0b0b", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "WOAH", size: 0.3, aspect: "16:9" },
   params: { seam: [0.15, 0.6, 0.45, 0.005, "centre window half-height"], reach: [0.5, 3, 1.2, 0.01, "outer row length (over the edge = cropped)"],
-    curve: [0.5, 3, 1, 0.01, "stretch curve (1 = even, higher = thinner at the seam)"], gap: [0, 0.3, 0.04, 0.005, "gap between rows"],
+    curve: [0.5, 3, 1, 0.01, "stretch curve (1 = even, higher = thinner at the seam)"], gap: [0, 0.3, 0.02, 0.005, "gap between rows"],
     width: [0.2, 1.5, 0.95, 0.01, "word width at the centre"], flare: [0, 3, 1.4, 0.01, "how much the curve widens the ends"],
-    phC: [0, 1, 0, 0.01, "centre timing"], phB: [0, 1, 0.06, 0.01, "lower window timing"], phT: [0, 1, 0, 0.01, "upper window timing"], speed: [-2, 2, 1, 1, "rows per loop"], inset: [0, 0.3, 0.16, 0.005, "trim the space above and below the letters"], curvature: [0.05, 4, 1, 0.01, "how strongly the surface curves"] },
+    phC: [0, 1, 0, 0.01, "centre timing"], phB: [0, 1, 0.06, 0.01, "lower window timing"], phT: [0, 1, 0, 0.01, "upper window timing"], speed: [-2, 2, 1, 1, "rows per loop"], inset: [0, 10, 0, 0.5, "extra space kept above and below the letters (%)"], curvature: [0.05, 4, 1, 0.01, "how strongly the surface curves"] },
   render(E, P, t) {
     const D = 0.8, f = P.speed * A.time(t, D) / D;
-    return F.out(E, E.run(KIT_GLSL + `uniform float uSm,uRc,uQ,uG,uW,uFl,uPc,uPb,uPt,uT,uIn,uCv;
+    return F.out(E, E.run(KIT_GLSL + `uniform float uSm,uRc,uQ,uG,uW,uFl,uPc,uPb,uPt,uT,uCv; uniform vec2 uInk2;
       // each window [lo,hi] holds exactly two whole words split at a moving cut: new word stretched into [cut,hi], old into [lo,cut]
       float win(float y,float lo,float hi,float c){ return y>c ? (y-c)/(hi-c) : (y-lo)/(c-lo); }
       void main(){ float ys=(vUv.y-.5)*2.;
@@ -131,8 +131,8 @@ FX.register({ id: "hourglass-rows", name: "Hourglass rows", from: "Saved GIF 012
         else gy=win(y,uSm,uSm+uRc, uSm+uRc*pow(1.-fract(uT+uPt),uQ));
         gy=(gy-uG*.5)/(1.-uG); if(gy<0.||gy>1.){ o=vec4(0); return; }
         float x=(vUv.x-.5)*aspect().x/(uW*mix(1.,1./cos(ph),uFl));
-        float a=strip(uText,x,mix(uIn,1.-uIn,gy)); o=vec4(uInk*a,a); }   // mix: crop the box padding so letters fill the row`, { uSm: P.seam, uRc: P.reach, uQ: P.curve, uG: P.gap, uW: P.width, uFl: P.flare,
-        uPc: P.phC, uPb: P.phB, uPt: P.phT, uT: f, uIn: P.inset, uCv: P.curvature }));
+        float a=strip(uText,x,mix(uInk2.x,uInk2.y,gy)); o=vec4(uInk*a,a); }   // uInk2: the letters' measured bottom/top, so rows touch without clipping`, { uSm: P.seam, uRc: P.reach, uQ: P.curve, uG: P.gap, uW: P.width, uFl: P.flare,
+        uPc: P.phC, uPb: P.phB, uPt: P.phT, uT: f, uCv: P.curvature, uInk2: (r => [r[0] - P.inset * .01, r[1] + P.inset * .01])(K.inkRows(E)) }));
   } });
 
 // 0134 stacked wave: the word repeated down from the top, each row flatter than the last (like a stack seen in perspective),

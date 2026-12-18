@@ -70,13 +70,16 @@ Read this before every GIF. Add a line every time a check shows my first reading
   the same, the score is limited by something they share (here clock and letter padding), stop swapping models and measure.
   (3) Track cut/boundary positions per frame: that is the surface, and the words follow from it. (4) A straight outline with kinks
   means I'm missing a curved projection: humans made these with real curved warps, not piecewise panels.
-  (5) Text box padding: letters only filled ~75% of each row; crop to the glyphs (inset) when rows must touch.
+  (5) Text box padding: letters only filled ~75% of each row. A FIXED inset clipped letters (Rowan: "yours cuts off bits of the
+  letters, theirs doesn't") because the padding isn't symmetric. Fix: K.inkRows(E) measures the letters' real bottom/top and maps
+  rows exactly onto them. Rule: never crop by a guessed amount, measure the ink. (IoU .65 -> .66, and whole letters.)
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.
 - K.sdfOf / K.sdfTex / offsetFor(coverage): exact weight change to a measured ink amount. K.sdfRows: row-only distance.
 - Disc bokeh blur (Vogel spiral taps) + threshold: lens defocus, exposure; readPixels histogram -> threshold for exact coverage.
 - E.styledText, E.canvasLayer (2D overlays), K.lines / dots / pills / bars / balls / rows / op / heat.
+- K.inkRows(E): measured vertical ink extent of the text in its box, for cropping padding without clipping letters.
 - Twisted prism projection (twist-rows): N faces, corner heights sin(angle), visible if facing camera, flat light per face.
 - tools/gif_frames.py (consecutive frames), gif_compare.py (side by side at same instants), gif_score.py (IoU + param search).
 
