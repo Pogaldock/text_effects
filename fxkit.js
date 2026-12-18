@@ -135,3 +135,46 @@ const K = {
     return E.run(`uniform float uT; void main(){ float m=texture(uA,vUv).a; float aa=fwidth(m)+.004; float a=smoothstep(uT-aa,uT+aa,m); o=vec4(uInk*a,a); }`, { uA: b, uT: amount > 0 ? .5 - Math.min(.42, amount * .02) : .5 + Math.min(.4, -amount * .02) });
   },
 };
+
+// ---------- overlays: anything drawn with the 2D canvas each frame (labels, boxes, numbers, UI) as a layer ----------
+Engine.prototype.canvasLayer = function (draw) {
+  const { w, h, gl } = this;
+  if (!this._ov || this._ov.w !== w || this._ov.h !== h) { const c = document.createElement("canvas"); c.width = w; c.height = h; this._ov = { c, x: c.getContext("2d"), w, h, tex: gl.createTexture() }; this.params && (gl.bindTexture(gl.TEXTURE_2D, this._ov.tex), this.params(gl.TEXTURE_2D, true)); }
+  const o = this._ov; o.x.setTransform(1, 0, 0, 1, 0, 0); o.x.clearRect(0, 0, w, h); draw(o.x, w, h);
+  gl.bindTexture(gl.TEXTURE_2D, o.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, o.c); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  return asLayer(this, o.tex);   // copy into a pooled target so the next canvasLayer call can reuse the texture
+};
+// glyph boxes in screen pixels (top-left origin) for overlays: [{x,y,w,h,g}]
+Engine.prototype.glyphBoxes = function (pad = .72) {
+  return (this.glyphs || []).map(g => { const bh = g.chh * this.h * .6, ww = g.cw * this.w * pad * .75;
+    const cx = g.u * this.w, cy = (1 - g.v) * this.h; return { x: cx - ww / 2, y: cy - bh / 2, w: ww, h: bh, g }; });
+};
+
+Object.assign(K, {
+  // ---------- op-art patterns (b/w), with the layer shifting the pattern's phase so letters appear as a pattern break ----------
+  // mode: 0 flowing contour stripes, 1 pinwheel spiral, 2 diagonal zigzag, 3 straight grating, 4 concentric rings
+  op(E, src, mode, o = {}) {
+    const b = E.blur(src, (o.soft ?? 2) * E.scale);
+    return E.run(`uniform float uMode,uF,uT,uShift,uRot,uTw,uAng; uniform vec2 uC1;
+      float pat(vec2 p, float sh){ float v;
+        if(uMode<.5){ vec2 r=p*.55+vec2(uT*.12,-uT*.08); v=(noise(r)+.45*noise(r*2.1+3.7)+.2*noise(r*4.3+1.1))*uF*1.1+sh; }
+        else if(uMode<1.5){ vec2 d=p-uC1; float r=length(d), a=atan(d.y,d.x); v=(a/6.2831)*uF*.5+r*uTw+uT*uRot+sh; }
+        else if(uMode<2.5){ vec2 q=abs(fract(p*.35)-.5); v=(q.x+q.y)*uF+uT+sh; v+=step(.5,fract(p.x*.35))*0.; }
+        else if(uMode<3.5){ float a=uAng; v=dot(p,vec2(cos(a),sin(a)))*uF+uT+sh; }
+        else { v=length(p-uC1)*uF+uT+sh; }
+        return v; }
+      void main(){ vec2 p=(vUv-.5)*aspect()*4.; float m=texture(uA,vUv).a;
+        float v=pat(p, m*uShift); float s=sin(v*6.2831); float w=fwidth(s)*1.2; float a=smoothstep(-w,w,s);
+        o=vec4(mix(uBg,uInk,a),1.); }`, { uA: b, uMode: mode, uF: o.freq ?? 6, uT: o.t ?? 0, uShift: o.shift ?? .5, uRot: o.spin ?? 1, uTw: o.twist ?? 0, uAng: o.angle ?? 0, uC1: o.center ?? [0, 0] });
+  },
+  // heat / palette map: scalar in alpha -> colour ramp (stops [[pos,[r,g,b]]...]), cycle shifts the ramp
+  heat(E, scalar, stops, cycle = 0) {
+    const st = stops.slice(0, 8); while (st.length < 8) st.push(st[st.length - 1]);
+    return E.run(`uniform float uP2[8]; uniform vec3 uCl[8]; uniform float uCyc; void main(){ float v=fract(clamp(texture(uA,vUv).a,0.,1.)*.999+uCyc);
+        vec3 col=uCl[0]; for(int i=1;i<8;i++){ float t=clamp((v-uP2[i-1])/max(1e-4,uP2[i]-uP2[i-1]),0.,1.); if(v>=uP2[i-1]) col=mix(uCl[i-1],uCl[i],t); } o=vec4(col,1.); }`,
+      { uA: scalar, uP2: st.map(s => s[0]), uCl: st.flatMap(s => s[1]), uCyc: cycle });
+  },
+  // a scalar layer (alpha) from an expression of the layer m and position: GLSL snippet returns float
+  scalar(E, src, glsl, u = {}) { return E.run(`uniform float uT,uK1,uK2,uK3; void main(){ float m=texture(uA,vUv).a; vec2 p=vUv*aspect(); float v=${glsl}; o=vec4(clamp(v,0.,1.)); }`, { uA: src, uT: 0, uK1: 0, uK2: 0, uK3: 0, ...u }); },
+});
