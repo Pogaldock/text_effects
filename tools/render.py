@@ -79,14 +79,20 @@ def main():
             print(json.dumps(pg.evaluate("headless.effects()"), indent=1)); return
         grab = lambda t: base64.b64decode(pg.evaluate("t=>{headless.frame(t);return E.cv.toDataURL('image/png').split(',')[1]}", t))
         if a.multi:
+            loaded = None
             for job in json.load(open(a.multi)):
+                img = job.get("image") or a.image      # run on an image (e.g. images/symbioze-logo.png) instead of text
+                if img and img != loaded:
+                    import mimetypes; mt = mimetypes.guess_type(img)[0] or "image/png"
+                    pg.evaluate("d=>headless.loadImage(d)", f"data:{mt};base64," + base64.b64encode(open(img, "rb").read()).decode()); loaded = img
                 st = {"effect": job["effect"], "aspect": job.get("aspect", "1:1"), "exportRes": job.get("res", a.res), "fin": {"on": False, "preset": "Off"}, "params": {job["effect"]: job.get("params", {})}}
                 if job.get("text"): st["text"] = job["text"]
                 st.update(job.get("state", {}))   # any look override: font, weight, size, leading...
                 errs.clear()
                 try:
                     pg.evaluate("s=>headless.load(s)", st)
-                    for i, t in enumerate(job["times"]): open(f"{job['out']}_{i}.png", "wb").write(grab(t))
+                    names = job.get("names")   # optional explicit file names (flipbook frames keep their global numbers)
+                    for i, t in enumerate(job["times"]): open(names[i] if names else f"{job['out']}_{i}.png", "wb").write(grab(t))
                 except Exception as e: m = str(e); i = m.find("ERROR"); print(job["effect"], "FAILED:", m[i:i+300] if i >= 0 else m[:300])
                 if errs: print(job["effect"], "errors:", *errs[:4], sep="\n  ")
                 print("done", job["effect"], flush=True)

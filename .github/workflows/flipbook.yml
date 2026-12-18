@@ -1,0 +1,48 @@
+# Flipbook edit at full resolution on GitHub's machines: frames are split over several machines (each effect loads once per
+# machine), then joined into an MP4. Download it from the run's artifacts.
+name: flipbook
+on:
+  workflow_dispatch:
+    inputs:
+      seq: { description: "Sequence file in flipbooks/", required: true, default: "flipbooks/symbioze-logo.json" }
+      parts: { description: "Machines in parallel (1-20)", required: false, default: "12" }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { parts: "${{ steps.p.outputs.parts }}" }
+    steps:
+      - id: p
+        run: n=${{ inputs.parts }}; n=$(( n<1?1:(n>20?20:n) )); echo "parts=$(python3 -c "print(list(range(1,$n+1)))")" >> $GITHUB_OUTPUT
+  frames:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { part: "${{ fromJson(needs.plan.outputs.parts) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright pillow && python -m playwright install --with-deps chromium
+      - name: Render my frames
+        run: |
+          export CHROME=$(python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path); p.stop()")
+          python tools/render.py --list > /tmp/fx.json
+          FX_LIST=/tmp/fx.json python tools/flipbook.py jobs "${{ inputs.seq }}" ${{ matrix.part }} ${{ strategy.job-total }} frames > /tmp/jobs.json
+          python tools/render.py --multi /tmp/jobs.json
+          ls frames | wc -l
+      - uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.part }}", path: frames, retention-days: 1 }
+  join:
+    needs: frames
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "part-*", path: frames, merge-multiple: true }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Join
+        run: |
+          FPS=$(python3 -c "import json;print(json.load(open('${{ inputs.seq }}')).get('fps',30))"); NAME=$(basename "${{ inputs.seq }}" .json)
+          ls frames | wc -l
+          ffmpeg -y -framerate $FPS -i frames/f%05d.png -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p -movflags +faststart "$NAME.mp4"
+      - uses: actions/upload-artifact@v4
+        with: { name: flipbook-mp4, path: "*.mp4", retention-days: 7 }
