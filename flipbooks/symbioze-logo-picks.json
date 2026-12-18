@@ -1,0 +1,142 @@
+{
+ "fps": 30,
+ "aspect": "9:16",
+ "res": 2160,
+ "image": "images/symbioze-logo.png",
+ "fin": {
+  "on": true,
+  "preset": "Soft colour grain"
+ },
+ "mode": "channel",
+ "hold": 60,
+ "transition": 6,
+ "kinetic": {
+  "punch": 0.02,
+  "tilt": 0.6,
+  "squash": 0.015,
+  "float": 0.01,
+  "overscan": 1.05
+ },
+ "steps": [
+  [
+   "gaze-heatmap",
+   66,
+   3.15
+  ],
+  [
+   "point-scan",
+   66,
+   0.5
+  ],
+  [
+   "stutter-spin",
+   66,
+   0.5
+  ],
+  [
+   "glass-orb",
+   66,
+   0.9
+  ],
+  [
+   "twist-rows",
+   66,
+   0.2
+  ],
+  [
+   "squash-scan",
+   66,
+   0.3
+  ],
+  [
+   "hourglass-rows",
+   66,
+   0.1
+  ],
+  [
+   "metal-swap",
+   66,
+   0.5
+  ],
+  [
+   "op-flow",
+   66,
+   0.1
+  ],
+  [
+   "glitter-wordart",
+   66,
+   0.2
+  ],
+  [
+   "riso-bloom",
+   66,
+   0.37
+  ],
+  [
+   "fire-wordart",
+   66,
+   0.7
+  ],
+  [
+   "heat-glow",
+   66,
+   0.202
+  ],
+  [
+   "op-spiral",
+   66,
+   0.1
+  ],
+  [
+   "stripe-wave",
+   66,
+   0.9
+  ],
+  [
+   "giant-crops",
+   66,
+   0.1
+  ],
+  [
+   "thermal",
+   66,
+   2.4
+  ],
+  [
+   "vhs-tape",
+   66,
+   0.3
+  ],
+  [
+   "wave-stack",
+   66,
+   0.3
+  ],
+  [
+   "font-flicker",
+   66,
+   0.3
+  ],
+  [
+   "detect-labels",
+   66,
+   0.1
+  ],
+  [
+   "hazard-banner",
+   66,
+   0.1
+  ],
+  [
+   "pixel-drip",
+   66,
+   0.1
+  ],
+  [
+   "drip-melt",
+   66,
+   0.7
+  ]
+ ]
+}
