@@ -172,10 +172,12 @@ FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", d
   desc: "A cloth of fine horizontal threads; each letter of your text pushes up into it from behind in turn, so the threads swell and spread over the letter, then relax flat.",
   look: { bg: "#f8f8f8", ink: "#1a1a1a", font: "Archivo Black", weight: 400, upper: true, text: "STRIPED", size: 0.5, aspect: "4:3" },
   params: { threads: [6, 48, 28, 1, "number of threads"], first: [0, 0.3, 0.101, 0.001, "first thread (from top)"], pitch: [0.01, 0.06, 0.02844, 0.0002, "thread spacing"],
-    thin: [0.5, 4, 1.5, 0.05, "thread thickness flat (px at 360)"], swell: [0, 12, 5.5, 0.1, "extra thickness at full push (px)"],
+    thin: [0.5, 4, 1.5, 0.05, "thread thickness flat (px at 360)"], swell: [0, 12, 5, 0.1, "extra thickness at full push (px)"],
     spread: [0, 0.4, 0.12, 0.005, "threads pushed away from the centre line"], centre: [0, 1, 0.483, 0.001, "centre line (straight-on)"],
-    soft: [0, 40, 18, 0.5, "bump softness (px)"], size: [0.3, 1.2, 0.82, 0.01, "letter size"], lead: [0, 1, 0.42, 0.01, "timing offset (letter periods)"],
-    zoomX: [0.5, 2, 1.15, 0.01, "letter width scale"], zoomY: [0.5, 2, 1.25, 0.01, "letter height scale"] },
+    soft: [0, 40, 28, 0.5, "bump softness (px)"], size: [0.3, 1.2, 0.82, 0.01, "letter size"], lead: [0, 1, 0.42, 0.01, "timing offset (letter periods)"],
+    zoomX: [0.5, 2, 1.15, 0.01, "letter width scale"], zoomY: [0.5, 2, 1.42, 0.01, "letter height scale"],
+    edgeLo: [0, 0.5, 0, 0.01, "where the edge bevel starts"], edgeHi: [0.2, 1, 1, 0.01, "where the push reaches full height (lower = flatter top)"],
+    yOff: [-0.2, 0.2, 0.01, 0.002, "letter up/down"] },
   render(E, P, t) {
     const durs = Array.from({ length: 175 }, (_, i) => i === 164 ? 150 : 30), ms = A.time(t, 5.37) * 1000;
     let fr = 0, acc = 0; while (fr < 174 && acc + durs[fr] <= ms) { acc += durs[fr]; fr++; } fr += (ms - acc) / durs[fr];   // GIF's own clock
@@ -184,15 +186,15 @@ FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", d
     const ch = chars[((k % N) + N) % N] || " ";
     const L = asLayer(E, E.styledText(ch, { font: (typeof S !== "undefined" && S.font) || "Archivo Black", weight: 400, size: P.size, margin: .9 }));
     const H = E.blur(E.blur(L, P.soft * E.h / 360, [1, 0]), P.soft * E.h / 360, [0, 1]);   // the pushed shape: soft rounded bump
-    return F.out(E, E.run(`uniform sampler2D uHf; uniform vec2 uZm; uniform float uN,uF0,uPi,uTh,uSw,uSp,uCl,uPh;
+    return F.out(E, E.run(`uniform sampler2D uHf; uniform vec2 uZm; uniform float uE0,uE1,uYo; uniform float uN,uF0,uPi,uTh,uSw,uSp,uCl,uPh;
       void main(){ float best=0., px=1./uRes.y;
         for(int j=0;j<64;j++){ if(float(j)>=uN) break;
           float y0=1.-(uF0+uPi*float(j));                                   // this thread's flat position (GL y, up)
-          float h=texture(uHf,(vec2(vUv.x,y0)-.5)/uZm+.5).a*uPh;                          // push height under this thread
+          float h=smoothstep(uE0,uE1,texture(uHf,(vec2(vUv.x,y0)-.5-vec2(0.,uYo))/uZm+.5).a)*uPh;   // plateau with a rounded bevel, not a broad blur                          // push height under this thread
           float yc=uCl+(y0-uCl)*(1.+uSp*h);                                   // spread away from the centre line
           float hw=(uTh+uSw*h)*px*uRes.y/360.*.5;                           // half thickness
           float d=abs(vUv.y-yc); best=max(best,1.-smoothstep(hw-px*.6,hw+px*.6,d)); }
-        o=vec4(mix(uBg,uInk,best),1.); }`, { uHf: H, uN: P.threads, uF0: P.first, uPi: P.pitch, uTh: P.thin, uSw: P.swell, uSp: P.spread, uCl: 1 - P.centre, uPh: h, uZm: [P.zoomX, P.zoomY] }));
+        o=vec4(mix(uBg,uInk,best),1.); }`, { uHf: H, uN: P.threads, uF0: P.first, uPi: P.pitch, uTh: P.thin, uSw: P.swell, uSp: P.spread, uCl: 1 - P.centre, uPh: h, uZm: [P.zoomX, P.zoomY], uE0: P.edgeLo, uE1: P.edgeHi, uYo: P.yOff }));
   } });
 
 // 0164 SPACE: tall condensed letters made only of horizontal white stripes; the stripes wave sideways in a running sine so the

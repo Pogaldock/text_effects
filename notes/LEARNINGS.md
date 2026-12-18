@@ -101,6 +101,12 @@ Read this before every GIF. Add a line every time a check shows my first reading
   soft rounded bump, one letter per 25 frames, height = sin(pi*u), the GIF's own clock (one held 150 ms frame).
 - Engine gotcha again: uC is a header uniform. styledText caps letter height (~62% of frame), so scale at sampling (zoomX/Y).
 - IoU .47 -> .56. Still different: their counters (R hole) stay crisper; mine soften more.
+- Rowan circled the letter ENDS: theirs push every thread through the letter's full height (end threads still ~2/3 thick, lifted
+  ~8 px vs ~12 px mid-letter); mine missed the bottom two threads and merged the top two. Root cause: letter too short/offset.
+  Whole-frame IoU could not see it (it even preferred the wrong settings). A per-thread metric (tools/thread_score.py: centre +
+  thickness of every thread down columns at each letter's peak) found it at once: error 28.6 -> 2.7.
+- Lesson: score the thing that is physically there. For line/thread effects compare thread-by-thread, not pixels; for rows, row
+  bands; IoU only as a final sanity check. Also check that the COUNT of visible items matches before anything else.
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.
@@ -109,6 +115,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - E.styledText, E.canvasLayer (2D overlays), K.lines / dots / pills / bars / balls / rows / op / heat.
 - K.inkRows(E): measured vertical ink extent of the text in its box, for cropping padding without clipping letters.
 - Twisted prism projection (twist-rows): N faces, corner heights sin(angle), visible if facing camera, flat light per face.
+- tools/thread_score.py: per-thread (centre, thickness) error at chosen frames, for line/stripe effects.
 - tools/gif_frames.py (consecutive frames), gif_compare.py (side by side at same instants), gif_score.py (IoU + param search).
 
 ### 0116 Twisted ribbon
