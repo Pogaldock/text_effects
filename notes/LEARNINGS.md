@@ -33,6 +33,14 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Hairline weights break into pieces because the thinnest strokes vanish first; a little noise on the cut-off reproduces it.
 
 ## Engine gotchas
+- SMOOTH LOOPS ALWAYS (Rowan, 18 Dec): every effect must come back exactly to its first frame. Check with tools/seams.py (seam jump vs
+  the effect's own biggest steps; --params also sweeps loop-ish settings). Rules: anything that repeats (spin, drift, scroll, colour
+  cycle, waves) uses A.snap(v, unit) to a whole number of repeats (a prism repeats every 1/sides turn); noise that moves uses
+  A.ring(t, D, r) (round a circle once per loop) instead of a straight drift t*speed; random choices must not be keyed on a counter
+  that resets at the loop point (colour-redact bars jumped rows); build-ups need an unbuild at the end (ghost-accumulate release).
+  If the source GIF itself hard-cuts at its loop point (akira, chrome-swoosh), that cut is the content: keep it.
+- tools/lint_effects.py runs before every commit: it catches code hidden behind // comments and header-uniform redeclarations
+  (found a real one: gradientMap's uP).
 - PERFORMANCE (18 Dec, Rowan: "laggy in the browser"): benchmark with tools/bench.py, and sync by reading the WHOLE canvas back (a 1-px
   readPixels on an off-screen target does not wait for the frame; the first numbers were 50x too low). Findings: the default finish's
   halation ran 3 full-size blurs = ~80% of every frame (fixed: glows on a quarter-size copy, 1479 -> 220 ms, image diff 0.06/255);

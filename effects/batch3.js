@@ -120,16 +120,18 @@ FX.register({ id: "neon-caustic", name: "Caustic water", from: "GIF #32", durati
     haze: [0, 1, 0.5, 0.01, "bright haze near the top"], flow: [0, 3, 1, 0.01, "how fast the water moves"], warm: "#ff9a2e", cool: "#5ec8ff" },
   render(E, P, t) {
     const L = layer(E, t), M = E.blur(L, 10 * E.scale);
-    const raw = E.run(`uniform float uCells,uPer,uSh,uSp,uT;
+    // seamless loop: the cells swirl a whole number of times per loop, and the flow noise goes once round a circle
+    const D = 2.4, tt = A.time(t, D), cyc = A.snap(P.flow * .9 * D / (2 * Math.PI)), lp = { ph: 2 * Math.PI * cyc * tt / D, rg: A.ring(tt, D, P.flow * .15 * D / (2 * Math.PI)) };
+    const raw = E.run(`uniform float uCells,uPer,uSh,uSp,uPh; uniform vec2 uRg;
       float edge(vec2 p){ vec2 i=floor(p),f=fract(p); float d1=8.,d2=8.;
-        for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y); vec2 h=vec2(hash(i+g),hash(i+g+5.)); vec2 o=.5+.42*sin(uT*.9+6.2831*h); vec2 r=g+o-f; float d=length(r); if(d<d1){d2=d1;d1=d;} else if(d<d2) d2=d; }
+        for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y); vec2 h=vec2(hash(i+g),hash(i+g+5.)); vec2 o=.5+.42*sin(uPh+6.2831*h); vec2 r=g+o-f; float d=length(r); if(d<d1){d2=d1;d1=d;} else if(d<d2) d2=d; }
         return exp(-(d2-d1)*uSh); }
       vec2 warp(vec2 uv){ vec2 p=(uv-vec2(.5,0.))*vec2(uRes.x/uRes.y,1.); float z=1.+uPer*2.2*uv.y; p.x*=z*.55; p.y=(uPer>0.? (exp(uv.y*uPer*1.6)-1.)/(uPer*1.6) : uv.y)*1.25;
-        p+=vec2(fbm(p*1.5+uT*.15),fbm(p*1.5+vec2(4.,1.)-uT*.12))*.35; return p*uCells; }
+        p+=vec2(fbm(p*1.5+uRg),fbm(p*1.5+vec2(4.,1.)-uRg.yx*.8))*.35; return p*uCells; }
       void main(){ vec2 q=warp(vUv); vec2 dq=vec2(uSp*uCells,0.);
         float r=edge(q+dq), g=edge(q), b=edge(q-dq);
         float inner=1.-smoothstep(.0,.6,g);
-        o=vec4(r,g,b,inner); }`, { uCells: P.cells, uPer: P.perspective, uSh: P.sharp, uSp: P.split, uT: t * P.flow });
+        o=vec4(r,g,b,inner); }`, { uCells: P.cells, uPer: P.perspective, uSh: P.sharp, uSp: P.split, uPh: lp.ph, uRg: lp.rg });
     const glow = E.blur(raw, 9 * E.scale), glow2 = E.blur(raw, 30 * E.scale);
     return F.out(E, E.run(`uniform sampler2D uG,uG2,uM; uniform float uOut,uHz; uniform vec3 uWarm,uCool;
       void main(){ vec4 c=texture(uA,vUv); vec3 g=texture(uG,vUv).rgb, g2=texture(uG2,vUv).rgb; float m=texture(uM,vUv).a; float k=mix(uOut,1.7,m);
@@ -291,15 +293,17 @@ FX.register({ id: "colour-redact", name: "Colour redaction", from: "GIF #20", du
   params: { bars: [1, 6, 3, 1, "bars at a time"], softness: [0, 60, 26, 1, "blur of the paint"], coverage: [0, 1, 0.9, 0.01, "how much of each line is covered"], c1: "#ff2e3a", c2: "#2b3cff", c3: "#59c94a", c4: "#4fd8c8" },
   render(E, P, t) {
     const D = 6.5, s = A.time(t, D) / D, N = Math.max(1, (E.lines || [1]).length), L = layer(E, t);
+    // each bar keeps its row for the whole loop (it used to re-pick its row from a counter that reset at the loop point, so bars
+    // jumped rows mid-stroke there)
     const paint = E.run(`uniform float uBars,uCov,uS,uN; uniform vec3 uC1,uC2,uC3,uC4; void main(){ float h=(uBox.w-uBox.y)/uN; float row=floor((uBox.w-vUv.y)/h);
         vec3 col=vec3(0); float a=0.;
-        for(int k=0;k<6;k++){ float fk=float(k); if(fk>=uBars) break; float phase=fract(uS*1.+fk/uBars); float r0=floor(hash1(floor(uS*1.+fk/uBars)*13.+fk)*uN);
-          float rows2=1.+floor(hash1(fk+floor(uS+fk/uBars)*7.)*2.); float inRow=step(r0,row)*step(row,r0+rows2-1.);
+        for(int k=0;k<6;k++){ float fk=float(k); if(fk>=uBars) break; float phase=fract(uS*1.+fk/uBars); float r0=floor(hash1(13.+fk)*uN);
+          float rows2=1.+floor(hash1(fk+7.)*2.); float inRow=step(r0,row)*step(row,r0+rows2-1.);
           float grow=smoothstep(.0,.25,phase)*(1.-smoothstep(.6,.95,phase));
           float x0=uBox.x-.02, x1=mix(uBox.x,uBox.z+.02,uCov*grow); float inX=step(x0,vUv.x)*step(vUv.x,x1);
           vec3 c=fk<1.?uC1:fk<2.?uC2:fk<3.?uC3:uC4; float m=inRow*inX*grow; col=mix(col,c,m); a=max(a,m); }
         o=vec4(col*a,a); }`, { uBars: P.bars, uCov: P.coverage, uS: s, uN: N, uC1: hex3(P.c1), uC2: hex3(P.c2), uC3: hex3(P.c3), uC4: hex3(P.c4) });
-    const soft = E.blur(F.displace(E, paint, .15, 6, t, .5), P.softness * E.scale);
+    const soft = E.blur(F.displace(E, paint, .15, 6, A.ring(t, D, D * .5 / (2 * Math.PI)), .5), P.softness * E.scale);   // seamless loop
     return F.out(E, F.over(E, soft, L));
   } });
 

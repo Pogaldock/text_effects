@@ -33,11 +33,11 @@ FX.register({ id: "glitter-wordart", name: "Glitter WordArt", from: "Saved GIF 0
   params: { arch: [-0.3, 0.3, 0.08, 0.005, "arch"], sparkle: [0, 1, 0.7, 0.01, "glitter"], stars: [0, 60, 18, 1, "stars"], fps: [2, 30, 7, 1, "frame rate"] },
   render(E, P, t) { const D = .7, tt = A.time(t, D, P.fps), f = Math.floor(tt * P.fps);
     let L = K.weight(E, T7(E, tt), 4); L = K.arch(E, L, P.arch);
-    return E.run(`uniform float uSp,uN,uF; void main(){ vec2 p=vUv; float a=texture(uA,p).a; float rim=step(.05,texture(uB,p).a);
-      float g=hash(floor(gl_FragCoord.xy/(2.*uScale))+uF*7.); vec3 rb=film(p.x*1.5+p.y*.4+uF*.07)*1.1; vec3 fill=rb*(.55+.45*g)+step(1.-.12*uSp,g)*.8;
+    return E.run(`uniform float uSp,uN,uF,uCy; void main(){ vec2 p=vUv; float a=texture(uA,p).a; float rim=step(.05,texture(uB,p).a);
+      float g=hash(floor(gl_FragCoord.xy/(2.*uScale))+uF*7.); vec3 rb=film(p.x*1.5+p.y*.4+uCy)*1.1; vec3 fill=rb*(.55+.45*g)+step(1.-.12*uSp,g)*.8;
       vec3 bg=mix(uBg,uBg*1.25,p.y); float st=0.; for(int i=0;i<60;i++){ if(float(i)>=uN) break; vec2 c=vec2(hash1(float(i)*3.1),hash1(float(i)*7.7)); float tw=step(.5,hash(vec2(float(i),uF)));
         vec2 d=abs((p-c)*aspect())*uRes.y/uScale; st=max(st,tw*(smoothstep(6.,0.,d.x)*smoothstep(1.2,0.,d.y)+smoothstep(6.,0.,d.y)*smoothstep(1.2,0.,d.x))); }
-      vec3 c=mix(bg,vec3(.05,.02,.12),rim); c=mix(c,fill,a); c+=st; o=vec4(c,1.); }`, { uA: L, uB: E.blur(L, 4 * E.scale), uSp: P.sparkle, uN: P.stars, uF: f }); } });
+      vec3 c=mix(bg,vec3(.05,.02,.12),rim); c=mix(c,fill,a); c+=st; o=vec4(c,1.); }`, { uA: L, uB: E.blur(L, 4 * E.scale), uSp: P.sparkle, uN: P.stars, uF: f, uCy: tt / D }); } });   // rainbow shifts one full cycle per loop: seamless
 
 // 0142 fire WordArt: bold red serif caps filled with a burning fire texture that licks upward, flames flickering above the top
 // edge, dark red rim, 20 fps.
@@ -47,11 +47,11 @@ FX.register({ id: "fire-wordart", name: "Fire WordArt", from: "Saved GIF 0142", 
   params: { flames: [0, 1, 0.65, 0.01, "flames above"], fire: [0, 1, 0.7, 0.01, "fire inside"], speed: [0, 10, 4, 0.1, "flicker speed"] },
   render(E, P, t) { const D = .25, tt = A.time(t, D, 20), f = Math.floor(tt * 20);
     const L = K.weight(E, T7(E, tt), 3);
-    return E.run(`uniform float uFl,uFi,uT; void main(){ vec2 p=vUv; float a=texture(uA,p).a; vec2 q=p*aspect()*vec2(14.,9.)+vec2(0.,-uT*3.);
+    return E.run(`uniform float uFl,uFi,uT; uniform vec2 uRg; void main(){ vec2 p=vUv; float a=texture(uA,p).a; vec2 q=p*aspect()*vec2(14.,9.)+uRg+vec2(0.,-uT*3.);
       float n=fbm(q)*.7+noise(q*2.3)*.3; float up=0.; for(int i=1;i<10;i++){ up=max(up,texture(uA,p-vec2(0.,float(i)*.006)).a*(1.-float(i)/10.)); }
       float flame=smoothstep(.45,.75,n+up*.5-.2)*up*(1.-a)*uFl; vec3 fire=mix(vec3(.9,.05,0.),mix(vec3(1.,.55,.05),vec3(1.,.95,.5),smoothstep(.6,.9,n)),smoothstep(.35,.7,n));
       vec3 c=uBg; float rim=step(.05,texture(uB,p).a); c=mix(c,vec3(.45,0.,0.),rim*(1.-a)); c=mix(c,mix(uInk,fire,uFi*smoothstep(.3,.6,n)),a); c=mix(c,fire,flame); o=vec4(c,1.); }`,
-      { uA: L, uB: E.blur(L, 3 * E.scale), uFl: P.flames, uFi: P.fire, uT: tt * P.speed + f * .37 }); } });
+      { uA: L, uB: E.blur(L, 3 * E.scale), uFl: P.flames, uFi: P.fire, uT: f * .37, uRg: A.ring(tt, D, P.speed * 3 * D / (2 * Math.PI)) }); } });   // seamless loop
 
 // 0264 chrome swoosh: a tiny star flies in on a glowing arc, sweeps round leaving a comet trail, and the word lands as glossy blue
 // chrome with a cool glow, a small caption fading in under it.
@@ -190,9 +190,9 @@ FX.register({ id: "akira-fill", name: "Image-fill rush", from: "Saved GIF 0382",
   look: { bg: "#000000", ink: "#e83a1a", font: "Anton", weight: 400, upper: true, text: "AKIRA", size: 0.32, aspect: "16:9" },
   params: { sweep: [0, 1, 0.5, 0.01, "perspective sweep"], snap: [0.4, 0.95, 0.72, 0.01, "when it snaps to red"] },
   render(E, P, t) { const D = 2.5, tt = A.time(t, D, 10), s = tt / D, k = Ease.inOutCubic(seg(s, 0, P.snap)), red = s > P.snap;
-    return E.run(`uniform float uK,uSw,uR,uT; void main(){ vec2 p=vUv-.5; float z=.55+.75*uK; float pr=1.+p.x*uSw*(1.-uK)*1.2; vec2 q=vec2(p.x,p.y*pr)/z+.5;
-      float a=texture(uText,q).a; float n=fbm(q*vec2(6.,3.)+vec2(uT,0.)); vec3 xr=mix(vec3(.05,.2,.35),vec3(.7,.9,1.),smoothstep(.3,.8,n)); xr+=pow(n,4.)*.6;
-      vec3 c=uR>.5?mix(vec3(1.),uInk,a):mix(uBg,xr,a); o=vec4(c,1.); }`, { uK: k, uSw: P.sweep, uR: red ? 1 : 0, uT: tt * .8 }); } });
+    return E.run(`uniform float uK,uSw,uR; uniform vec2 uRg; void main(){ vec2 p=vUv-.5; float z=.55+.75*uK; float pr=1.+p.x*uSw*(1.-uK)*1.2; vec2 q=vec2(p.x,p.y*pr)/z+.5;
+      float a=texture(uText,q).a; float n=fbm(q*vec2(6.,3.)+uRg); vec3 xr=mix(vec3(.05,.2,.35),vec3(.7,.9,1.),smoothstep(.3,.8,n)); xr+=pow(n,4.)*.6;
+      vec3 c=uR>.5?mix(vec3(1.),uInk,a):mix(uBg,xr,a); o=vec4(c,1.); }`, { uK: k, uSw: P.sweep, uR: red ? 1 : 0, uRg: A.ring(tt, D, .8 * D / (2 * Math.PI)) }); } });   // seamless loop
 
 // 0306 / 0150 split drip: the frame cut by a diagonal into red and black; each word sits on the cut, inverted on each side, ink
 // dripping down off the letters; the cut tilts and flips every word.

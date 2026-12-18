@@ -61,7 +61,7 @@ FX.register({ id: "rainbow-camo", name: "Rainbow camo", from: "Saved GIF 0421", 
   params: { freq: [1, 20, 6, 0.1, "stripes"], shift: [0, 1, 0.35, 0.01, "letter shift"], speckle: [0, 1, 0.5, 0.01, "speckle"], drift: [0, 4, 1, 0.01, "drift"] },
   render(E, P, t) { const D = .52, tt = A.time(t, D, 8);
     return E.run(`uniform float uF,uS,uSp,uT; void main(){ vec2 p=(vUv-.5)*aspect(); float m=texture(uText,vUv).a; float n=hash(floor(vUv*uRes/2.)+floor(uT*8.));
-      float v=(p.x*.45+p.y)*uF+uT+m*uS+(n-.5)*uSp*m*.8; o=vec4(film(v)*1.1,1.); }`, { uF: P.freq, uS: P.shift, uSp: P.speckle, uT: tt / D * P.drift }); } });
+      float v=(p.x*.45+p.y)*uF+uT+m*uS+(n-.5)*uSp*m*.8; o=vec4(film(v)*1.1,1.); }`, { uF: P.freq, uS: P.shift, uSp: P.speckle, uT: tt / D * A.snap(P.drift) }); } });   // whole colour cycles per loop: seamless
 
 // 0190 heat signature: the word glows like a thermal camera: white-hot core, yellow, orange, deep red air; then the palette
 // flips to a cold one (pale cyan with a dark blue core).

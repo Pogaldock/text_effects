@@ -99,11 +99,12 @@ FX.register({ id: "ember-streak", name: "Ember streak title", from: "GIF #25", d
 FX.register({ id: "ghost-accumulate", name: "Long exposure build", from: "GIF #26", duration: 3.76,
   desc: "The word builds up out of many jittered, blurred translucent copies, like a long exposure, darkening until it is solid but never quite sharp.",
   look: { bg: "#ebeaec", ink: "#000000", font: "Archivo Black", weight: 400, upper: true, text: "W", size: 0.62 },
-  params: { copies: [4, 48, 28, 1], jitter: [0, 0.15, 0.06, 0.001], blur: [0, 40, 8, 1], spray: [0, 1, 0.5, 0.01], buildEnd: [0.2, 1, 0.6, 0.01], sharpness: [0, 1, 0.55, 0.01] },
+  params: { copies: [4, 48, 28, 1], jitter: [0, 0.15, 0.06, 0.001], blur: [0, 40, 8, 1], spray: [0, 1, 0.5, 0.01], buildEnd: [0.2, 1, 0.6, 0.01], sharpness: [0, 1, 0.55, 0.01], release: [0, 0.5, 0.15, 0.01, "unbuild at the end for a smooth loop (0 = hard reset)"] },
   render(E, P) {
     const bl = E.blur(E.run(`void main(){o=vec4(txt(vUv));}`), P.blur * E.scale);
-    return E.run(`uniform float uN,uJit,uSpray,uEnd,uSharp;
-      void main(){ float shown=clamp(uP/uEnd,0.,1.)*uN; float keep=1.;
+    return E.run(`uniform float uN,uJit,uSpray,uEnd,uSharp,uRel;
+      void main(){ float shown=clamp(min(uP/uEnd,uRel>0.?(1.-uP)/uRel:1.),0.,1.)*uN;   // builds up, holds, then (release) peels away so the loop is seamless
+        float keep=1.;
         for(int i=0;i<48;i++){ float fi=float(i); if(fi>=uN) break; float a=clamp(shown-fi,0.,1.); if(a<=0.) break;
           vec2 j=(vec2(hash1(fi*3.1+uSeed),hash1(fi*7.7+uSeed))-.5)*uJit*(1.-.6*fi/uN);
           float s=1.+(hash1(fi*1.3)-.5)*uJit*.8;
@@ -112,7 +113,7 @@ FX.register({ id: "ghost-accumulate", name: "Long exposure build", from: "GIF #2
           float n=noise(vUv*uRes/(3.+hash1(fi)*4.)+fi*13.);
           m*=mix(1.,smoothstep(.2,.8,n+m*.6),uSpray);
           keep*=1.-m*a*.16; }
-        float al=1.-keep; o=outc(uInk,al); }`, { uA: bl, uN: P.copies, uJit: P.jitter, uSpray: P.spray, uEnd: P.buildEnd, uSharp: P.sharpness });
+        float al=1.-keep; o=outc(uInk,al); }`, { uA: bl, uN: P.copies, uJit: P.jitter, uSpray: P.spray, uEnd: P.buildEnd, uSharp: P.sharpness, uRel: P.release });
   } });
 
 // #12 LOUDER: each row spins around its vertical axis (scaleX = cos, mirrored when facing away) + Echo for the long motion trails

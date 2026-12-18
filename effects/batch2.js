@@ -109,7 +109,7 @@ FX.register({ id: "gel-stroke", name: "Wet gel", from: "GIF #29", duration: 2.4,
   render(E, P, t) {
     const D = 2.4, tt = A.time(t, D);
     let L = E.letters(() => ({}), tt);
-    L = F.displace(E, L, P.wobble, P.wobbleScale, tt * 2.5, .6);
+    L = F.displace(E, L, P.wobble, P.wobbleScale, A.ring(tt, D, D * 2.5 * .6 / (2 * Math.PI)), .6);   // seamless loop
     if (P.thickness > 0) L = F.goo(E, L, P.thickness, .18);
     const shaded = F.inflate(E, L, P.bevel, E.ink, [0, 0, 0], [-.5, .6], P.gloss, 1);
     const plain = F.inflate(E, L, P.bevel, E.ink, [0, 0, 0], [-.5, .6], P.gloss, 0);
@@ -142,7 +142,7 @@ FX.register({ id: "extrude-fly", name: "Extrude fly-through", from: "GIF #4", du
   params: { depth: [2, 40, 22, 1, "extrusion depth (copies)"], depthScale: [0, 0.1, 0.022, 0.001, "perspective between depth slices"], push: [1, 8, 3.2, 0.05, "how close the camera gets"], turn: [0, 1, 0.45, 0.01, "how much the block turns"], side: "#ff2414", glow: [0, 2, 0.8, 0.01, "red glow"] },
   render(E, P, t) {
     const D = 5.2, tt = A.time(t, D), s = tt / D;
-    const push = 1 + (P.push - 1) * Ease.inOutCubic(1 - seg(s, .2, .55)) * (1 - seg(s, .9, 1) * 0);
+    const push = 1 + (P.push - 1) * Math.max(Ease.inOutCubic(1 - seg(s, .2, .55)), Ease.inOutCubic(seg(s, .82, 1)));   // pushes back in at the end: seamless loop
     const turn = Math.sin(s * Math.PI * 2) * P.turn;
     const side = hex3(P.side), front = E.ink, dt = 1e-4;
     const anim = (g, tk) => { const k = Math.round((tt - tk) / dt); const z = 1 + k * P.depthScale;

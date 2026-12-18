@@ -78,12 +78,13 @@ function S_text(E) { return (E.lines || []).join("\n"); }
 FX.register({ id: "twist-rows", name: "Twisted prism", from: "Saved GIF 0116", duration: 0.9,
   desc: "Each row of your text printed on every face of a square (or triangular) tube that twists along its length and turns: two faces at once meeting at a slanted edge, turned-away faces in 1-bit stipple.",
   look: { bg: "#000000", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "TWIST\nTWIST\nTWIST", size: 0.2, aspect: "1:1" },
-  params: { sides: [3, 6, 4, 1, "tube sides (3 = triangle, 4 = square)"], twist: [-2, 2, -0.55, 0.01, "twist along the word (turns)"], spin: [-2, 2, 0.25, 0.01, "turns per loop (1/sides loops seamlessly)"],
+  params: { sides: [3, 6, 4, 1, "tube sides (3 = triangle, 4 = square)"], twist: [-2, 2, -0.55, 0.01, "twist along the word (turns)"], spin: [-2, 2, 0.25, 0.01, "turns per loop (snaps to a seamless amount for the number of sides)"],
     rowShift: [0, 1, 0, 0.01, "rows out of step (turns)"], phase: [0, 1, 0.14, 0.005, "start angle (turns)"], light: [-3.14, 3.14, 0.6, 0.01, "light direction"],
     contrast: [0.5, 5, 1.8, 0.01, "light strength (higher = whiter faces, stipple only on turned-away faces)"], span: [0.2, 1, 0.75, 0.005, "height the rows fill"],
     radius: [0.3, 1, 0.9, 0.01, "tube thickness vs row spacing"], blur: [0, 0.3, 0, 0.005, "motion blur"], dot: [0.5, 4, 0.8, 0.1, "stipple dot size"], flip: [0, 1, 0, 1, "print direction"] },
   render(E, P, t) {
     const D = .9, tt = A.time(t, D), n = Math.max(1, E.lines.length);
+    // spin snaps to 1/sides turns: a prism looks the same every 1/sides turn, so only those amounts loop seamlessly
     return F.out(E, E.run(`uniform float uN,uK,uTw,uSp,uRs,uPh,uT,uLa,uCt,uY0,uY1,uRad,uBl,uDot,uFl;
       void main(){ float bh=(uBox.w-uBox.y)/uN, pitch=(uY1-uY0)/uN; float r=(vUv.y-uY0)/pitch; float row=floor(r);
         if(row<0.||row>=uN){ o=vec4(0); return; } float y=(fract(r)*2.-1.)/uRad;   // screen height across the tube, -1..1 = outer corners
@@ -102,7 +103,7 @@ FX.register({ id: "twist-rows", name: "Twisted prism", from: "Saved GIF 0116", d
             float a=texture(uText,vec2(vUv.x,uBox.y+(row+v)*bh)).a; ink=smoothstep(.4,.6,a)*lit; }
           acc+=ink; }
         acc/=4.; float d=acc>.97?1.:step(hash(floor(gl_FragCoord.xy/(uDot*uScale))),acc); o=vec4(uInk*d,d); }`,
-      { uN: n, uK: Math.round(P.sides), uTw: P.twist, uSp: P.spin, uRs: P.rowShift, uPh: P.phase, uT: tt / D, uLa: P.light, uCt: P.contrast, uY0: .5 - P.span / 2, uY1: .5 + P.span / 2,
+      { uN: n, uK: Math.round(P.sides), uTw: P.twist, uSp: A.snap(P.spin, 1 / Math.round(P.sides)), uRs: P.rowShift, uPh: P.phase, uT: tt / D, uLa: P.light, uCt: P.contrast, uY0: .5 - P.span / 2, uY1: .5 + P.span / 2,
         uRad: P.radius, uBl: P.blur, uDot: P.dot, uFl: P.flip }));
   } });
 

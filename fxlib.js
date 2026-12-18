@@ -223,8 +223,11 @@ const F = {
   // Turbulent displace (AE "Turbulent Displace"): fbm noise offsets the image
   displace(E, src, amount, scale, time, evolve = 0.4) {
     if (amount <= 0) return src;
-    return E.run(`uniform float uAm,uSc,uT,uEv; void main(){ vec2 p=vUv*aspect()*uSc; vec2 d=vec2(fbm(p+vec2(uT*uEv,0.)),fbm(p+vec2(5.2,1.3)-vec2(0.,uT*uEv)))-.5;
-        o=texture(uA,vUv+d*uAm*.1); }`, { uA: src, uAm: amount, uSc: scale, uT: time, uEv: evolve });
+    // time: a number drifts the noise in a straight line (never repeats); pass A.ring(t, D, r) instead and the noise goes once
+    // round a circle per loop, so the wobble comes back exactly to where it started (seamless loop)
+    const rg = Array.isArray(time) ? time : [time * evolve, time * evolve];
+    return E.run(`uniform float uAm,uSc; uniform vec2 uRg; void main(){ vec2 p=vUv*aspect()*uSc; vec2 d=vec2(fbm(p+vec2(uRg.x,0.)),fbm(p+vec2(5.2,1.3)-vec2(0.,uRg.y)))-.5;
+        o=texture(uA,vUv+d*uAm*.1); }`, { uA: src, uAm: amount, uSc: scale, uRg: rg });
   },
   // Bulge (AE "Bulge"): magnify inside a radius
   bulge(E, src, center, radius, amount) {
@@ -235,9 +238,9 @@ const F = {
   // Gradient map (AE "Colorama"/"Gradient Map"): luminance/alpha -> colour ramp
   gradientMap(E, src, stops) { // stops: [[pos,[r,g,b]],...] up to 6
     const st = stops.slice(0, 6); while (st.length < 6) st.push(st[st.length - 1]);
-    return E.run(`uniform float uP[6]; uniform vec3 uCl[6]; void main(){ vec4 c=texture(uA,vUv); float v=clamp(c.a>0.?dot(c.rgb/c.a,vec3(.299,.587,.114))*c.a:0.,0.,1.);
-        vec3 col=uCl[0]; for(int i=1;i<6;i++){ float t=clamp((v-uP[i-1])/max(1e-4,uP[i]-uP[i-1]),0.,1.); if(v>=uP[i-1]) col=mix(uCl[i-1],uCl[i],t); }
-        o=vec4(col,1.)*c.a; }`, { uA: src, uP: st.map(s => s[0]), uCl: st.flatMap(s => s[1]) });
+    return E.run(`uniform float uGp[6]; uniform vec3 uCl[6]; void main(){ vec4 c=texture(uA,vUv); float v=clamp(c.a>0.?dot(c.rgb/c.a,vec3(.299,.587,.114))*c.a:0.,0.,1.);
+        vec3 col=uCl[0]; for(int i=1;i<6;i++){ float t=clamp((v-uGp[i-1])/max(1e-4,uGp[i]-uGp[i-1]),0.,1.); if(v>=uGp[i-1]) col=mix(uCl[i-1],uCl[i],t); }
+        o=vec4(col,1.)*c.a; }`, { uA: src, uGp: st.map(s => s[0]), uCl: st.flatMap(s => s[1]) });
   },
   // Film grain on the layer
   grain(E, src, amount, time) {
@@ -281,6 +284,13 @@ const F = {
 const A = {
   // loop time (seconds) with optional frame stepping (GIFs often run at 10-25 fps)
   time(t, D, fps = 0) { let x = ((t % D) + D) % D; if (fps > 0) x = Math.floor(x * fps + 1e-6) / fps; return x; },
+  // SMOOTH LOOPS (Rowan: "smooth loop should always be preferred, across all effects"): anything that repeats over the loop
+  // (spins, drifts, scrolls, waves) must come back to where it started. snap(v, unit) rounds v to the nearest non-zero multiple of
+  // the amount after which the picture repeats (unit = 1 for a full cycle, 1/sides for an N-sided prism...), keeping its sign.
+  snap(v, unit = 1) { if (!v) return 0; const k = Math.round(v / unit) || Math.sign(v); return k * unit; },
+  // a point going once round a circle per loop (x times): feed it into noise instead of a straight time drift so the noise
+  // pattern returns exactly to its start: noise(p + A.ring(t, D, r)) instead of noise(p + t*speed)
+  ring(t, D, r = 1, times = 1) { const a = 2 * Math.PI * times * (((t % D) + D) % D) / D; return [Math.cos(a) * r, Math.sin(a) * r]; },
   // one line of text at a time: which line, progress inside its slot, is it the last one
   wordCycle(tt, D, N) { const L = D / N, w = Math.min(N - 1, Math.floor(tt / L)); return { w, s: (tt - w * L) / L, last: w === N - 1, L }; },
   // stagger: delay (0..1 of the move) for letter g, "left" | "right" | "center" | "random"
