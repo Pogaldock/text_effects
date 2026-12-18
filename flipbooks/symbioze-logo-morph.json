@@ -1,0 +1,97 @@
+{
+ "fps": 30,
+ "aspect": "9:16",
+ "res": 2160,
+ "image": "images/symbioze-logo.png",
+ "fin": {
+  "on": true,
+  "preset": "Soft colour grain"
+ },
+ "mode": "morph",
+ "hold": 10,
+ "transition": 10,
+ "kinetic": {
+  "punch": 0.05,
+  "tilt": 1.6,
+  "squash": 0.035,
+  "float": 0.012,
+  "overscan": 1.07
+ },
+ "steps": [
+  [
+   "heat-glow",
+   20,
+   0.202
+  ],
+  [
+   "lens-window",
+   20,
+   1.23
+  ],
+  [
+   "split-drip",
+   20,
+   0.454
+  ],
+  [
+   "retro-titles",
+   20,
+   1.216
+  ],
+  [
+   "akira-fill",
+   20,
+   2.0
+  ],
+  [
+   "puffy-wobble",
+   20,
+   0.2
+  ],
+  [
+   "bw-chrome",
+   20,
+   2.52
+  ],
+  [
+   "slit-smear",
+   20,
+   1.344
+  ],
+  [
+   "riso-bloom",
+   20,
+   0.37
+  ],
+  [
+   "light-streaks",
+   20,
+   0.19
+  ],
+  [
+   "chrome-swoosh",
+   20,
+   2.961
+  ],
+  [
+   "neon-coil",
+   20,
+   4.5
+  ],
+  [
+   "rgb-fragments",
+   20,
+   0.756
+  ],
+  [
+   "plasma-flow",
+   20,
+   0.9
+  ],
+  [
+   "thermal",
+   20,
+   2.4
+  ]
+ ]
+}
