@@ -19,6 +19,9 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Condensed type fattens sideways: compute the SDF on a canvas stretched 2x vertically so growth is horizontal and line gaps survive.
 - "Melted / balloon" heavy weights = grown shape, then horizontal-biased blur and re-cut. Isotropic blur merges lines.
 - Text blocks in these GIFs are usually stretched to fill a box (measure it: 0069 = 69% x 86% of frame), not set at a font size.
+- Two copies of a pattern meeting at a hard slanted seam, each with its own flat shade = faces of a twisted polygonal
+  tube (prism), not a smooth roll. Count copies and seams per row to get the number of sides.
+- 1-bit stipple grading on turned-away parts = lighting rendered as random dither; cut the shape edge clean first.
 - Hairline weights break into pieces because the thinnest strokes vanish first; a little noise on the cut-off reproduces it.
 
 ## Engine gotchas
@@ -58,6 +61,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - K.sdfOf / K.sdfTex / offsetFor(coverage): exact weight change to a measured ink amount. K.sdfRows: row-only distance.
 - Disc bokeh blur (Vogel spiral taps) + threshold: lens defocus, exposure; readPixels histogram -> threshold for exact coverage.
 - E.styledText, E.canvasLayer (2D overlays), K.lines / dots / pills / bars / balls / rows / op / heat.
+- Twisted prism projection (twist-rows): N faces, corner heights sin(angle), visible if facing camera, flat light per face.
 - tools/gif_frames.py (consecutive frames), gif_compare.py (side by side at same instants), gif_score.py (IoU + param search).
 
 ### 0116 Twisted ribbon
@@ -65,9 +69,16 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Guess 2: ribbon twisting round its long axis, letters flipping upside down past edge-on. Wrong: the GIF never flips letters.
 - Guess 3: a round paper ROLL with the word printed round it, twisted, back of the paper showing through. IoU .32 -> .42 once the
   rows were laid on the GIF's measured span (rows are much taller than a normal line: 72% of the frame for 3 rows).
-- Final so far: a FLAT vertical scroll (no squash at the edges), offset growing along x (shear), 2 copies of the word per loop,
+- Guess 4: a FLAT vertical scroll (no squash at the edges), offset growing along x (shear), 2 copies of the word per loop,
   1-bit stipple from motion blur. IoU .50. The deciding clue: the T crossbars are slanted (shear), letters are full height (no
   cylinder squash), rows are identical (no row offset).
+- FINAL (Rowan's read, "a square tube being twisted"): a twisted PRISM. The word is printed on every face of a 4-sided tube,
+  twisted -0.55 turns along its length, turning 1/4 turn per loop (seamless). Flat faces, so two copies of the word are visible
+  at once, meeting at the tube edge, and the twist makes that edge a slanted seam (the "shear" in guess 4 was this edge).
+  Each face lit flat by its angle to a light; letters cut clean first (smoothstep on alpha), THEN 1-bit random stipple only
+  where the face is turned away (lit < .97). IoU .59-.60 on every frame; visually matches. Triangle tube scored .48.
+- Where I was wrong: I kept modelling smooth surfaces (ribbon, cylinder, scroll). The tell of a POLYGONAL object is a hard seam
+  with two complete copies of the pattern either side, each with its own flat shade. Stipple belongs to shading, not to blur.
 - Lessons: (1) measure the layout extents FIRST (rows/box/spans) before tuning motion: the layout fix was the biggest jump again.
   (2) Test structurally different hypotheses as switchable modes and let the score pick (roll vs flat scroll: +.08 at once).
   (3) Zoom to 3x on a single row over consecutive frames before modelling; spread samples misled me twice.

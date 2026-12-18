@@ -70,42 +70,59 @@ FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", 
 // the raw text the user typed (lines joined) — layout keeps E.lines; "/" separator lines are filtered out of the main layout on purpose
 function S_text(E) { return (E.lines || []).join("\n"); }
 
-// 0116 TWIST (rebuilt, physical model): each row is a CYLINDER (paper roll) with the word printed twice round it, twisted along
-// its length and turning. You see the front half: letters squash toward the top and bottom of the roll, the second copy rolls in
-// over the first along a slanted seam (the twist), surfaces turning away get darker and the whole render is converted to 1-bit
-// with a random stipple dither, which is where the grainy grey patches come from. Slight rotation blur before the dither.
-FX.register({ id: "twist-rows", name: "Twisted ribbon", from: "Saved GIF 0116", duration: 0.9,
-  desc: "Each row of your text printed twice round a twisting, turning paper roll: letters roll over each other along a slanted seam, turned-away surfaces fall into 1-bit stipple.",
+// 0116 TWIST (rebuilt with Rowan's read: a twisted PRISM): the word is printed on every face of a long square (or triangular)
+// tube, and the tube is twisted along its length and turning. Flat faces, so each visible face shows the word squashed by how
+// far it's turned, two faces are visible at once (two copies of the word) meeting at the tube's edge, which the twist turns
+// into a slanted seam; each face is lit flat, faces turned away go grey and the render is 1-bit stippled.
+FX.register({ id: "twist-rows", name: "Twisted prism", from: "Saved GIF 0116", duration: 0.9,
+  desc: "Each row of your text printed on every face of a square (or triangular) tube that twists along its length and turns: two faces at once meeting at a slanted edge, turned-away faces in 1-bit stipple.",
   look: { bg: "#000000", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "TWIST\nTWIST\nTWIST", size: 0.2, aspect: "1:1" },
-  params: { twist: [-3, 3, -1, 0.01, "twist along the word (turns)"], spin: [-3, 3, 0.5, 0.0001, "turns per loop (1/copies loops seamlessly)"], rowShift: [0, 1, 0, 0.01, "rows out of step (turns)"],
-    copies: [1, 8, 2, 1, "times the word goes round"], light: [0, 2, 0.15, 0.01, "how fast turned-away faces darken"], blur: [0, 0.3, 0.03, 0.005, "motion blur"], flip: [0, 1, 0, 1, "print direction"], back: [0, 1, 0, 0.01, "back of the paper showing through"], radius: [0.3, 1, 0.83, 0.01, "roll thickness vs row spacing"], span: [0.2, 1, 0.725, 0.005, "height the rows fill"], phase: [0, 1, 0.25, 0.01, "start angle (turns)"], mode: [0, 1, 1, 1, "0 = round roll, 1 = flat scroll"], dot: [1, 4, 1.2, 0.1, "stipple dot size"] },
+  params: { sides: [3, 6, 4, 1, "tube sides (3 = triangle, 4 = square)"], twist: [-2, 2, -0.55, 0.01, "twist along the word (turns)"], spin: [-2, 2, 0.25, 0.01, "turns per loop (1/sides loops seamlessly)"],
+    rowShift: [0, 1, 0, 0.01, "rows out of step (turns)"], phase: [0, 1, 0.14, 0.005, "start angle (turns)"], light: [-3.14, 3.14, 0.6, 0.01, "light direction"],
+    contrast: [0.5, 5, 1.8, 0.01, "light strength (higher = whiter faces, stipple only on turned-away faces)"], span: [0.2, 1, 0.75, 0.005, "height the rows fill"],
+    radius: [0.3, 1, 0.9, 0.01, "tube thickness vs row spacing"], blur: [0, 0.3, 0, 0.005, "motion blur"], dot: [0.5, 4, 0.8, 0.1, "stipple dot size"], flip: [0, 1, 0, 1, "print direction"] },
   render(E, P, t) {
     const D = .9, tt = A.time(t, D), n = Math.max(1, E.lines.length);
-    return F.out(E, E.run(`uniform float uN,uTw,uSp,uRs,uT,uCp,uL,uBl,uDot,uFl,uBk,uRad,uY0,uY1,uPh0,uMode; void main(){ float bh=(uBox.w-uBox.y)/uN; float ph2=(uY1-uY0)/uN; float r=(vUv.y-uY0)/ph2; float row=floor(r);   // rows laid out on the GIF's measured span
-      if(row<0.||row>=uN){ o=vec4(0); return; } float y=(fract(r)*2.-1.)/uRad;      // -1..1 across the roll (roll thinner than the row pitch)
-      if(abs(y)>1.){ o=vec4(0); return; }
-      float xn=(vUv.x-uBox.x)/max(.01,uBox.z-uBox.x); float fp=uMode>.5? y*1.5708 : asin(clamp(y,-1.,1.));  // mode 1: flat scroll (no squash)
-      float lit=uMode>.5?1.:pow(max(0.,cos(fp)),uL); float acc=0., back=0.;
-      for(int k=0;k<5;k++){ float tk=uT+(float(k)-2.)*uBl*.25;                       // motion blur: a few moments averaged
-        float th=6.2831*(uTw*xn+uRs*row+uSp*tk+uPh0);
-        float v=fract((fp-th)/6.2831*uCp), vb=fract((3.14159-fp-th)/6.2831*uCp);    // front of the roll, and the back seen through it
-        acc+=texture(uText,vec2(vUv.x,uBox.y+(row+(uFl>.5?1.-v:v))*bh)).a; back+=texture(uText,vec2(vUv.x,uBox.y+(row+(uFl>.5?1.-vb:vb))*bh)).a; }
-      acc/=5.; back/=5.; float a=max(acc*lit, back*uBk*(1.-acc));                   // paper is translucent: the back print shows dimly
-      float d=step(hash(floor(gl_FragCoord.xy/(uDot*uScale))),a*1.02);              // 1-bit random stipple
-      o=vec4(uInk*d,d); }`, { uN: n, uTw: P.twist, uSp: P.spin, uRs: P.rowShift, uT: tt / D, uCp: P.copies, uL: P.light, uBl: P.blur, uDot: P.dot, uFl: P.flip, uBk: P.back, uRad: P.radius, uY0: .5 - P.span / 2, uY1: .5 + P.span / 2, uPh0: P.phase, uMode: P.mode }));
+    return F.out(E, E.run(`uniform float uN,uK,uTw,uSp,uRs,uPh,uT,uLa,uCt,uY0,uY1,uRad,uBl,uDot,uFl;
+      void main(){ float bh=(uBox.w-uBox.y)/uN, pitch=(uY1-uY0)/uN; float r=(vUv.y-uY0)/pitch; float row=floor(r);
+        if(row<0.||row>=uN){ o=vec4(0); return; } float y=(fract(r)*2.-1.)/uRad;   // screen height across the tube, -1..1 = outer corners
+        if(abs(y)>1.){ o=vec4(0); return; }
+        float xn=(vUv.x-uBox.x)/max(.01,uBox.z-uBox.x); float step_=6.2831/uK; float acc=0.;
+        for(int b=0;b<4;b++){ float tk=uT+(float(b)-1.5)*uBl*.3;
+          float th=6.2831*(uTw*xn+uRs*row+uSp*tk+uPh);
+          float ink=0.;
+          for(int k=0;k<6;k++){ if(float(k)>=uK) break;
+            float a0=th+step_*float(k), a1=a0+step_;                      // the face between two corners (angles round the axis)
+            float y0=sin(a0), y1=sin(a1), z=cos(a0+step_*.5);             // corner heights on screen; face normal toward camera
+            if(z<=0.) continue;
+            float lo=min(y0,y1), hi=max(y0,y1); if(y<lo||y>hi) continue;
+            float u=(y-y0)/(y1-y0); float v=uFl>.5?1.-u:u;              // where on the face (0..1 across the letters)
+            float lit=clamp(uCt*(.5+.5*cos(a0+step_*.5-uLa)),0.,1.);
+            float a=texture(uText,vec2(vUv.x,uBox.y+(row+v)*bh)).a; ink=smoothstep(.4,.6,a)*lit; }
+          acc+=ink; }
+        acc/=4.; float d=acc>.97?1.:step(hash(floor(gl_FragCoord.xy/(uDot*uScale))),acc); o=vec4(uInk*d,d); }`,
+      { uN: n, uK: Math.round(P.sides), uTw: P.twist, uSp: P.spin, uRs: P.rowShift, uPh: P.phase, uT: tt / D, uLa: P.light, uCt: P.contrast, uY0: .5 - P.span / 2, uY1: .5 + P.span / 2,
+        uRad: P.radius, uBl: P.blur, uDot: P.dot, uFl: P.flip }));
   } });
 
-// 0120 WOAH: the word repeated in rows filling the frame; rows flare wider the further they are from the middle (hourglass),
-// and the stack pulses between 3 big rows (outer rows upside down) and 5 small rows.
+// 0120 WOAH (rebuilt): a tall strip of repeated words scrolling past a FOLD. The strip is printed round a drum: rows are biggest
+// facing you, squash to slivers at the drum's top and bottom edges, and past the edge reappear upside down (you see the inside
+// of the drum, which is why the outer rows are flipped). The drum flares wider toward its ends (hourglass), and it zooms in and
+// out (fewer big rows / more small rows) as it turns.
 FX.register({ id: "hourglass-rows", name: "Hourglass rows", from: "Saved GIF 0120", duration: 3.16,
-  desc: "Your word stacked in rows that flare wider toward the top and bottom like an hourglass, pulsing between a few big rows (outer ones flipped) and more small rows.",
+  desc: "Your word repeated down a strip wrapped round a drum: rows swell facing you, squash at the fold, reappear upside down past it, flaring wider like an hourglass as it turns and zooms.",
   look: { bg: "#0b0b0b", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "WOAH", size: 0.3, aspect: "16:9" },
-  params: { flare: [0, 4, 1.6, 0.01, "how much the rows flare"], big: [0.1, 0.6, 0.36, 0.01, "row height (big)"], small: [0.05, 0.4, 0.2, 0.01, "row height (small)"],
-    flip: [0, 1, 0, 1, "flip the outer rows when big"], width: [0.3, 2, 0.85, 0.01, "word width"] },
+  params: { rows: [0.5, 6, 1.6, 0.05, "rows between centre and fold"], zoom: [0, 1, 0.45, 0.01, "zoom in/out while turning"], fold: [0.2, 1.5, 0.62, 0.01, "fold height (from centre)"],
+    flare: [0, 3, 0.9, 0.01, "rows flare wider away from the centre"], speed: [-4, 4, 1, 0.05, "rows scrolled per loop"], gap: [0, 0.6, 0.12, 0.01, "gap between rows"],
+    width: [0.2, 1.5, 0.62, 0.01, "word width at the centre"], phase: [0, 1, 0, 0.01, "start position"] },
   render(E, P, t) {
-    const D = 3.16, tt = A.time(t, D), k = .5 - .5 * Math.cos(tt / D * 4 * Math.PI), hard = k < .5 ? 0 : 1;
-    const h = P.big + (P.small - P.big) * Ease.inOutExpo(k);
-    return F.out(E, K.rows(E, E.text, { h, flare: P.flare, pow: 2, flip: hard ? 0 : P.flip, w: P.width }));
+    const D = 3.16, tt = A.time(t, D), z = 1 + P.zoom * Math.sin(tt / D * 4 * Math.PI);
+    return F.out(E, E.run(KIT_GLSL + `uniform float uR,uF,uFl,uS,uG,uW,uZ; void main(){ float y=(vUv.y-.5)*2.; float u=y/uF;
+      float v=uR*uZ*sin(u*1.5708)+uS;                                    // position on the strip: sin = the drum's projection (folds past |u|=1)
+      float row=floor(v), fy=fract(v); float gy=(fy-uG*.5)/(1.-uG); if(gy<0.||gy>1.){ o=vec4(0); return; }
+      float sx=uW*(1.+uFl*y*y);                                          // hourglass flare
+      float x=(vUv.x-.5)*aspect().x/sx;
+      float a=strip(uText,x,gy); o=vec4(uInk*a,a); }`, { uR: P.rows, uF: P.fold, uFl: P.flare, uS: P.speed * tt / D + P.phase, uG: P.gap, uW: P.width, uZ: z }));
   } });
 
 // 0134 stacked wave: the word repeated down from the top, each row flatter than the last (like a stack seen in perspective),
