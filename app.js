@@ -257,14 +257,36 @@ $("imgfile").addEventListener("change", e => { const f = e.target.files[0]; if (
 $("imgoff").onclick = () => setImage(null);
 
 // ---------- playback ----------
+// REPLAY + DRAFT (Rowan: "once it's rendered a few loops it should keep playing the same; only re-render when settings change;
+// low quality while changing"). After a setting changes, the preview renders at half size (draft) until nothing has changed for
+// 0.5 s. Then it renders one full-quality loop, keeping each frame as an ImageBitmap, and from the second loop on just shows the
+// kept frames (no effect work at all). Any change throws the kept frames away. Frames are kept at up to 30 fps within a memory budget.
+const LC = { key: "", frames: [], n: 0, lastChange: 0, draft: false, budget: 360e6 }, cvc = $("cvc"), cx2 = cvc.getContext("2d");
+function showCached(on) { cvc.style.display = on ? "" : "none"; $("cv").style.visibility = on ? "hidden" : ""; }
+function clearLC() { LC.frames.forEach(b => b && b.close && b.close()); LC.frames = []; }
+function drawFrame(now) {
+  const key = [S.effect, VER, S.speed, S.preview, CP ? 1 : 0, E.imageMode ? 1 : 0, S.text].join("|");
+  if (key !== LC.key) { LC.key = key; LC.lastChange = now; clearLC(); }
+  const settling = now - LC.lastChange < 500, D = fxDur();
+  // draft: half size while things are changing
+  const want = settling ? Math.max(240, Math.round(S.preview / 2)) : S.preview;
+  if (want !== LC.res) { LC.res = want; apply(want); }
+  if (settling || CP || !playing || D > 30) { showCached(false); renderAt(tNow); return; }
+  const fps = Math.max(8, Math.min(30, LC.budget / (E.w * E.h * 4) / D)), n = Math.max(1, Math.round(D * fps));
+  if (LC.n !== n) { clearLC(); LC.n = n; }
+  const i = Math.floor((((tNow % D) + D) % D) / D * n) % n, bm = LC.frames[i];
+  if (bm) { if (cvc.width !== bm.width || cvc.height !== bm.height) { cvc.width = bm.width; cvc.height = bm.height; } cx2.drawImage(bm, 0, 0); showCached(true); return; }
+  showCached(false); renderAt(i / n * D + 1e-4);            // render exactly the kept frame's moment
+  if (!LC.pending) { LC.pending = true; const k = LC.key; createImageBitmap(E.cv).then(b => { LC.pending = false; if (k === LC.key && LC.n === n) LC.frames[i] = b; else b.close(); }).catch(() => LC.pending = false); }
+}
 let playing = true, t0 = performance.now(), tNow = 0, busy = false;
 function loop(now) {
   if (!busy) {
-    if (dirtyLayout) { try { apply(S.preview); } catch (e) { msg(e.message); } dirtyLayout = false; }
+    if (dirtyLayout) { VER++; try { apply(LC.res || S.preview); } catch (e) { msg(e.message); } dirtyLayout = false; }   // layout changed (text, font loaded, image): kept frames are stale
     if (playing) tNow = (now - t0) / 1000;
     // paused and nothing changed since the last frame: don't redraw (it used to re-render every screen refresh while paused)
     const stamp = playing ? -1 : tNow + "|" + VER + "|" + E.layoutId;
-    if (stamp === -1 || stamp !== loop.last) { try { renderAt(tNow); } catch (e) { console.error(e); msg(e.message); playing = false; } }
+    if (stamp === -1 || stamp !== loop.last) { try { drawFrame(now); } catch (e) { console.error(e); msg(e.message); playing = false; } }
     loop.last = stamp;
     const D = fxDur(); $("scrub").value = Math.round(((tNow % D) / D) * 1000); $("tc").textContent = (tNow % D).toFixed(2) + " / " + D.toFixed(2) + "s"; playhead();
   }
