@@ -105,24 +105,34 @@ FX.register({ id: "twist-rows", name: "Twisted prism", from: "Saved GIF 0116", d
         uRad: P.radius, uBl: P.blur, uDot: P.dot, uFl: P.flip }));
   } });
 
-// 0120 WOAH (rebuilt): a tall strip of repeated words scrolling past a FOLD. The strip is printed round a drum: rows are biggest
-// facing you, squash to slivers at the drum's top and bottom edges, and past the edge reappear upside down (you see the inside
-// of the drum, which is why the outer rows are flipped). The drum flares wider toward its ends (hourglass), and it zooms in and
-// out (fewer big rows / more small rows) as it turns.
-FX.register({ id: "hourglass-rows", name: "Hourglass rows", from: "Saved GIF 0120", duration: 3.16,
-  desc: "Your word repeated down a strip wrapped round a drum: rows swell facing you, squash at the fold, reappear upside down past it, flaring wider like an hourglass as it turns and zooms.",
+// 0120 WOAH (6th model, fitted to the SURFACE first, Rowan's suggestion): measured the moving row cuts in all 24 frames.
+// Three windows split by FIXED seams at +-0.395 of the half-height; every window scrolls DOWN one row per loop (0.8 s).
+// Centre window: linear, exactly one row tall. Outer windows: a row's edge sits at distance d = D*phase^q from the seam
+// (D 1.1, q 1.2 fitted). Each window always holds two WHOLE words split at its cut (stretch wipe, not a scroll), so rows are born as thin slivers against the centre word and stretch as they move out, and the end
+// rows are huge and cropped. The column widens linearly with distance from the centre (hourglass).
+FX.register({ id: "hourglass-rows", name: "Hourglass rows", from: "Saved GIF 0120", duration: 0.8,
+  desc: "Three windows of your word scrolling down: a steady centre word, and above and below it new copies born as thin slivers that stretch as they move out, inside an hourglass outline.",
   look: { bg: "#0b0b0b", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "WOAH", size: 0.3, aspect: "16:9" },
-  params: { rows: [0.5, 6, 1.6, 0.05, "rows between centre and fold"], zoom: [0, 1, 0.45, 0.01, "zoom in/out while turning"], fold: [0.2, 1.5, 0.62, 0.01, "fold height (from centre)"],
-    flare: [0, 3, 0.9, 0.01, "rows flare wider away from the centre"], speed: [-4, 4, 1, 0.05, "rows scrolled per loop"], gap: [0, 0.6, 0.12, 0.01, "gap between rows"],
-    width: [0.2, 1.5, 0.62, 0.01, "word width at the centre"], phase: [0, 1, 0, 0.01, "start position"] },
+  params: { seam: [0.15, 0.6, 0.45, 0.005, "centre window half-height"], reach: [0.5, 3, 1.2, 0.01, "outer row length (over the edge = cropped)"],
+    curve: [0.5, 3, 1, 0.01, "stretch curve (1 = even, higher = thinner at the seam)"], gap: [0, 0.3, 0.04, 0.005, "gap between rows"],
+    width: [0.2, 1.5, 0.95, 0.01, "word width at the centre"], flare: [0, 3, 1.4, 0.01, "how much the curve widens the ends"],
+    phC: [0, 1, 0, 0.01, "centre timing"], phB: [0, 1, 0.06, 0.01, "lower window timing"], phT: [0, 1, 0, 0.01, "upper window timing"], speed: [-2, 2, 1, 1, "rows per loop"], inset: [0, 0.3, 0.16, 0.005, "trim the space above and below the letters"], curvature: [0.05, 4, 1, 0.01, "how strongly the surface curves"] },
   render(E, P, t) {
-    const D = 3.16, tt = A.time(t, D), z = 1 + P.zoom * Math.sin(tt / D * 4 * Math.PI);
-    return F.out(E, E.run(KIT_GLSL + `uniform float uR,uF,uFl,uS,uG,uW,uZ; void main(){ float y=(vUv.y-.5)*2.; float u=y/uF;
-      float v=uR*uZ*sin(u*1.5708)+uS;                                    // position on the strip: sin = the drum's projection (folds past |u|=1)
-      float row=floor(v), fy=fract(v); float gy=(fy-uG*.5)/(1.-uG); if(gy<0.||gy>1.){ o=vec4(0); return; }
-      float sx=uW*(1.+uFl*y*y);                                          // hourglass flare
-      float x=(vUv.x-.5)*aspect().x/sx;
-      float a=strip(uText,x,gy); o=vec4(uInk*a,a); }`, { uR: P.rows, uF: P.fold, uFl: P.flare, uS: P.speed * tt / D + P.phase, uG: P.gap, uW: P.width, uZ: z }));
+    const D = 0.8, f = P.speed * A.time(t, D) / D;
+    return F.out(E, E.run(KIT_GLSL + `uniform float uSm,uRc,uQ,uG,uW,uFl,uPc,uPb,uPt,uT,uIn,uCv;
+      // each window [lo,hi] holds exactly two whole words split at a moving cut: new word stretched into [cut,hi], old into [lo,cut]
+      float win(float y,float lo,float hi,float c){ return y>c ? (y-c)/(hi-c) : (y-lo)/(c-lo); }
+      void main(){ float ys=(vUv.y-.5)*2.;
+        // ROUNDED SURFACE (Rowan): the column is a curved wall bending toward/away from the camera. Screen height = tan(angle),
+        // so the position ON the surface is the angle; width grows as 1/cos(angle): a smooth curved hourglass, no flat panes.
+        float ph=atan(ys*uCv), y=ph/atan(uCv); float gy;
+        if(abs(y)<=uSm) gy=win(y,-uSm,uSm, uSm-2.*uSm*fract(uT+uPc));
+        else if(y<0.) gy=win(y,-uSm-uRc,-uSm, -uSm-uRc*pow(fract(uT+uPb),uQ));
+        else gy=win(y,uSm,uSm+uRc, uSm+uRc*pow(1.-fract(uT+uPt),uQ));
+        gy=(gy-uG*.5)/(1.-uG); if(gy<0.||gy>1.){ o=vec4(0); return; }
+        float x=(vUv.x-.5)*aspect().x/(uW*mix(1.,1./cos(ph),uFl));
+        float a=strip(uText,x,mix(uIn,1.-uIn,gy)); o=vec4(uInk*a,a); }   // mix: crop the box padding so letters fill the row`, { uSm: P.seam, uRc: P.reach, uQ: P.curve, uG: P.gap, uW: P.width, uFl: P.flare,
+        uPc: P.phC, uPb: P.phB, uPt: P.phT, uT: f, uIn: P.inset, uCv: P.curvature }));
   } });
 
 // 0134 stacked wave: the word repeated down from the top, each row flatter than the last (like a stack seen in perspective),

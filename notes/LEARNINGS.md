@@ -12,6 +12,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Only then mark it done in notes/saved-gifs.md.
 
 ## Patterns found so far
+- FIRST measure the loop length (repeat of frames) and the surface (row cuts/boundaries per frame); fit geometry before words.
 - Discrete per-frame states are common (weights, phrases, colours, styles change every frame at 8-14 fps). Encode the exact
   sequence measured from the frames, not a random generator.
 - Weight changes: use a true signed distance field of the drawn text (K.sdfOf / K.sdfTex) and threshold it to the measured ink
@@ -55,6 +56,21 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Lesson: ask "how would a human have made this with a camera, a lens, film, a photocopier, paper?" FIRST, and model that
   process (bokeh disc blur, exposure threshold, film grain, misregistration, scan lines) instead of fitting shapes with math.
   The math-shape fits got closer each time but never had the right "feel"; the physical model did on the first try.
+
+### 0120 Woah (hourglass rows)
+- Guess 1: rows round a drum, zoom in/out, 3.16 s loop. IoU .29. Guess 2: lens swinging pinch/bulge. .23. Guess 3: stretch wave
+  fixed on screen, rows scrolling through. .47. Guess 4: stack of rotating square drums. .46. Guess 5: endless zoom out of the centre. .47.
+- What broke it open: MEASURING THE SURFACE FIRST (Rowan's suggestion): track the row cuts in all 24 frames. It loops every 24
+  frames (0.8 s), not 3.16 s, and every earlier model had the wrong clock. Seams at +-0.4 stay fixed; between them each window holds
+  two WHOLE words split at a moving cut (new word grows from the cut, old one squashes), not a scroll. -> .62.
+- Then Rowan: "theirs is rounded, a surface curving away from the camera; yours is square with 2 panes". Mapping screen height
+  through tan (position on the surface = angle), and width through 1/cos(angle), removed the flat panes and the power-curve fudge
+  (curve went to 1 by itself, a sign the rounding was the real cause). -> .65.
+- Lessons: (1) measure the loop length from the frames before anything else. (2) When five structurally different models all score
+  the same, the score is limited by something they share (here clock and letter padding), stop swapping models and measure.
+  (3) Track cut/boundary positions per frame: that is the surface, and the words follow from it. (4) A straight outline with kinks
+  means I'm missing a curved projection: humans made these with real curved warps, not piecewise panels.
+  (5) Text box padding: letters only filled ~75% of each row; crop to the glyphs (inset) when rows must touch.
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.
