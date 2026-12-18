@@ -255,6 +255,8 @@ function loadGFonts(list) { (list || []).forEach(n => { const l = document.creat
 function setImage(img, name) { E.image = img; S.imageName = name || null; $("imgoff").style.display = img ? "" : "none"; $("imgnote").style.display = img ? "" : "none"; dirtyLayout = true; writeHash(); }
 $("imgfile").addEventListener("change", e => { const f = e.target.files[0]; if (!f) return; const im = new Image(); im.onload = () => { setImage(im, f.name); msg(`Effects now run on "${f.name}". Tell Claude the file name to use it headless.`); }; im.src = URL.createObjectURL(f); });
 $("imgoff").onclick = () => setImage(null);
+// one-click logo: images/symbioze-logo.png (white on transparent), usable with every effect like any image
+$("logoBtn").onclick = () => { const im = new Image(); im.onload = () => { setImage(im, "symbioze-logo.png"); msg("Effects now run on the SYMBIOZE logo."); }; im.src = "images/symbioze-logo.png"; };
 
 // ---------- playback ----------
 // REPLAY + DRAFT (Rowan: "once it's rendered a few loops it should keep playing the same; only re-render when settings change;

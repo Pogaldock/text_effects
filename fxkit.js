@@ -11,6 +11,14 @@ const KIT_FONTS = ["Geist", "Jost", "Roboto Condensed", "Archivo Narrow", "Sofia
   "Inter", "Jacquard 24", "Major Mono Display", "Oswald", "Pinyon Script", "Rubik Mono One", "Space Grotesk", "Space Mono", "Syne", "Unbounded", "UnifrakturMaguntia"];
 if (typeof document !== "undefined" && document.fonts) KIT_FONTS.forEach(f => { try { document.fonts.load(`400 40px "${f}"`); document.fonts.load(`700 40px "${f}"`); } catch (e) {} });
 Engine.prototype.styledText = function (lines, s = {}) {
+  // image mode (Rowan's logo etc.): effects ask for text, they get the image, fitted like the text would be
+  if (this.imageMode && this.imgSrc) {
+    const key = ["img", this.layoutId, s.size, s.margin, this.w, this.h].join("|"); this._st = this._st || new Map(); if (this._st.has(key)) return this._st.get(key);
+    const { w, h } = this, img = this.imgSrc, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
+    const fit = Math.min(w * (s.margin || .86) / img.width, h * .9 * Math.min(1, (s.size || .2) / .45) / img.height);
+    x.drawImage(img, (w - img.width * fit) / 2, (h - img.height * fit) / 2, img.width * fit, img.height * fit);
+    const tex = this.canvasTex(c); this._st.set(key, tex); return tex;
+  }
   // s: {font, weight, italic, size (of min side), leading, tracking, upper, margin}
   const font = s.font || "Inter", weight = s.weight || 700, ready = !document.fonts || document.fonts.check(`${weight} 40px "${font}"`);
   const L = (Array.isArray(lines) ? lines : String(lines).split("\n")).map(l => s.upper ? l.toUpperCase() : l);
@@ -232,6 +240,7 @@ K.inkRows = function (E) {
 // Every such effect should offer it as a param (SPLIT_PARAM) so the same effect works for titles (letters) and captions (words).
 const SPLIT_PARAM = [0, 3, 0, 1, "show one at a time: 0 letters, 1 words, 2 lines, 3 whole text"];
 K.units = function (E, mode) {
+  if (E.imageMode) return ["\u25A0image"];   // an image is one piece, whatever the split
   const lines = (E.lines && E.lines.length ? E.lines : [""]).map(l => l.trim()).filter(Boolean);
   const m = Math.round(mode || 0);
   if (m === 3) return [lines.join("\n")];

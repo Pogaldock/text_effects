@@ -196,9 +196,10 @@ class Engine {
   }
   // An image instead of text: it becomes the layer every effect works on (one big "glyph" for the letter animator)
   layoutImage(img, o) {
-    const { w, h, gl } = this; this.imageMode = true;
+    const { w, h, gl } = this; this.imageMode = true; this.imgSrc = img;
     const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
-    const fit = Math.min(w * o.margin / img.width, h * o.margin / img.height) * (o.size / 0.16) * .6;
+    // sized like text would be, but never past the frame (effects with big text sizes used to blow images up beyond the edges)
+    const fit = Math.min(Math.min(w * o.margin / img.width, h * o.margin / img.height) * (o.size / 0.16) * .6, w * o.margin / img.width, h * .9 / img.height);
     const iw = img.width * fit, ih = img.height * fit, ix = (w - iw) / 2, iy = (h - ih) / 2 - o.offsetY * h;
     x.drawImage(img, ix, iy, iw, ih);
     this.box = [ix / w, 1 - (iy + ih) / h, (ix + iw) / w, 1 - iy / h];

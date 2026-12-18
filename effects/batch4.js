@@ -28,18 +28,22 @@ FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", 
     const ms = lines.map(l => x.measureText(l)), cap = Math.max(...ms.map(m => m.actualBoundingBoxAscent)), wide = Math.max(...ms.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight));
     const sy = L.cap * H / cap, sx = L.maxw * W / wide, n = lines.length, top = (H - ((n - 1) * L.pitch * H + L.cap * H)) / 2 + L.dy * H;
     const kx = k < 1 ? Math.round(1 / k) : 1, ky = k >= 1 ? Math.round(k) : 1; const c = document.createElement("canvas"); c.width = W * kx; c.height = H * ky; const ctx = c.getContext("2d"); ctx.scale(kx, ky); try { ctx.fontStretch = L.st || "normal"; } catch (e) {} ctx.font = x.font; try { ctx.letterSpacing = (fs * L.track) + "px"; } catch (e) {} ctx.fillStyle = "#fff";
-    lines.forEach((l, i) => { const m = ms[i]; ctx.save(); ctx.translate(W / 2, top + i * L.pitch * H + L.cap * H); ctx.scale(sx, sy); ctx.fillText(l, -(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 2 + m.actualBoundingBoxLeft, 0); ctx.restore(); });
+    if (E.imageMode && E.imgSrc) { const im = E.imgSrc, f2 = Math.min(W * L.maxw / im.width, H * .8 / im.height); ctx.drawImage(im, (W - im.width * f2) / 2, (H - im.height * f2) / 2 + L.dy * H, im.width * f2, im.height * f2); }   // logo / image mode
+    else lines.forEach((l, i) => { const m = ms[i]; ctx.save(); ctx.translate(W / 2, top + i * L.pitch * H + L.cap * H); ctx.scale(sx, sy); ctx.fillText(l, -(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 2 + m.actualBoundingBoxLeft, 0); ctx.restore(); });
     if (Object.keys(this._c).length > 8) this._c = {};
     const t = K.sdfTex(E, K.sdfOf(c), W * kx, H * ky, Math.min(W, H) * .12 * Math.max(kx, 1)); t.q = q; return this._c[key] = t;
   },
   render(E, P, t) {
     const n = COV69.length / 4, f = K.frameAt(t, Array.from({ length: n }, (_, i) => [80, 90, 80][i % 3]));
-    const ph = split(S_text(E)), isB = COV69[f * 4] === "B", cov = Math.min(.95, Math.max(.002, +COV69.substr(f * 4 + 1, 3) / 1000 * (1 + P.weight * 3)));
+    const ph = split(S_text(E)), isB = COV69[f * 4] === "B"; let cov = Math.min(.95, Math.max(.002, +COV69.substr(f * 4 + 1, 3) / 1000 * (1 + P.weight * 3)));
     const txt = ph[(isB ? 1 : 0) % ph.length];
     // measured on the GIF's regular frames: A lines 111 px caps every 150.5 px, widest 186 of 270 wide; B 100 px caps every 112 px, widest 154
     const FACES = [null, ["Oswald", 700], ["Antonio", 700], ["Bebas Neue", 400], ["Barlow Condensed", 400], ["Anton", 400], ["Roboto Condensed", 700], ["Roboto Condensed", 600], ["Archivo Narrow", 700], ["Sofia Sans Extra Condensed", 700], ["Archivo", 700, "extra-condensed"], ["Archivo", 600, "condensed"], ["Roboto Condensed", 800]], fc = FACES[Math.round(P.face || 0)] || null;
     const L = isB ? { face: fc && fc[0], wt: fc && fc[1], st: fc && fc[2], cap: P.capB, pitch: P.pitchB, maxw: P.wB, track: P.track, dy: P.dyB } : { face: fc && fc[0], wt: fc && fc[1], st: fc && fc[2], cap: P.capA, pitch: P.pitchA, maxw: P.wA, track: P.track, dy: P.dyA };
-    const pr = this.prep(E, txt, L, Math.max(1, Math.round(P.aniso))), off = pr.offsetFor(cov), th = (128 + off * 127 / pr.R) / 255;
+    const pr = this.prep(E, txt, L, Math.max(1, Math.round(P.aniso)));
+    // image mode: the GIF's ink amounts are for bold text; scale them to the image's own ink so a thin logo isn't swollen into a blob
+    if (E.imageMode) { pr.base = pr.base ?? (() => { let n = 0; for (const v of pr.sorted) { if (v >= 0) break; n++; } return n / pr.sorted.length; })(); cov = Math.min(.95, Math.max(.001, pr.base * cov / .2)); }
+    const off = pr.offsetFor(cov), th = (128 + off * 127 / pr.R) / 255;
     let m;
     if (cov < P.hairAt) {
       // hairline frames = a SHORT EXPOSURE of the defocused regular print: only where ink piles up under the bokeh (thick sides
@@ -183,7 +187,7 @@ FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", d
   render(E, P, t) {
     const durs = Array.from({ length: 175 }, (_, i) => i === 164 ? 150 : 30), ms = A.time(t, 5.37) * 1000;
     let fr = 0, acc = 0; while (fr < 174 && acc + durs[fr] <= ms) { acc += durs[fr]; fr++; } fr += (ms - acc) / durs[fr];   // GIF's own clock
-    const chars = K.units(E, P.split), N = Math.max(1, chars.length), letters = Math.round(P.split) === 0;
+    const chars = K.units(E, P.split), N = Math.max(1, chars.length), letters = Math.round(P.split) === 0 && !E.imageMode;   // an image is treated like a word: stretched to fill, tighter push
     const per = 175 / N, pos = fr / per + P.lead, k = Math.floor(pos), u = pos - k, h = Math.sin(Math.PI * u);
     const ch = chars[((k % N) + N) % N] || " ";
     const L = asLayer(E, E.styledText(ch, { font: (typeof S !== "undefined" && S.font) || "Archivo Black", weight: (typeof S !== "undefined" && S.weight) || 400, size: P.size, margin: letters ? .9 : .86 }));
@@ -283,7 +287,7 @@ FX.register({ id: "dot-grid-letter", name: "Liquid dots", from: "Saved GIF 0137"
             di=smin(di,length(pa-ba*h)-w,uKd); }
           dd=min(dd,di); }
         float d=uBm<.5?smin(dl,dd,uK):-uK*log(exp(-dl/max(uK,1e-3))+exp(-dd/max(uK,1e-3))); float aa=fwidth(d)*.7+.35; float a=1.-smoothstep(-aa,aa,d);
-        o=vec4(mix(uBg,uInk,a),1.); }`, { uSd: this._sd.tex, uOff: off, uN: P.dots, uRd: P.radius, uK: P.tension, uGr: P.grow, uR: this._sd.R, uSc: P.scale, uWd: P.wide, uBm: P.blend, uSw: P.swell, uRc: P.reach, uKd: P.poolTension, uBr: P.bridge, uBw: P.bridgeW, uTp: P.taper }));
+        o=vec4(mix(uBg,uInk,a),1.); }`, { uSd: this._sd.tex, uOff: off, uN: P.dots, uRd: P.radius, uK: P.tension, uGr: P.grow, uR: this._sd.R, uSc: E.imageMode ? 1 : P.scale, uWd: E.imageMode ? 1 : P.wide,    uBm: P.blend, uSw: P.swell, uRc: P.reach, uKd: P.poolTension, uBr: P.bridge, uBw: P.bridgeW, uTp: P.taper }));
   } });
 
 // 0138 SOFT: one letter at a time made of soft translucent grey balls with bright rims, on a dark crumpled card; the balls
