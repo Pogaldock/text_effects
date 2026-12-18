@@ -203,3 +203,12 @@ K.sdfTex = (E, sd, W, H, R) => {
   x.putImageData(im, 0, 0); const sorted = Float32Array.from(sd).sort();
   return { tex: E.canvasTex(c), sorted, R, offsetFor: cov => sorted[Math.max(0, Math.min(sorted.length - 1, Math.floor(cov * sorted.length)))] };
 };
+// signed HORIZONTAL distance (each row on its own): thresholding it shortens or lengthens every horizontal run of ink, so
+// vertical stems thin to slivers, curves become crescents and horizontal bars survive (the "weight axis" look of GIF 0069)
+K.sdfRows = (canvas, cap = 400) => {
+  const W = canvas.width, H = canvas.height, d = canvas.getContext("2d").getImageData(0, 0, W, H).data, sd = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) { const o = y * W; let last = -1e9;
+    for (let x = 0; x < W; x++) { const ins = d[(o + x) * 4 + 3] > 127; if (x > 0 && ins !== (d[(o + x - 1) * 4 + 3] > 127)) last = x - .5; sd[o + x] = Math.min(cap, x - last); }
+    last = 1e9; for (let x = W - 1; x >= 0; x--) { const ins = d[(o + x) * 4 + 3] > 127; if (x < W - 1 && ins !== (d[(o + x + 1) * 4 + 3] > 127)) last = x + .5; const dd = Math.min(sd[o + x], last - x, cap); sd[o + x] = ins ? -dd : dd; } }
+  return sd;
+};

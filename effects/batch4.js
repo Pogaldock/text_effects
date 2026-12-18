@@ -4,63 +4,70 @@
 const L4 = (E, t, anim) => E.letters(anim || (() => ({})), t);
 const split = txt => { const parts = txt.split(/\n\s*\/\s*\n/); return parts.length > 1 ? parts : [txt]; };
 
-// 0069 "IT'S SO OVER / WE ARE SO BACK", rebuilt from measurements of every frame. The GIF is a variable-weight ladder: each
-// frame shows one phrase at one weight, stepping hairline -> light -> regular -> bold -> heavy -> melted, 120 frames at
-// 90/80/90 ms. COV69 holds the measured ink coverage of each GIF frame (A = white on black, B = black on white); every frame
-// here is thresholded to exactly that coverage, so the weights match frame for frame. Text blocks are stretched to the GIF's
-// measured boxes (A 69 x 86 percent of the frame, B 57 x 92). Split your two phrases with a "/" line.
+// 0069 "IT'S SO OVER / WE ARE SO BACK", rebuilt from measurements of every frame, as the physical process it comes from:
+// printed type shot out of focus through a lens (disc-shaped defocus, wider than tall, as if the type was squeezed to
+// condensed after shooting), then copied on high-contrast lith film at a different exposure every frame. Short exposure =
+// hairline with crescent curves and surviving bars, long exposure = heavy, extra defocus + long exposure = melted balloons.
+// COV69 holds the measured ink coverage of each GIF frame (A = white on black, B = black on white); each frame's exposure is
+// set so the ink matches it exactly. 120 frames at 80/90/80 ms. Split your two phrases with a "/" line.
 const COV69 = "A198A306B041B138B341A066A198A413B104B277A022A117A254A413B104B277A022A117A255B041B138B342A066A198A255A306B041B138B341A066A198A412B104B277A022A117A255A413B104B277A022A117A255B041B138B341A066A198A255A413B104B277A022A117A254B041B138B341A066A198A306B041B138B341A065A198A306B104B277A022A117A254A306A413B104B277A022A117A254B041B138B341A066A198A306B041B138B342A065A198A306B104B277A022A117A254A306B041B138B341A066A198A306B104B277A022A117A255A413B104B277A022A117A254A413B139B341A066A198A306";
 FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", duration: 10,
-  desc: "Two phrases (split with a / line) flicker one weight per frame, hairline to light to heavy to melted, white on black then black on white: the GIF's exact frame-by-frame weights.",
-  look: { bg: "#000000", ink: "#ffffff", font: "Barlow Condensed", weight: 400, upper: true, text: "IT'S\nSO\nOVER\n/\nWE\nARE\nSO\nBACK", size: 0.3, aspect: "9:16" },
-  params: { weight: [-0.2, 0.2, 0, 0.005, "shift every weight (heavier / lighter)"], melt: [0, 80, 28, 0.5, "how melted the heaviest weight is"], boxW: [0.3, 1, 0.69, 0.01, "text block width"], boxH: [0.3, 1, 0.86, 0.01, "text block height"],
+  desc: "Two phrases (split with a / line) shot out of focus and copied at a new exposure every frame: hairline, light, heavy, melted; white on black then black on white, the GIF's exact frame-by-frame weights.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Barlow Condensed", weight: 700, upper: true, text: "IT'S\nSO\nOVER\n/\nWE\nARE\nSO\nBACK", size: 0.3, aspect: "9:16" },
+  params: { focus: [1, 60, 12, 0.5, "lens defocus"], melt: [0, 90, 30, 0.5, "extra defocus on the melted frames"], squeeze: [1, 4, 1.45, 0.05, "defocus wider than tall"],     weight: [-0.2, 0.2, 0, 0.005, "longer / shorter exposure"], boxW: [0.3, 1, 0.69, 0.01, "text block width"], boxH: [0.3, 1, 0.86, 0.01, "text block height"],
     invert: [0, 1, 1, 1, "phrase B black on white"] },
-  prep(E, txt, bw, bh) { // CPU: draw the phrase stretched into its box, blur it twice, keep the alpha histograms
-    const key = [txt, bw, bh, E.w, E.h, (typeof S !== "undefined" && S.font)].join("|"); this._c = this._c || {}; if (this._c[key]) return this._c[key];
-    const W = E.w, H = E.h, font = (typeof S !== "undefined" && S.font) || "Barlow Condensed";
-    const x = document.createElement("canvas").getContext("2d"), lines = txt.split("\n"), fs = 200; x.font = `400 ${fs}px "${font}", sans-serif`;
+  base(E, txt, bw, bh, heavy) { // the sharp print, stretched into the GIF's measured box (a heavier print for the heavy frames)
+    const key = [txt, bw, bh, E.w, E.h, (typeof S !== "undefined" && S.font), heavy].join("|"); this._b = this._b || {}; if (this._b[key]) return this._b[key];
+    const W = E.w, H = E.h, font = heavy ? "Anton" : ((typeof S !== "undefined" && S.font) || "Barlow Condensed");
+    const x = document.createElement("canvas").getContext("2d"), lines = txt.split("\n"), fs = 200; x.font = `${heavy ? 400 : 700} ${fs}px "${font}", sans-serif`; try { x.letterSpacing = (fs * (heavy ? .04 : .07)) + "px"; } catch (e) {}
     let mw = 1, asc = 0; lines.forEach(l => { const m = x.measureText(l); mw = Math.max(mw, m.actualBoundingBoxLeft + m.actualBoundingBoxRight); asc = Math.max(asc, m.actualBoundingBoxAscent); });
     const lh = asc * 1.12, blockH = lh * (lines.length - 1) + asc, sx = W * bw / mw, sy = H * bh / blockH;
-    const draw = ctx => { ctx.save(); ctx.translate(W / 2, H * (1 - bh) / 2); ctx.scale(sx, sy); ctx.font = x.font; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#fff";
-      lines.forEach((l, k) => { const m = ctx.measureText(l); ctx.fillText(l, -(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 2 + m.actualBoundingBoxLeft, asc + k * lh); }); ctx.restore(); };
-    // drawn on a canvas 2x taller: distances measured there count vertical steps double, so weight grows mostly sideways
-    // (the GIF's condensed font fattens horizontally and keeps its line gaps)
-    const c = document.createElement("canvas"); c.width = W; c.height = H * 2; const cx = c.getContext("2d"); cx.scale(1, 2); draw(cx);
-    const out = K.sdfTex(E, K.sdfOf(c), W, H * 2, Math.min(W, H) * .12);
-    return this._c[key] = out;
+    const c = document.createElement("canvas"); c.width = W; c.height = H; const ctx = c.getContext("2d");
+    ctx.translate(W / 2, H * (1 - bh) / 2); ctx.scale(sx, sy); ctx.font = x.font; try { ctx.letterSpacing = (fs * (heavy ? .04 : .07)) + "px"; } catch (e) {} ctx.fillStyle = "#fff";
+    lines.forEach((l, k) => { const m = ctx.measureText(l); ctx.fillText(l, -(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 2 + m.actualBoundingBoxLeft, asc + k * lh); });
+    return this._b[key] = E.canvasTex(c);
+  },
+  shot(E, tex, key, r, sq) { // lens defocus (disc kernel, 128 taps on a Vogel spiral) -> kept with its sorted brightness values
+    this._s = this._s || {}; const k = key + "|" + r.toFixed(2) + "|" + sq; if (this._s[k]) return this._s[k];
+    const rt = E.rt(E.w, E.h), gl = E.gl;
+    E.run(`uniform vec2 uR; void main(){ float acc=0.; for(int i=0;i<128;i++){ float fi=float(i)+.5; float rr=sqrt(fi/128.); float a=fi*2.39996;
+        acc+=texture(uA,vUv+vec2(cos(a),sin(a))*rr*uR/uRes).a; } o=vec4(acc/128.); }`, { uA: tex, uR: [r * sq, r] }, rt);
+    const px = new Float32Array(E.w * E.h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); gl.readPixels(0, 0, E.w, E.h, gl.RGBA, gl.FLOAT, px);
+    const v = new Float32Array(E.w * E.h); for (let i = 0; i < v.length; i++) v[i] = px[i * 4 + 3]; v.sort();
+    if (Object.keys(this._s).length > 30) { for (const q of Object.values(this._s)) { gl.deleteTexture(q.rt.tex); gl.deleteFramebuffer(q.rt.fb); } this._s = {}; }
+    return this._s[k] = { rt, sorted: v };
   },
   render(E, P, t) {
     const n = COV69.length / 4, f = K.frameAt(t, Array.from({ length: n }, (_, i) => [80, 90, 80][i % 3]));
-    const ph = split(S_text(E)), isB = COV69[f * 4] === "B", cov = Math.max(.002, +COV69.substr(f * 4 + 1, 3) / 1000 * (1 + P.weight * 3));
+    const ph = split(S_text(E)), isB = COV69[f * 4] === "B", cov = Math.min(.95, Math.max(.002, +COV69.substr(f * 4 + 1, 3) / 1000 * (1 + P.weight * 3)));
     const txt = ph[(isB ? 1 : 0) % ph.length], box = isB ? [P.boxW * .826, Math.min(1, P.boxH * 1.07)] : [P.boxW, P.boxH];
-    const pr = this.prep(E, txt, box[0], box[1]), off = pr.offsetFor(cov), th = (128 + off * 127 / pr.R) / 255;
+    const heavy = cov > .23, tex = this.base(E, txt, box[0], box[1], heavy), r = (P.focus + (cov > .38 ? P.melt : 0)) * E.scale;
+    const sh = this.shot(E, tex, [txt, box, E.w, E.h, heavy].join("|"), r, P.squeeze), v = sh.sorted;
+    const th = v[Math.max(0, Math.min(v.length - 1, Math.floor((1 - cov) * v.length)))];    // exposure that leaves exactly cov ink
     const inv = P.invert > .5 && isB;
-    // melted weights: the distance field is softened first so the grown letters round off into balloons like the GIF;
-    // hairlines: the cut-off wanders a little so the thinnest strokes break into pieces
-    let src = pr.tex, thr = th;
-    if (cov > .29) { // the heavy weights are smoothed like the GIF: grown shape blurred and re-cut at half, so corners balloon and counters fill
-      const m = E.run(`uniform float uTh; void main(){ o=vec4(step(texture(uA,vUv).a,uTh)); }`, { uA: pr.tex, uTh: th });
-      src = E.run(`void main(){ o=vec4(1.-texture(uA,vUv).a); }`, { uA: E.blur(m, (cov > .38 ? P.melt : P.melt * .3) * E.scale, [1, .5]) }); thr = .62; }
-    const brk = Math.max(0, (.07 - cov) / .05);
-    return E.run(`uniform float uTh,uI,uBr; void main(){ float a=texture(uA,vUv).a; float th=uTh+(noise(vUv*vec2(7.,4.)*vec2(uRes.x/uRes.y,1.)*3.)-.58)*uBr*.09; float w=fwidth(a)*.7+1e-4; float m=1.-smoothstep(th-w,th+w,a);
-      vec3 bg=uI>.5?uInk:uBg, fg=uI>.5?uBg:uInk; o=uTransparent>.5?vec4(fg*m,m):vec4(mix(bg,fg,m),1.); }`, { uA: src, uTh: thr, uI: inv ? 1 : 0, uBr: brk });
+    return E.run(`uniform float uTh,uI; void main(){ float a=texture(uA,vUv).a; float w=fwidth(a)*.6+1e-5; float m=smoothstep(uTh-w,uTh+w,a);
+      vec3 bg=uI>.5?uInk:uBg, fg=uI>.5?uBg:uInk; o=uTransparent>.5?vec4(fg*m,m):vec4(mix(bg,fg,m),1.); }`, { uA: sh.rt, uTh: th, uI: inv ? 1 : 0 });
   } });
 // the raw text the user typed (lines joined) — layout keeps E.lines; "/" separator lines are filtered out of the main layout on purpose
 function S_text(E) { return (E.lines || []).join("\n"); }
 
-// 0116 TWIST: rows of the word; every letter is a ribbon twisted in the middle: top half and bottom half turn round their
-// vertical axis in opposite directions, letter after letter, so the row ripples like a twisted strip.
+// 0116 TWIST (frame study): each row is the word printed on a ribbon that twists round its horizontal axis. Along x the
+// ribbon's angle changes, so the word squashes, flips upside down past edge-on, and the faces turned away are shaded with a
+// coarse stipple dither; the twist travels along the rows over the 30-frame loop.
 FX.register({ id: "twist-rows", name: "Twisted ribbon", from: "Saved GIF 0116", duration: 0.9,
-  desc: "Each letter twists like a ribbon: its top half and bottom half spin round in opposite directions, rippling along the word, row after row.",
+  desc: "Each row of your text is printed on a ribbon twisting round its long axis: letters squash, flip past edge-on and the turned-away faces go to stipple.",
   look: { bg: "#000000", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "TWIST\nTWIST\nTWIST", size: 0.2, aspect: "1:1" },
-  params: { twist: [0, 3.14, 1.3, 0.01, "how far the halves turn"], ripple: [0, 2, 0.55, 0.01, "delay letter to letter"], rowDelay: [0, 2, 0.8, 0.01, "delay row to row"], split: [0.2, 0.8, 0.5, 0.01, "where the twist is (height)"] },
+  params: { turns: [0, 3, 0.55, 0.01, "twist along the word (turns)"], rowShift: [0, 1, 0.33, 0.01, "twist offset row to row (turns)"], dither: [0, 1, 0.8, 0.01, "stipple shading"], dot: [1, 4, 1.4, 0.1, "stipple dot size"] },
   render(E, P, t) {
-    const D = .9, tt = A.time(t, D);
-    const half = sgn => L4(E, tt, g => { const a = Math.sin(tt / D * 2 * Math.PI - g.li * P.ripple - g.line * P.rowDelay) * P.twist * sgn;
-      return { sx: .55 + .45 * Math.cos(a), x: Math.sin(a) * g.cw * .08 }; });
-    const top = half(1), bot = half(-1), n = Math.max(1, E.lines.length);
-    return F.out(E, E.run(`uniform float uN,uSp; void main(){ float r=(vUv.y-uBox.y)/(uBox.w-uBox.y)*uN; float f=fract(r);
-        float cut=uSp+(fract(vUv.x*uRes.x/uRes.y*9.)-.5)*.0+ (vUv.x-.5)*.1; o=f>cut?texture(uA,vUv):texture(uB,vUv); }`, { uA: top, uB: bot, uN: n, uSp: 1 - P.split }));
+    const tt = t, n = Math.max(1, E.lines.length);
+    return F.out(E, E.run(`uniform float uN,uTu,uRs,uT,uD,uDot; void main(){ float bh=(uBox.w-uBox.y)/uN; float r=(vUv.y-uBox.y)/bh; float row=floor(r); float ly=fract(r)*2.-1.;
+      if(row<0.||row>=uN){ o=vec4(0); return; }
+      float xn=(vUv.x-uBox.x)/max(.01,uBox.z-uBox.x);
+      float th=6.2831*(uTu*xn+uRs*row-uT)+ly*.35;                      // angle along the ribbon (a little shear across it)
+      float c=cos(th); float v=ly/max(abs(c),.04);                       // projected strip: height = |cos|
+      float a=0.; if(abs(v)<=1.){ float vv=c<0.?-v:v; float yy=uBox.y+(row+ (vv*.5+.5))*bh; a=texture(uText,vec2(vUv.x,yy)).a; }
+      float shade=smoothstep(.15,.95,abs(sin(th)))*uD; float dith=step(shade,hash(floor(gl_FragCoord.xy/(uDot*uScale))));
+      float back=step(c,0.); a*=mix(dith,1.,step(shade,.05)); o=vec4(uInk*a,a); }`, { uN: n, uTu: P.turns, uRs: P.rowShift, uT: tt / .9, uD: P.dither, uDot: P.dot }));
   } });
 
 // 0120 WOAH: the word repeated in rows filling the frame; rows flare wider the further they are from the middle (hourglass),
