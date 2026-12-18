@@ -135,16 +135,32 @@ FX.register({ id: "hourglass-rows", name: "Hourglass rows", from: "Saved GIF 012
         uPc: P.phC, uPb: P.phB, uPt: P.phT, uT: f, uCv: P.curvature, uInk2: (r => [r[0] - P.inset * .01, r[1] + P.inset * .01])(K.inkRows(E)) }));
   } });
 
-// 0134 stacked wave: the word repeated down from the top, each row flatter than the last (like a stack seen in perspective),
-// with a sine wave running through the rows.
-FX.register({ id: "wave-stack", name: "Wave stack", from: "Saved GIF 0134", duration: 0.78,
-  desc: "Your word repeated down the frame, each row squashed flatter than the one above, with a wave rolling through the stack.",
-  look: { bg: "#000000", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "WATERFALL", size: 0.13, aspect: "1:1" },
-  params: { first: [0.03, 0.4, 0.13, 0.005, "top row height"], decay: [0.6, 0.98, 0.84, 0.005, "each row this much flatter"], wave: [0, 1, 0.22, 0.01, "wave strength"],
-    waveFreq: [1, 40, 14, 0.5, "waves across"], width: [0.3, 2, 0.8, 0.01, "word width"] },
+// 0134 WATERFALL (built from Rowan's reading, then measured): copies of the word are spawned from the top word and fall down a
+// surface that curves up toward the viewer. Each copy is a flat card lying on the surface: seen from above it starts face-on
+// (full height) and tilts toward edge-on as the surface bends, so it gets thinner; light from the top of the screen shades the
+// tilted cards darker. Measured: centre = top + 5.44*age^1.49 rows (an accelerating fall, fits within 0.4 px), height falls
+// linearly with distance, brightness = 0.3 + cos(tilt), 3 copies leave the top block per loop (0.75 s).
+FX.register({ id: "wave-stack", name: "Waterfall", from: "Saved GIF 0134", duration: 0.75,
+  desc: "Copies of your word pour from the top word and fall down a surface curving toward you, tilting thinner and darker as they go.",
+  look: { bg: "#000000", ink: "#ffffff", font: "Archivo Black", weight: 400, upper: true, text: "WATERFALL", size: 0.12, aspect: "1:1" },
+  params: { perLoop: [1, 6, 3, 1, "copies released per loop"], top: [0, 0.4, 0.175, 0.005, "top word position"], card: [0.01, 0.1, 0.046, 0.001, "word height face-on"],
+    fall: [1, 20, 5.44, 0.05, "fall speed"], accel: [1, 2.5, 1.49, 0.01, "acceleration (1 = steady, 2 = free fall)"],
+    tiltStart: [0, 1, 0.4, 0.005, "where the surface starts to bend (from top)"], tiltLen: [0.1, 1.5, 0.5, 0.005, "distance to fully edge-on"],
+    light: [0, 1, 0.3, 0.01, "light on edge-on cards (shading floor)"], width: [0.2, 1, 0.725, 0.005, "word width"], vanish: [0, 0.4, 0.12, 0.01, "how edge-on a card is when it disappears"] },
   render(E, P, t) {
-    const D = .78, tt = A.time(t, D);
-    return F.out(E, E.run(`void main(){ o=texture(uA,vec2(vUv.x,vUv.y-.12)); }`, { uA: K.rows(E, E.text, { top: true, h: P.first, decay: P.decay, wave: P.wave, waveFreq: P.waveFreq, t: tt / D, w: P.width }) }));
+    const D = 0.75, f = A.time(t, D) / D, N = 32, yc = new Float32Array(N), hh = new Float32Array(N), br = new Float32Array(N);
+    for (let k = 0; k < N; k++) {
+      const n = k === 0 ? 0 : k - 1 + f * P.perLoop;                       // age of this copy, in rows (copy 0 = the top word, never moves)
+      const y = P.top + P.card / 2 + P.fall / 480 * Math.pow(n, P.accel);   // centre, from the top of the frame
+      const c = Math.min(1, Math.max(0.02, 1 - (y - P.tiltStart) / P.tiltLen));   // cos(tilt): face-on until the bend, then edge-on
+      yc[k] = 1 - y; hh[k] = (y > 1.05 || c < P.vanish) ? 0 : P.card * c; br[k] = Math.min(1, P.light + c);   // edge-on cards vanish
+    }
+    const ink = K.inkRows(E);
+    return F.out(E, E.run(KIT_GLSL + `uniform float uYc[32],uHh[32],uBr[32],uWd; uniform vec2 uIk;
+      void main(){ float x=(vUv.x-.5)/uWd, best=0.;
+        for(int k=0;k<32;k++){ float h=uHh[k]; if(h<=0.) continue; float g=(vUv.y-(uYc[k]-h*.5))/h; if(g<0.||g>1.) continue;
+          float a=strip(uText,x,mix(uIk.x,uIk.y,g))*uBr[k]; best=max(best,a); }   // cards are opaque white-ish; overlapping ones merge
+        o=vec4(uInk*best,best>0.?1.:0.); }`, { uYc: yc, uHh: hh, uBr: br, uWd: P.width, uIk: ink }));
   } });
 
 // 0153 STRIPED: horizontal pinstripes across a white page; each letter of your text (one line per letter) is pressed into the
