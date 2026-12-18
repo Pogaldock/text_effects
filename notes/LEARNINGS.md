@@ -13,6 +13,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Only then mark it done in notes/saved-gifs.md.
 
 ## Patterns found so far
+- Small defining details (edge joins, beads, scallops) are invisible to IoU: measure them directly (outline length/area, zoomed crops) and judge them by eye before claiming a match.
 - Moving shape over a still background: track its path by cross-correlation, then align all frames on it and take the median to recover the shape cleanly.
 - Never assume an easing curve: measure the motion per frame and use it as a lookup table when it isn't a textbook curve.
 - Once the transform is measured, invert it on the GIF frames to rebuild the hidden source (font, weight, layout). Never guess fonts first.
@@ -137,6 +138,12 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Hidden letter rebuilt by aligning every frame on that path and taking the MEDIAN (fixed dots blur away, the moving letter stays).
   Scored 10 grotesques' R against it: Geist 600 (vertical leg) won, 6% wider. Added Geist to the site.
 - Exponential (metaball) blend beat the polynomial smooth-min (.878 -> .889): beads along every edge like theirs.
+- Rowan: "it's not actually merging like liquid, no surface-tension join". He was right and the IoU hid it: the beads are a
+  tiny area. Tension alone could never make them (outline stayed 10% short at any setting). Real mechanism from the zoom: each
+  droplet near the edge keeps its size and is pulled into a full-width FINGER (capillary bridge) to the letter. Built as a capsule
+  along the distance-field gradient, matched by OUTLINE LENGTH vs theirs (1.04x, area 1.00x) and a zoomed edge crop. IoU .90.
+- Lesson: when the character of an effect lives in small details (edges, joins, beads), the pixel score is blind to it. Pick a
+  metric for that detail (outline length, edge crops at 2x) and always look at a zoomed crop before saying it matches.
 - Final IoU .89. Lessons: (1) a moving object over a still background: align on the motion and take the median to recover it.
   (2) Measure the motion curve, don't assume an ease. (3) The blend function itself is part of the look; test more than one.
 
