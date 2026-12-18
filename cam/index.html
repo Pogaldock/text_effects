@@ -33,6 +33,9 @@
   #recTime { color: #e22; font-variant-numeric: tabular-nums; display: none; }
   #start { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; background: #000; z-index: 9; text-align: center; padding: 30px; }
   #start button { font-size: 18px; padding: 14px 22px; background: #0f0; color: #000; border: 0; }
+  #prog { position: fixed; left: 0; top: 0; height: 4px; background: #0f0; width: 0; z-index: 5; }
+  #pro .row { margin: 4px 0; }
+  #lenses button { min-width: 44px; }
   #fps { font-size: 11px; opacity: .6; margin-left: auto; }
 </style>
 </head>
@@ -43,13 +46,16 @@
   <button id="flip">Flip</button>
   <div id="lenses" class="row"></div>
   <button id="torch" style="display:none">Torch</button>
+  <button id="proBtn">Pro</button>
+  <button id="fps60">60fps</button>
   <span id="recTime">0:00</span>
   <span id="fps"></span>
 </div>
-<div id="msg"></div>
+<div id="msg"></div><div id="prog"></div>
 <div id="bottom" class="bar">
   <div id="presets" class="row scroll"></div>
   <div class="row"><label>amount</label><input id="amount" type="range" min="0" max="1.5" step="0.01" value="1"></div>
+  <div id="pro" style="display:none;max-height:38vh;overflow-y:auto"></div>
   <div class="row" id="zoomRow" style="display:none"><label>zoom</label><input id="zoom" type="range"></div>
   <div class="row" id="expRow" style="display:none"><label>exposure</label><input id="exp" type="range"></div>
   <div class="row scroll">
@@ -60,6 +66,7 @@
     <img id="thumb" alt="">
     <button id="shoot" aria-label="Shoot"></button>
     <button id="share">Save</button>
+    <button id="importBtn">Gallery</button><input id="importFile" type="file" accept="image/*,video/*" style="display:none">
   </div>
 </div>
 <div id="start">
@@ -79,7 +86,7 @@ const cv = $("cv");
 let E;
 const video = document.createElement("video"); video.playsInline = true; video.muted = true;
 const st = (() => { try { return JSON.parse(localStorage.getItem("cam") || "{}"); } catch (e) { return {}; } })();
-const S = Object.assign({ preset: "Soft colour grain", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "" }, st);
+const S = Object.assign({ preset: "Soft colour grain", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {} }, st);
 const save = () => { try { localStorage.setItem("cam", JSON.stringify(S)); } catch (e) {} };
 let stream = null, track = null, audioTrack = null, rec = null, recStart = 0, last = null, tex = null;
 
@@ -117,7 +124,7 @@ function outSize() {
 
 let frames = 0, fpsT = performance.now();
 function loop() {
-  if (video.readyState >= 2) {
+  if (video.readyState >= 2 && !importing) {
     const [w, h] = outSize();
     filter(video, w, h, performance.now() / 1000);
     frames++;
@@ -130,7 +137,7 @@ function loop() {
 
 async function startCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
-  const v = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } };
+  const v = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: S.fps } };
   if (S.deviceId) v.deviceId = { exact: S.deviceId }; else v.facingMode = S.facing;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: true }); }
   catch (e) { delete v.deviceId; v.facingMode = S.facing; S.deviceId = ""; stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: true }).catch(() => navigator.mediaDevices.getUserMedia({ video: v })); }
@@ -150,17 +157,97 @@ function setupControls() {
   if (c.exposureCompensation) { $("expRow").style.display = ""; x.min = c.exposureCompensation.min; x.max = c.exposureCompensation.max; x.step = c.exposureCompensation.step || 0.1; x.value = s.exposureCompensation || 0; }
   else $("expRow").style.display = "none";
   $("torch").style.display = c.torch ? "" : "none"; $("torch").classList.remove("on");
+  renderPro(c, s);
 }
+const PRO = { exposureTime: "shutter", iso: "ISO", colorTemperature: "white bal K", focusDistance: "focus", brightness: "brightness", contrast: "contrast", saturation: "saturation", sharpness: "sharpness" };
+const MODES = { exposureMode: "exposure", whiteBalanceMode: "white bal", focusMode: "focus" };
+function renderPro(c, s) {
+  let h = "";
+  for (const [k, nm] of Object.entries(MODES)) if (Array.isArray(c[k]) && c[k].length > 1)
+    h += `<div class="row scroll"><label>${nm}</label>${c[k].map(m => `<button data-k="${k}" data-v="${m}" class="${s[k] === m ? "on" : ""}">${m}</button>`).join("")}</div>`;
+  for (const [k, nm] of Object.entries(PRO)) if (c[k] && c[k].max > c[k].min)
+    h += `<div class="row"><label>${nm}</label><input data-k="${k}" type="range" min="${c[k].min}" max="${c[k].max}" step="${c[k].step || (c[k].max - c[k].min) / 200}" value="${s[k] ?? c[k].min}"><span data-o="${k}" style="min-width:52px;font-size:11px">${fmt(k, s[k])}</span></div>`;
+  h += `<div class="row"><button id="rescan">Re-measure lenses</button><span style="font-size:11px;opacity:.6">${c.width ? "sensor stream max " + c.width.max + "x" + c.height.max + ", " + (c.frameRate ? Math.round(c.frameRate.max) + " fps max" : "") : ""}</span></div>`;
+  $("pro").innerHTML = h;
+  $("pro").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => track.applyConstraints({ advanced: [{ [b.dataset.k]: b.dataset.v }] }).then(() => setupControls()).catch(e => msg(e.message)));
+  $("pro").querySelectorAll("input[data-k]").forEach(r => r.oninput = () => {
+    const k = r.dataset.k, v = +r.value, extra = { exposureTime: { exposureMode: "manual" }, iso: { exposureMode: "manual" }, colorTemperature: { whiteBalanceMode: "manual" }, focusDistance: { focusMode: "manual" } }[k] || {};
+    track.applyConstraints({ advanced: [{ ...extra, [k]: v }] }).catch(() => {}); $("pro").querySelector(`[data-o="${k}"]`).textContent = fmt(k, v);
+  });
+  $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
+}
+// exposureTime is in units of 100 microseconds
+function fmt(k, v) { if (v == null) return ""; if (k === "exposureTime") { const s = v / 10000; return s >= .3 ? s.toFixed(1) + " s" : "1/" + Math.round(1 / s); } return Math.round(v * 100) / 100 + ""; }
+$("proBtn").onclick = () => { const p = $("pro"), on = p.style.display === "none"; p.style.display = on ? "" : "none"; $("proBtn").classList.toggle("on", on); };
+$("fps60").onclick = () => { if (rec) return; S.fps = S.fps === 60 ? 30 : 60; save(); $("fps60").classList.toggle("on", S.fps === 60); startCamera().catch(e => msg(e.message)); };
 $("zoom").oninput = e => track.applyConstraints({ advanced: [{ zoom: +e.target.value }] }).catch(() => {});
 $("exp").oninput = e => track.applyConstraints({ advanced: [{ exposureMode: "continuous", exposureCompensation: +e.target.value }] }).catch(() => {});
 $("torch").onclick = e => { const on = !e.target.classList.contains("on"); track.applyConstraints({ advanced: [{ torch: on }] }).then(() => e.target.classList.toggle("on", on)).catch(() => msg("Torch not available")); };
 
-// the S25's separate lenses show up as separate cameras in Chrome
+// Lenses: Chrome lists each camera Samsung lets apps open. Each one is measured once (field of view against
+// the main lens, by matching their pictures) and named 0.6x / 1x / 3x / selfie; the result is kept on the phone.
+function gray(src, w = 160, h = 120) {
+  const c = new OffscreenCanvas(w, h), x = c.getContext("2d", { willReadFrequently: true });
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, a = w / h;
+  let cw = sw, ch = sw / a; if (ch > sh) { ch = sh; cw = sh * a; }
+  x.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11;
+  return { g, w, h, c };
+}
+function ncc(a, b) { let ma = 0, mb = 0; const n = a.length; for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; } ma /= n; mb /= n;
+  let s = 0, sa = 0, sb = 0; for (let i = 0; i < n; i++) { const x = a[i] - ma, y = b[i] - mb; s += x * y; sa += x * x; sb += y * y; } return s / Math.sqrt(sa * sb + 1e-9); }
+function cropGray(G, k) { // centre crop by factor k (<1), scaled back to full size
+  const c = new OffscreenCanvas(G.w, G.h), x = c.getContext("2d", { willReadFrequently: true });
+  const cw = G.w * k, ch = G.h * k; x.drawImage(G.c, (G.w - cw) / 2, (G.h - ch) / 2, cw, ch, 0, 0, G.w, G.h);
+  const d = x.getImageData(0, 0, G.w, G.h).data, g = new Float32Array(G.w * G.h);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; return g;
+}
+// zoom of lens L relative to main M: <1 = wider, >1 = narrower
+function relZoom(M, L) {
+  let best = 1, bs = -2;
+  for (let z = 0.4; z <= 6; z *= 1.04) {
+    const sc = z < 1 ? ncc(M.g, cropGray(L, z)) : ncc(cropGray(M, 1 / z), L.g);
+    if (sc > bs) { bs = sc; best = z; }
+  }
+  return { z: best, conf: bs };
+}
+async function snapLens(deviceId) {
+  const st2 = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: deviceId }, width: { ideal: 1280 } } });
+  const v = document.createElement("video"); v.playsInline = true; v.muted = true; v.srcObject = st2; await v.play();
+  await new Promise(r => setTimeout(r, 700)); // let exposure settle
+  const t = st2.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {}, facing = t.getSettings().facingMode || "";
+  const G = gray(v); st2.getTracks().forEach(x => x.stop());
+  return { G, facing, mp: caps.width ? Math.round(caps.width.max * caps.height.max / 1e5) / 10 : 0 };
+}
+async function scanLenses() {
+  msg("Measuring your lenses (once)...", 15000);
+  const keepDev = S.deviceId; stream.getTracks().forEach(t => t.stop());
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  const shots = {};
+  for (const d of devs) { try { shots[d.deviceId] = await snapLens(d.deviceId); } catch (e) {} }
+  const ids = Object.keys(shots), backs = ids.filter(i => !/user|front/i.test(shots[i].facing + devs.find(d => d.deviceId === i).label));
+  // the main lens is the one Chrome opens for "environment" by default
+  let mainId = backs[0];
+  try { const t = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: "environment" } } }); mainId = t.getVideoTracks()[0].getSettings().deviceId || mainId; t.getTracks().forEach(x => x.stop()); } catch (e) {}
+  const info = {};
+  for (const i of ids) {
+    const label = devs.find(d => d.deviceId === i).label;
+    if (!backs.includes(i)) { info[i] = { name: "selfie", z: 1, facing: "user", label }; continue; }
+    if (i === mainId) { info[i] = { name: "1x", z: 1, facing: "environment", label }; continue; }
+    const r = relZoom(shots[mainId].G, shots[i].G);
+    const z = r.z, name = r.conf < .15 ? "lens " + label.replace(/\D+/g, " ").trim() : z < .85 ? "0.6x" : z > 2.3 && z < 4 ? "3x" : z > 1.3 ? Math.round(z) + "x" : "1x (alt)"; // snapped to the S25's 0.6x / 1x / 3x
+    info[i] = { name, z, facing: "environment", label, conf: Math.round(r.conf * 100) / 100 };
+  }
+  S.lensInfo = info; save(); S.deviceId = keepDev; await startCamera(); msg("Lenses found: " + Object.values(info).map(l => l.name).join(", "), 4000);
+}
 async function listLenses() {
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
-  const mine = devs.filter(d => S.facing === "user" ? /front|user/i.test(d.label) : !/front|user/i.test(d.label));
+  if (devs.length > 1 && devs.some(d => !S.lensInfo[d.deviceId]) && !listLenses.scanned) { listLenses.scanned = true; return scanLenses().catch(e => msg(e.message)); }
   const cur = track.getSettings().deviceId;
-  $("lenses").innerHTML = mine.length > 1 ? mine.map((d, i) => `<button data-id="${d.deviceId}" class="${d.deviceId === cur ? "on" : ""}">${i + 1}</button>`).join("") : "";
+  const mine = devs.filter(d => (S.lensInfo[d.deviceId] || {}).facing === (S.facing === "user" ? "user" : "environment"))
+    .sort((a, b) => (S.lensInfo[a.deviceId].z || 1) - (S.lensInfo[b.deviceId].z || 1));
+  $("lenses").innerHTML = mine.length > 1 ? mine.map(d => `<button data-id="${d.deviceId}" class="${d.deviceId === cur ? "on" : ""}">${S.lensInfo[d.deviceId].name}</button>`).join("") : "";
   $("lenses").querySelectorAll("button").forEach(b => b.onclick = () => { S.deviceId = b.dataset.id; startCamera().catch(e => msg(e.message)); });
 }
 $("flip").onclick = () => { S.facing = S.facing === "user" ? "environment" : "user"; S.deviceId = ""; startCamera().catch(e => msg(e.message)); };
@@ -221,8 +308,8 @@ function startRec() {
   const types = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
   const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!type) return msg("Recording not supported in this browser");
-  const out = cv.captureStream(30); if (audioTrack) out.addTrack(audioTrack);
-  const [w, h] = outSize(), bits = Math.round(w * h * 30 * 0.25);
+  const out = cv.captureStream(S.fps); if (audioTrack) out.addTrack(audioTrack);
+  const [w, h] = outSize(), bits = Math.round(w * h * S.fps * 0.25);
   const chunks = []; rec = new MediaRecorder(out, { mimeType: type, videoBitsPerSecond: bits, audioBitsPerSecond: 160000 });
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   rec.onstop = () => { const blob = new Blob(chunks, { type: type.split(";")[0] }); keep(blob, `symbioze-${stamp()}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`); msg("Video ready. Tap Save"); };
@@ -231,13 +318,45 @@ function startRec() {
 }
 function stopRec() { rec.stop(); rec = null; $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
 
+$("importBtn").onclick = () => !rec && $("importFile").click();
+$("importFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { if (f.type.startsWith("image")) await importPhoto(f); else await importVideo(f); } catch (err) { msg(err.message || String(err), 4000); }
+};
+async function importPhoto(f) {
+  msg("Applying the finish...", 5000);
+  const bm = await createImageBitmap(f), maxTex = Math.min(E.gl.getParameter(E.gl.MAX_TEXTURE_SIZE), 4096), k = Math.min(1, maxTex / Math.max(bm.width, bm.height));
+  const w = Math.round(bm.width * k / 2) * 2, h = Math.round(bm.height * k / 2) * 2; let img = bm;
+  if (k < 1) { const c = new OffscreenCanvas(w, h); c.getContext("2d").drawImage(bm, 0, 0, w, h); img = c; }
+  importing = true; filter(img, w, h, 1); const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .95)); importing = false;
+  keep(blob, f.name.replace(/\.[^.]+$/, "") + "-symbioze.jpg"); msg(`Photo ${w}x${h}. Tap Save`);
+}
+// a gallery video plays through the finish once, in real time, with its own sound
+async function importVideo(f) {
+  const v = document.createElement("video"); v.playsInline = true; v.src = URL.createObjectURL(f); v.crossOrigin = "anonymous";
+  await new Promise((r, j) => { v.onloadedmetadata = r; v.onerror = () => j(new Error("This video format can't be read here")); });
+  const long = { 720: 1280, 1080: 1920, 2160: 3840 }[S.q], k = Math.min(1, long / Math.max(v.videoWidth, v.videoHeight));
+  const w = Math.round(v.videoWidth * k / 2) * 2, h = Math.round(v.videoHeight * k / 2) * 2;
+  const types = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"], type = types.find(t => MediaRecorder.isTypeSupported(t));
+  const ac = new AudioContext(), dest = ac.createMediaStreamDestination(); ac.createMediaElementSource(v).connect(dest);
+  const out = cv.captureStream(30); dest.stream.getAudioTracks().forEach(t => out.addTrack(t));
+  const chunks = [], r = new MediaRecorder(out, { mimeType: type, videoBitsPerSecond: Math.round(w * h * 30 * .25) });
+  r.ondataavailable = e => e.data.size && chunks.push(e.data);
+  importing = true; msg("Processing in real time, keep the app open", 6000);
+  const draw = () => { if (!importing) return; filter(v, w, h, v.currentTime); $("prog").style.width = (100 * v.currentTime / v.duration) + "%"; v.requestVideoFrameCallback(draw); };
+  r.start(1000); await v.play(); v.requestVideoFrameCallback(draw);
+  await new Promise(res => v.onended = res);
+  importing = false; r.stop(); await new Promise(res => r.onstop = res); ac.close(); $("prog").style.width = 0;
+  keep(new Blob(chunks, { type: type.split(";")[0] }), f.name.replace(/\.[^.]+$/, "") + "-symbioze." + (type.startsWith("video/mp4") ? "mp4" : "webm")); msg("Video ready. Tap Save");
+}
+let importing = false;
 $("shoot").onclick = () => { if (S.mode === "photo") takePhoto().catch(e => msg(e.message)); else if (rec) stopRec(); else startRec(); };
 document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.key === "AudioVolumeDown" || e.key === " ") { e.preventDefault(); $("shoot").click(); } });
 
 $("go").onclick = async () => {
   try {
     E = new Engine(cv);
-    renderPresets(); setMode(S.mode); setQ(S.q);
+    renderPresets(); setMode(S.mode); setQ(S.q); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";
     try { await navigator.wakeLock.request("screen"); } catch (e) {}
