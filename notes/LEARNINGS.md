@@ -33,6 +33,12 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Hairline weights break into pieces because the thinnest strokes vanish first; a little noise on the cut-off reproduces it.
 
 ## Engine gotchas
+- PERFORMANCE (18 Dec, Rowan: "laggy in the browser"): benchmark with tools/bench.py, and sync by reading the WHOLE canvas back (a 1-px
+  readPixels on an off-screen target does not wait for the frame; the first numbers were 50x too low). Findings: the default finish's
+  halation ran 3 full-size blurs = ~80% of every frame (fixed: glows on a quarter-size copy, 1479 -> 220 ms, image diff 0.06/255);
+  one-entry caches thrash when an effect alternates two things (so-over: multi-second stalls); anything that only changes with the
+  text (blurred push shapes, distance fields) must be cached, never rebuilt per frame; per-pixel loops over N items should only visit
+  the few that can reach the pixel (line-press 240 -> 97 ms). Paused previews must not redraw; cap simultaneously playing thumbnails.
 - Captions rule (Rowan): effects that show the text one piece at a time must offer the shared split param (SPLIT_PARAM / K.units: letters, words, lines, whole text). Words must stay readable: stretch to the same height a letter fills (K.inkSpanTex) and scale softness/blur to the stroke size.
 - Any cache of something measured from the text MUST be keyed on E.layoutId (changes with text, font, weight, size, spacing). Keying on the words alone reused an old font's measurements and cut the tops off taller fonts (Rowan: Arial Rounded O in Waterfall).
 - When patching code by text replacement, never put a // comment before other code on the same line: it silently eats it (bit me twice).

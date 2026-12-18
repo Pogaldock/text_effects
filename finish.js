@@ -81,9 +81,11 @@ F.finish = function (E, src, f, t) {
   let hal = null, blm = null;
   if (f.halation > 0 || f.bloom > 0) {
     const bright = E.run(`void main(){ vec4 c=texture(uA,vUv); vec3 col=uTransparent>.5?c.rgb:c.rgb+uBg*(1.-c.a); float l=dot(col,vec3(.3,.59,.11)); o=vec4(col*smoothstep(.45,.95,l),1.); }`, { uA: x }, "tmp", .5);
-    if (f.halation > 0) { const r = E.blur(bright, 26 * sc), g = E.blur(bright, 18 * sc), b = E.blur(bright, 12 * sc);
+    // glows are soft by nature: blur them on a quarter-size copy (same look, ~1/16 the pixels; full-size halation was ~80% of
+    // every frame's cost in the browser)
+    if (f.halation > 0) { const r = E.blur(bright, 26 * sc, null, .25), g = E.blur(bright, 18 * sc, null, .25), b = E.blur(bright, 12 * sc, null, .25);
       hal = E.run(`uniform sampler2D uG,uBb; void main(){ o=vec4(texture(uA,vUv).r, texture(uG,vUv).g*.42, texture(uBb,vUv).b*.12,1.); }`, { uA: r, uG: g, uBb: b }, "tmp", .5); }
-    if (f.bloom > 0) blm = E.blur(bright, 60 * sc);
+    if (f.bloom > 0) blm = E.blur(bright, 60 * sc, null, .25);
   }
   // 3. everything else in one pass
   const w1 = rnd(fr, 1) - .5, w2 = rnd(fr, 2) - .5;

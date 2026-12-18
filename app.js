@@ -17,7 +17,8 @@ const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/
 const dec = s => JSON.parse(decodeURIComponent(escape(atob(s))));
 function shareState() { const fx = FX.byId[S.effect]; return { ...S, params: { [S.effect]: P() }, look: fx.look || undefined, fin: FIN }; }
 function loadFromHash() { const m = location.hash.match(/#s=([^&]+)/); if (!m) return false; try { const o = dec(m[1]); if (o.fin) FIN = { ...FINISH_DEF, ...o.fin }; delete o.fin; S = { ...DEF, ...o, params: { ...o.params } }; return true; } catch (e) { return false; } }
-let hashTimer; function writeHash() { clearTimeout(hashTimer); hashTimer = setTimeout(() => { history.replaceState(null, "", "#s=" + enc(shareState())); pushHist(); }, 300); }
+let hashTimer, VER = 0; ["input", "change", "click", "keyup", "pointerup"].forEach(ev => addEventListener(ev, () => VER++, true));   // any user action = maybe a change
+function writeHash() { VER++; clearTimeout(hashTimer); hashTimer = setTimeout(() => { history.replaceState(null, "", "#s=" + enc(shareState())); pushHist(); }, 300); }
 // undo / redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y): snapshots of every setting, the finish included
 const HIST = []; let hIdx = -1, restoring = false;
 function snap() { return JSON.stringify({ S, FIN }); }
@@ -84,7 +85,13 @@ function renderList() {
   $("fxlist").innerHTML = shown.map(f => `<button data-id="${f.id}" class="${f.id === S.effect ? "on" : ""}" title="${(f.name + " — " + (f.desc || "")).replace(/"/g, "&quot;")}"><video muted loop playsinline preload="none" data-src="thumbs/${f.id}.mp4"></video><b>${f.name}</b></button>`).join("");
   $("fxlist").querySelectorAll("button").forEach(b => b.onclick = () => selectFx(b.dataset.id));
   // previews play only while they're on screen
-  const io = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting) { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}); } else v.pause(); }), { root: $("fxlist"), rootMargin: "200px" });
+  // ...and only a few at once: dozens of videos decoding together made the whole page lag (97 thumbnails now). The ones shown most
+  // recently play; older ones pause on their current frame. Hovering a thumbnail always plays it.
+  const MAXPLAY = matchMedia("(max-width:760px)").matches ? 4 : 8, live = [];
+  const play = v => { if (!v.src) v.src = v.dataset.src; const i = live.indexOf(v); if (i >= 0) live.splice(i, 1); live.push(v); v.play().catch(() => {}); while (live.length > MAXPLAY) live.shift().pause(); };
+  const stop = v => { v.pause(); const i = live.indexOf(v); if (i >= 0) live.splice(i, 1); };
+  const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? play(e.target) : stop(e.target)), { root: $("fxlist"), rootMargin: "0px" });
+  $("fxlist").querySelectorAll("button").forEach(b => b.addEventListener("pointerenter", () => { const v = b.querySelector("video"); if (v) play(v); }));
   $("fxlist").querySelectorAll("video").forEach(v => { v.onerror = () => v.classList.add("none"); io.observe(v); });
 }
 function selectFx(id, keepLook) {
@@ -255,7 +262,10 @@ function loop(now) {
   if (!busy) {
     if (dirtyLayout) { try { apply(S.preview); } catch (e) { msg(e.message); } dirtyLayout = false; }
     if (playing) tNow = (now - t0) / 1000;
-    try { renderAt(tNow); } catch (e) { console.error(e); msg(e.message); playing = false; }
+    // paused and nothing changed since the last frame: don't redraw (it used to re-render every screen refresh while paused)
+    const stamp = playing ? -1 : tNow + "|" + VER + "|" + E.layoutId;
+    if (stamp === -1 || stamp !== loop.last) { try { renderAt(tNow); } catch (e) { console.error(e); msg(e.message); playing = false; } }
+    loop.last = stamp;
     const D = fxDur(); $("scrub").value = Math.round(((tNow % D) / D) * 1000); $("tc").textContent = (tNow % D).toFixed(2) + " / " + D.toFixed(2) + "s"; playhead();
   }
   requestAnimationFrame(loop);

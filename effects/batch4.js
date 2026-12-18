@@ -53,7 +53,8 @@ FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", 
           { uA: reg, uR: [P.hairFocus * E.scale * P.hairX, P.hairFocus * E.scale] }, rt);
         const px = new Float32Array(E.w * E.h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fb); gl.readPixels(0, 0, E.w, E.h, gl.RGBA, gl.FLOAT, px);
         const v = new Float32Array(E.w * E.h); for (let i = 0; i < v.length; i++) v[i] = px[i * 4 + 3]; v.sort();
-        for (const o of Object.values(this._h)) { gl.deleteTexture(o.rt.tex); gl.deleteFramebuffer(o.rt.fb); } this._h = {}; this._h[k2] = { rt, v }; }
+        const ks = Object.keys(this._h); if (ks.length >= 4) { const o = this._h[ks[0]]; gl.deleteTexture(o.rt.tex); gl.deleteFramebuffer(o.rt.fb); delete this._h[ks[0]]; }
+        this._h[k2] = { rt, v }; }   // keeps BOTH phrases (a one-entry cache made A and B evict each other: multi-second stalls on hairline frames)
       const H2 = this._h[k2], thv = H2.v[Math.max(0, Math.min(H2.v.length - 1, Math.floor((1 - cov) * H2.v.length)))];
       m = E.run(`uniform float uTh; void main(){ float a=texture(uA,vUv).a; float w=fwidth(a)*.6+1e-5; o=vec4(smoothstep(uTh-w,uTh+w,a)); }`, { uA: H2.rt, uTh: thv });
     } else {
@@ -189,10 +190,18 @@ FX.register({ id: "line-press", name: "Pressed lines", from: "Saved GIF 0153", d
     let zy = P.zoomY, cy = P.yOff;
     if (!letters) { const sp = K.inkSpanTex(E, L, [ch, E.layoutId, P.size].join("|")); zy = P.fill / Math.max(.02, sp[1] - sp[0]); cy = P.yOff + (.5 - (sp[0] + sp[1]) / 2) * zy; }
     const sf = P.soft * E.h / 360 / (letters ? 1 : Math.max(1, [...ch.replace(/\s/g, "")].length * .6));   // thinner strokes in words need a tighter bump
-    const H = E.blur(E.blur(L, sf, [1, 0]), sf, [0, 1]);   // the pushed shape: soft rounded bump
+    // the soft push shape only changes when the letter/word changes: blur it once and keep it (re-blurring every frame was most of the cost)
+    const hk = [ch, E.layoutId, E.w, E.h, P.size, sf.toFixed(2), letters].join("|"); this._hf = this._hf || new Map();
+    let H = this._hf.get(hk);
+    if (!H) { const rt = E.rt(E.w, E.h); E.run(`void main(){ o=texture(uA,vUv); }`, { uA: E.blur(E.blur(L, sf, [1, 0]), sf, [0, 1]) }, rt);
+      if (this._hf.size >= 12) { const [k0, v0] = this._hf.entries().next().value; E.gl.deleteTexture(v0.tex); E.gl.deleteFramebuffer(v0.fb); this._hf.delete(k0); }
+      this._hf.set(hk, rt); H = rt; }   // the pushed shape: soft rounded bump
     return F.out(E, E.run(`uniform sampler2D uHf; uniform vec2 uZm; uniform float uE0,uE1,uYo; uniform float uN,uF0,uPi,uTh,uSw,uSp,uCl,uPh;
       void main(){ float best=0., px=1./uRes.y;
-        for(int j=0;j<64;j++){ if(float(j)>=uN) break;
+        // only threads that can reach this pixel: a thread moves at most from its flat place y0 to uCl+(y0-uCl)*(1+uSp), so
+        // this pixel can only belong to threads whose flat place lies between those two inverses (+ margin for thickness)
+        float ya=uCl+(vUv.y-uCl)/(1.+uSp*uPh), yb=vUv.y, j0=(1.-max(ya,yb)-uF0)/uPi-2., j1=(1.-min(ya,yb)-uF0)/uPi+2.;
+        for(int jj=0;jj<64;jj++){ float fj=floor(j0)+float(jj); if(fj>j1) break; if(fj<0.||fj>=uN) continue; int j=int(fj);
           float y0=1.-(uF0+uPi*float(j));                                   // this thread's flat position (GL y, up)
           float h=smoothstep(uE0,uE1,texture(uHf,(vec2(vUv.x,y0)-.5-vec2(0.,uYo))/uZm+.5).a)*uPh;   // plateau with a rounded bevel, not a broad blur                          // push height under this thread
           float yc=uCl+(y0-uCl)*(1.+uSp*h);                                   // spread away from the centre line
