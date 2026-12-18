@@ -48,6 +48,8 @@
   <button id="torch" style="display:none">Torch</button>
   <button id="proBtn">Pro</button>
   <button id="fps60">60fps</button>
+  <button id="autoBtn">Auto-save</button>
+  <button id="aeaf" class="on">Auto AE/AF</button>
   <span id="recTime">0:00</span>
   <span id="fps"></span>
 </div>
@@ -86,7 +88,7 @@ const cv = $("cv");
 let E;
 const video = document.createElement("video"); video.playsInline = true; video.muted = true;
 const st = (() => { try { return JSON.parse(localStorage.getItem("cam") || "{}"); } catch (e) { return {}; } })();
-const S = Object.assign({ preset: "Soft colour grain", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {} }, st);
+const S = Object.assign({ preset: "Soft colour grain", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {}, autosave: true }, st);
 const save = () => { try { localStorage.setItem("cam", JSON.stringify(S)); } catch (e) {} };
 let stream = null, track = null, audioTrack = null, rec = null, recStart = 0, last = null, tex = null;
 
@@ -96,6 +98,10 @@ function msg(t, ms = 1800) { const m = $("msg"); m.textContent = t; m.style.opac
 function finFor(preset, amount) {
   const base = { ...FINISH_DEF, ...(FINISH_PRESETS[preset] || {}), on: preset !== "Off" && amount > 0, textOnly: 0 };
   for (const k of ["focus", "cnoise", "scatter", "stipple", "tv", "grain", "halation", "bloom", "warmth", "fade", "tape", "round", "dither", "soft", "vignette", "weave", "flicker", "boil"]) if (typeof base[k] === "number") base[k] *= amount;
+  // tuned for camera pictures (the presets were made for bright letters on black): only real highlights glow, glows roll
+  // off instead of clipping white, and the blur / colour speckle are eased so faces stay readable
+  base.glowFrom = .68; base.roll = 1;
+  base.focus *= .55; base.cnoise *= .7; base.halation *= 1.25; base.bloom *= 1.1;
   return base;
 }
 
@@ -145,9 +151,19 @@ async function startCamera() {
   const set = track.getSettings(); if (set.facingMode) S.facing = set.facingMode;
   cv.classList.toggle("mirror", S.facing === "user");
   video.srcObject = stream; await video.play();
-  setupControls(); listLenses(); save();
+  if (S.auto !== false) setAuto(true); setupControls(); listLenses(); save();
 }
 
+// auto exposure / focus / white balance: the camera's own continuous modes; any manual slider switches it off
+function setAuto(on) {
+  S.auto = on; save(); $("aeaf").classList.toggle("on", on);
+  if (!on || !track) return;
+  const c = track.getCapabilities ? track.getCapabilities() : {}, a = {};
+  for (const k of ["exposureMode", "focusMode", "whiteBalanceMode"]) if ((c[k] || []).includes("continuous")) a[k] = "continuous";
+  if (c.exposureCompensation) a.exposureCompensation = 0;
+  track.applyConstraints({ advanced: [a] }).then(() => setupControls()).catch(() => {});
+}
+$("aeaf").onclick = () => { setAuto(!S.auto); msg(S.auto ? "Auto exposure and focus on" : "Manual: use Pro for exposure and focus"); };
 function setupControls() {
   const c = track.getCapabilities ? track.getCapabilities() : {}, s = track.getSettings();
   const z = $("zoom");
@@ -172,7 +188,7 @@ function renderPro(c, s) {
   $("pro").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => track.applyConstraints({ advanced: [{ [b.dataset.k]: b.dataset.v }] }).then(() => setupControls()).catch(e => msg(e.message)));
   $("pro").querySelectorAll("input[data-k]").forEach(r => r.oninput = () => {
     const k = r.dataset.k, v = +r.value, extra = { exposureTime: { exposureMode: "manual" }, iso: { exposureMode: "manual" }, colorTemperature: { whiteBalanceMode: "manual" }, focusDistance: { focusMode: "manual" } }[k] || {};
-    track.applyConstraints({ advanced: [{ ...extra, [k]: v }] }).catch(() => {}); $("pro").querySelector(`[data-o="${k}"]`).textContent = fmt(k, v);
+    track.applyConstraints({ advanced: [{ ...extra, [k]: v }] }).catch(() => {}); if (extra.exposureMode || extra.focusMode) { S.auto = false; save(); $("aeaf").classList.remove("on"); } $("pro").querySelector(`[data-o="${k}"]`).textContent = fmt(k, v);
   });
   $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
 }
@@ -258,7 +274,7 @@ cv.onclick = e => {
   if (S.facing === "user") x = 1 - x;
   const f = $("focus"); f.style.left = (e.clientX - 35) + "px"; f.style.top = (e.clientY - 35) + "px"; f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 900);
   track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }], focusMode: "single-shot", exposureMode: "continuous" }] })
-    .catch(() => track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {}));
+    .catch(() => {}).finally(() => S.auto !== false && setTimeout(() => setAuto(true), 2500));
 };
 
 function renderPresets() {
@@ -274,7 +290,7 @@ function setQ(q) { S.q = q; save(); [["q720", 720], ["q1080", 1080], ["q4k", 216
 $("q720").onclick = () => !rec && setQ(720); $("q1080").onclick = () => !rec && setQ(1080); $("q4k").onclick = () => !rec && setQ(2160);
 
 function keep(blob, name) {
-  last = { blob, name };
+  last = { blob, name }; autoSave(blob, name);
   if (blob.type.startsWith("image")) $("thumb").src = URL.createObjectURL(blob);
   else cv.toBlob(b => $("thumb").src = URL.createObjectURL(b), "image/jpeg", .6);
   $("share").classList.add("on");
@@ -286,6 +302,10 @@ $("share").onclick = async () => {
   if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; } }
   const a = document.createElement("a"); a.href = URL.createObjectURL(last.blob); a.download = last.name; a.click();
 };
+// stills go to the GPU as a canvas: Chrome skips the y-flip for ImageBitmap uploads, which saved photos upside down
+function toCanvas(src, w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(src, 0, 0, w, h); return c; }
+// auto-save: every shot downloads straight away; Chrome puts it in Download, which shows in Samsung Gallery
+function autoSave(blob, name) { if (!S.autosave) return; const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 
 async function takePhoto() {
@@ -296,12 +316,11 @@ async function takePhoto() {
   if (!src) src = await createImageBitmap(video);
   const maxTex = Math.min(E.gl.getParameter(E.gl.MAX_TEXTURE_SIZE), 4096), k = Math.min(1, maxTex / Math.max(src.width, src.height));
   const w = Math.round(src.width * k / 2) * 2, h = Math.round(src.height * k / 2) * 2;
-  let img = src;
-  if (k < 1) { const c = new OffscreenCanvas(w, h); c.getContext("2d").drawImage(src, 0, 0, w, h); img = c; }
+  const img = toCanvas(src, w, h);
   filter(img, w, h, performance.now() / 1000);
   const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .95));
   const [pw, ph] = outSize(); filter(video, pw, ph, performance.now() / 1000);
-  keep(blob, `symbioze-${stamp()}.jpg`); msg(`Photo ${w}x${h}. Tap Save`);
+  keep(blob, `symbioze-${stamp()}.jpg`); msg(S.autosave ? `Saved ${w}x${h} to Gallery` : `Photo ${w}x${h}. Tap Save`);
 }
 
 function startRec() {
@@ -312,12 +331,13 @@ function startRec() {
   const [w, h] = outSize(), bits = Math.round(w * h * S.fps * 0.25);
   const chunks = []; rec = new MediaRecorder(out, { mimeType: type, videoBitsPerSecond: bits, audioBitsPerSecond: 160000 });
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-  rec.onstop = () => { const blob = new Blob(chunks, { type: type.split(";")[0] }); keep(blob, `symbioze-${stamp()}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`); msg("Video ready. Tap Save"); };
+  rec.onstop = () => { const blob = new Blob(chunks, { type: type.split(";")[0] }); keep(blob, `symbioze-${stamp()}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`); msg(S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save"); };
   rec.start(1000); recStart = performance.now();
   $("shoot").classList.add("rec"); $("recTime").style.display = "";
 }
 function stopRec() { rec.stop(); rec = null; $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
 
+$("autoBtn").onclick = () => { S.autosave = !S.autosave; save(); $("autoBtn").classList.toggle("on", S.autosave); msg(S.autosave ? "Every shot saves to Gallery (Download album)" : "Auto-save off: use Save"); };
 $("importBtn").onclick = () => !rec && $("importFile").click();
 $("importFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -326,10 +346,9 @@ $("importFile").onchange = async e => {
 async function importPhoto(f) {
   msg("Applying the finish...", 5000);
   const bm = await createImageBitmap(f), maxTex = Math.min(E.gl.getParameter(E.gl.MAX_TEXTURE_SIZE), 4096), k = Math.min(1, maxTex / Math.max(bm.width, bm.height));
-  const w = Math.round(bm.width * k / 2) * 2, h = Math.round(bm.height * k / 2) * 2; let img = bm;
-  if (k < 1) { const c = new OffscreenCanvas(w, h); c.getContext("2d").drawImage(bm, 0, 0, w, h); img = c; }
+  const w = Math.round(bm.width * k / 2) * 2, h = Math.round(bm.height * k / 2) * 2; const img = toCanvas(bm, w, h);
   importing = true; filter(img, w, h, 1); const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .95)); importing = false;
-  keep(blob, f.name.replace(/\.[^.]+$/, "") + "-symbioze.jpg"); msg(`Photo ${w}x${h}. Tap Save`);
+  keep(blob, f.name.replace(/\.[^.]+$/, "") + "-symbioze.jpg"); msg(S.autosave ? `Saved ${w}x${h} to Gallery` : `Photo ${w}x${h}. Tap Save`);
 }
 // a gallery video plays through the finish once, in real time, with its own sound
 async function importVideo(f) {
@@ -347,7 +366,7 @@ async function importVideo(f) {
   r.start(1000); await v.play(); v.requestVideoFrameCallback(draw);
   await new Promise(res => v.onended = res);
   importing = false; r.stop(); await new Promise(res => r.onstop = res); ac.close(); $("prog").style.width = 0;
-  keep(new Blob(chunks, { type: type.split(";")[0] }), f.name.replace(/\.[^.]+$/, "") + "-symbioze." + (type.startsWith("video/mp4") ? "mp4" : "webm")); msg("Video ready. Tap Save");
+  keep(new Blob(chunks, { type: type.split(";")[0] }), f.name.replace(/\.[^.]+$/, "") + "-symbioze." + (type.startsWith("video/mp4") ? "mp4" : "webm")); msg(S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save");
 }
 let importing = false;
 $("shoot").onclick = () => { if (S.mode === "photo") takePhoto().catch(e => msg(e.message)); else if (rec) stopRec(); else startRec(); };
@@ -356,7 +375,7 @@ document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.k
 $("go").onclick = async () => {
   try {
     E = new Engine(cv);
-    renderPresets(); setMode(S.mode); setQ(S.q); $("fps60").classList.toggle("on", S.fps === 60);
+    renderPresets(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";
     try { await navigator.wakeLock.request("screen"); } catch (e) {}

@@ -80,7 +80,7 @@ F.finish = function (E, src, f, t) {
   // 2. halation (per-channel radii 1.4:1:0.7, from the bright parts only) + bloom
   let hal = null, blm = null;
   if (f.halation > 0 || f.bloom > 0) {
-    const bright = E.run(`void main(){ vec4 c=texture(uA,vUv); vec3 col=uTransparent>.5?c.rgb:c.rgb+uBg*(1.-c.a); float l=dot(col,vec3(.3,.59,.11)); o=vec4(col*smoothstep(.45,.95,l),1.); }`, { uA: x }, "tmp", .5);
+    const bright = E.run(`void main(){ vec4 c=texture(uA,vUv); vec3 col=uTransparent>.5?c.rgb:c.rgb+uBg*(1.-c.a); float l=dot(col,vec3(.3,.59,.11)); o=vec4(col*smoothstep(uT0,uT0+.5,l),1.); }`.replace("void main", "uniform float uT0; void main"), { uA: x, uT0: f.glowFrom ?? .45 }, "tmp", .5);
     // glows are soft by nature: blur them on a quarter-size copy (same look, ~1/16 the pixels; full-size halation was ~80% of
     // every frame's cost in the browser)
     if (f.halation > 0) { const r = E.blur(bright, 26 * sc, null, .25), g = E.blur(bright, 18 * sc, null, .25), b = E.blur(bright, 12 * sc, null, .25);
@@ -89,7 +89,7 @@ F.finish = function (E, src, f, t) {
   }
   // 3. everything else in one pass
   const w1 = rnd(fr, 1) - .5, w2 = rnd(fr, 2) - .5;
-  return E.run(`uniform sampler2D uH,uBl,uOrig; uniform float uOnly,uCn,uCs,uSt,uTv,uHal,uBlm,uWarm,uFade,uSoft,uTape,uRound,uRS,uDith,uDS,uVig,uFl,uGr,uGS,uFr,uHold;
+  return E.run(`uniform sampler2D uH,uBl,uOrig; uniform float uRoll,uOnly,uCn,uCs,uSt,uTv,uHal,uBlm,uWarm,uFade,uSoft,uTape,uRound,uRS,uDith,uDS,uVig,uFl,uGr,uGS,uFr,uHold;
     uniform vec2 uW;
     vec3 scene(vec2 uv){ vec4 c=texture(uA,uv); return uTransparent>.5?c.rgb:c.rgb+uBg*(1.-c.a); }
     float alphaAt(vec2 uv){ return texture(uA,uv).a; }
@@ -112,6 +112,8 @@ F.finish = function (E, src, f, t) {
       if(uSoft>0.){ vec3 s=vec3(0); for(int i=0;i<6;i++){ float a=float(i)*1.047; s+=scene(uv+vec2(cos(a),sin(a))*uSoft*1.6/uRes.y*uRes.y/1080.*1.); } col=mix(col,s/6.,uSoft*.7); }
       // glows
       col+=texture(uH,uv).rgb*vec3(1.,.55,.3)*uHal*1.2 + texture(uBl,uv).rgb*uBlm*.5;
+      // photos: highlight shoulder so glows roll off instead of clipping flat white (camera page; 0 on the text site)
+      if(uRoll>0.){ vec3 k=.78+.22*(1.-exp(-max(col-.78,0.)/.22)); col=mix(col, mix(col,k,step(.78,col)), uRoll); }
       // tone + warmth + fade
       vec3 g=mix(col,filmic(col*1.08),uWarm);
       float L=dot(g,vec3(.3,.59,.11));
@@ -156,7 +158,7 @@ F.finish = function (E, src, f, t) {
           vec4 c0=texture(uOrig,vUv+o2); vec3 sc0=uTransparent>.5?c0.rgb:c0.rgb+uBg*(1.-c0.a); m=max(m,uTransparent>.5?c0.a:length(sc0-uBg)*5.); }
         m=smoothstep(0.,1.,clamp(m,0.,1.)); vec3 cb=uTransparent>.5?vec3(0):uBg*vgn; g=mix(g,mix(cb,g,m),uOnly); }
       if(uTransparent>.5){ float a=alphaAt(uv); o=vec4(clamp(g,0.,1.)*a,a); } else o=vec4(clamp(g,0.,1.),1.);
-    }`, { uA: x, uOrig: src, uOnly: f.textOnly ?? 1, uH: hal || E.empty, uBl: blm || E.empty, uCn: f.cnoise || 0, uCs: f.cnSize || 1.6, uSt: f.stipple || 0, uTv: f.tv || 0, uHal: hal ? f.halation : 0, uBlm: blm ? f.bloom : 0, uWarm: f.warmth, uFade: f.fade, uSoft: f.soft, uTape: f.tape,
+    }`, { uA: x, uOrig: src, uRoll: f.roll || 0, uOnly: f.textOnly ?? 1, uH: hal || E.empty, uBl: blm || E.empty, uCn: f.cnoise || 0, uCs: f.cnSize || 1.6, uSt: f.stipple || 0, uTv: f.tv || 0, uHal: hal ? f.halation : 0, uBlm: blm ? f.bloom : 0, uWarm: f.warmth, uFade: f.fade, uSoft: f.soft, uTape: f.tape,
       uRound: f.round, uRS: f.roundSize, uDith: f.dither, uDS: f.ditherSize, uVig: f.vignette, uFl: f.flicker, uGr: f.grain, uGS: f.grainSize, uFr: fr, uHold: hold % 251,
       uW: [w1 * 1.6 * f.weave * sc, (w2 + Math.sin(t * 1.3) * .5) * 1.2 * f.weave * sc] });
 };
