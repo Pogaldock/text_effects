@@ -89,6 +89,37 @@ label.file{cursor:pointer;display:inline-block}label.file input{display:none}
 #tip{position:fixed;z-index:50;max-width:260px;background:#000;border:1px solid #333;border-radius:6px;padding:5px 8px;font-size:11.5px;color:#ddd;pointer-events:none;display:none}
 body.viewonly{overflow:hidden}body.viewonly .view{position:fixed!important;inset:0;z-index:9999;background:#000;display:grid;place-items:center;margin:0;padding:0}
 body.viewonly #cv{max-width:100vw;max-height:100vh;width:auto!important;height:auto!important;transform:none!important}body.viewonly #busy{display:none}
+/* ---------- phone: preview stuck at the top, effects as a swipe strip, controls scroll underneath ---------- */
+@media (max-width:760px){
+  html{height:auto;overflow-y:auto;overflow-x:hidden}body{height:auto;overflow:visible}
+  body{font-size:14px}
+  .app{display:flex;flex-direction:column;height:auto;min-height:100dvh}
+  .top{order:0;height:auto;padding:6px 8px;gap:8px;overflow-x:auto;scrollbar-width:none}.top::-webkit-scrollbar{display:none}
+  .top h1{font-size:17px}.top .lbl{display:none}.top>*{flex:none}
+  .stage{order:1;position:sticky;top:0;z-index:15;height:52vh;height:52dvh;grid-template-rows:auto minmax(0,1fr) auto;border-bottom:1px solid var(--line)}
+  .head{padding:5px 10px}.head p{display:none}
+  #tlwrap{display:none}
+  #cv{inset:6px;max-width:calc(100% - 12px);max-height:calc(100% - 12px)}
+  .bar{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:6px 8px;scrollbar-width:none}.bar>*{flex:none}.bar input{flex:none;width:44vw}.bar .lbl{display:none}#tc{min-width:0}
+  .bar .btn{padding:8px 14px}.seg2 button{padding:8px 10px;font-size:13px}
+  .list{order:2;border-right:0;border-bottom:1px solid var(--line);display:block}
+  #fxcats{flex-wrap:nowrap;overflow-x:auto;padding:8px;scrollbar-width:none}#fxcats::-webkit-scrollbar{display:none}
+  #fxcats button{flex:none;padding:7px 12px;font-size:13px}
+  #fxlist{display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:118px;grid-template-rows:118px;overflow-x:auto;overflow-y:hidden;padding:0 8px 10px;scroll-snap-type:x proximity}
+  #fxlist button{height:118px;scroll-snap-align:start}#fxlist button b{font-size:12px}
+  .side{order:3;border-left:0;min-height:auto}
+  .acc.open{flex:none}.acc>.body{overflow:visible;padding-bottom:14px}
+  .acc>h3{padding:15px 12px;font-size:15px}.acc>h3 small{font-size:12px}
+  .row{grid-template-columns:104px minmax(0,1fr) 42px;margin:10px 0;font-size:14px}
+  .row output{font-size:12px}
+  input[type=range]{height:30px}input[type=checkbox]{width:22px;height:22px}input[type=color]{height:34px}
+  textarea{font-size:16px;height:72px}
+  .btn{padding:9px 13px}.btn.small{padding:8px 11px;font-size:13px}
+  #fonts{grid-template-columns:1fr 1fr;max-height:none}#fonts button{padding:9px 8px;font-size:16px}
+  .menu>div{position:fixed;left:8px;right:8px;top:auto;bottom:8px;width:auto;z-index:40}
+  #msg{position:sticky;bottom:0;background:var(--panel);z-index:5}
+  #tip{display:none!important}
+}
 </style>
 </head>
 <body>
