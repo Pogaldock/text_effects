@@ -1,0 +1,1 @@
+{"name": "SYMBIOZE cam", "short_name": "SYMBIOZE cam", "start_url": "./", "display": "fullscreen", "orientation": "portrait", "background_color": "#000", "theme_color": "#000", "icons": [{"src": "../images/symbioze-logo.png", "sizes": "any", "type": "image/png"}]}
