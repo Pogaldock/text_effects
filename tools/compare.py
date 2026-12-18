@@ -14,7 +14,7 @@ def at(t):
         if acc>=t: return f
     return fr[-1]
 H=300; top=[at(t).resize((int(g.width*H/g.height),H)) for t in ts]
-aspect="1:1" if abs(g.width-g.height)<g.width*.15 else ("16:9" if g.width>g.height else "4:5")
+r=g.width/g.height; aspect=min({"9:16":9/16,"1:1":1,"4:5":.8,"4:3":4/3,"16:9":16/9}.items(),key=lambda kv:abs(kv[1]-r))[0]
 tmp="/tmp/_cmpdir"; import shutil; shutil.rmtree(tmp,ignore_errors=True); os.makedirs(tmp,exist_ok=True)
 bot=[]
 for i,t in enumerate(ts):

@@ -61,6 +61,7 @@ def main():
     ap.add_argument("--out"); ap.add_argument("--list", action="store_true"); ap.add_argument("--image", help="run the effect on an image instead of text")
     ap.add_argument("--part", help="render only part i of N of the frames, e.g. 2/8 (for parallel renders); frames go to the --out folder with their global numbers")
     ap.add_argument("--count", action="store_true", help="just print the total number of frames")
+    ap.add_argument("--multi", help="JSON file: [{effect, aspect, times:[s...], out:prefix}] -> PNGs prefix_i.png, all in one browser session")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
     srv, port = serve()
@@ -76,6 +77,18 @@ def main():
         except Exception: print("page didn't start:", *errs[:8], sep="\n  "); raise
         if a.list:
             print(json.dumps(pg.evaluate("headless.effects()"), indent=1)); return
+        grab = lambda t: base64.b64decode(pg.evaluate("t=>{headless.frame(t);return E.cv.toDataURL('image/png').split(',')[1]}", t))
+        if a.multi:
+            for job in json.load(open(a.multi)):
+                st = {"effect": job["effect"], "aspect": job.get("aspect", "1:1"), "exportRes": a.res, "fin": {"on": False, "preset": "Off"}}
+                errs.clear()
+                try:
+                    pg.evaluate("s=>headless.load(s)", st)
+                    for i, t in enumerate(job["times"]): open(f"{job['out']}_{i}.png", "wb").write(grab(t))
+                except Exception as e: m = str(e); i = m.find("ERROR"); print(job["effect"], "FAILED:", m[i:i+300] if i >= 0 else m[:300])
+                if errs: print(job["effect"], "errors:", *errs[:4], sep="\n  ")
+                print("done", job["effect"], flush=True)
+            return
         st = state_from(a)
         if a.image:
             import mimetypes; mt = mimetypes.guess_type(a.image)[0] or "image/png"
