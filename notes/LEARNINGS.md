@@ -2,6 +2,7 @@
 Read this before every GIF. Add a line every time a check shows my first reading was off.
 
 ## Process (in this order)
+- Ask Rowan for his physical reading of the GIF first (0134: first model was right), then measure to confirm.
 - Look at CONSECUTIVE frames, not spread samples: `python3 tools/gif_frames.py <id> 0 60 150` (every frame, numbered).
   Spread samples hide the rhythm. 0069 looked like a slow weight morph; frame by frame it is one weight per frame in fast groups.
 - MEASURE before guessing: frame durations (they are often uneven, e.g. 80/90/80 ms), ink coverage per frame, text bounding box,
@@ -77,6 +78,17 @@ Read this before every GIF. Add a line every time a check shows my first reading
   (6) Rowan: "why does only one appear, theirs both appear at the same time". The outer window grew faster than the centre one
   (reach 1.2 vs centre 0.9). Measured: both new words grow at the same rate (.031 vs .037 per frame). Linked windows must share one
   clock and one growth rate; check symmetry pairs frame by frame, not only the overall score. Reach .9, seam .5 -> IoU .69.
+
+### 0134 Waterfall
+- New process: Rowan described it BEFORE I modelled ("copies spawned from the top word move along a surface curving toward us,
+  tilting from flat to vertical so they get thinner, shaded darker at the bottom, light from the top"). First model built from his
+  reading was right structurally on the first try (old wave-stack guess: "rows flatter with a sine wave" was wrong).
+- Measurements confirmed every part: height falls linearly with distance (tilt), width constant (tilt, not distance), spacing grows
+  (accelerating fall: centre = top + 5.44*age^1.49, fit within 0.4 px), brightness = 0.3 + cos(tilt) (light from above), 3 copies per loop.
+- The score jumped .41 -> .62 from a 5 px vertical offset alone: with rows 5-20 px tall, IoU is dominated by alignment. Always run
+  a fine position search before judging a model on thin repeated rows.
+- Still different: their top block leans/curves at the right (perspective on the flat part); mine is straight.
+- Lesson: ask Rowan for his physical reading first; it cost one message and skipped every wrong model.
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.
