@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Morphing, kinetic flipbook (Rowan: "too flashy, more smooth, clean, kinetic, playful, morph between them").
+"""Kinetic flipbook with transitions: mode "morph" (optical-flow morph + liquid dissolve) or "channel" (TV channel change: roll,
+tear, a short burst of analog static, next picture rolls in). Morphing, kinetic flipbook (Rowan: "too flashy, more smooth, clean, kinetic, playful, morph between them").
 Each effect holds for `hold` frames, then MORPHS into the next over `transition` frames: optical flow between the two frames pulls
 the shapes of one into the other while a liquid noise mask dissolves between them. On top, the whole frame moves like a sprung
 object: a zoom punch + tilt + squash at each morph that settles with an overshoot, and a slow float the rest of the time.
@@ -57,6 +58,21 @@ for k in range(N):
     i, m = divmod(k, P)
     A = rd(i, m)
     if m < H: img = A
+    elif seq.get("mode") == "channel":
+        # TV CHANNEL CHANGE: old picture rolls and tears, a short burst of static, the new picture rolls in and settles
+        p = (m - H + .5) / T; rng = np.random.default_rng(k * 977 + 13); yy = np.arange(h, dtype=np.float32)[:, None]
+        src_img = A if p < .5 else rd(i + 1, m - P)
+        q = p * 2 if p < .5 else (1 - p) * 2                                    # 0 -> 1 (peak static) -> 0
+        roll = (q ** 2) * h * .35 * (1 if p < .5 else -1)                        # vertical roll away / back in
+        tear = (q * w * .04) * np.sin(yy / h * 23 + k * 1.7) * (rng.random((h, 1)) > .4)   # line tearing
+        img0 = cv2.remap(src_img, (gx + tear).astype(np.float32), ((gy + roll) % h).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+        sw, sh = max(2, w // 3), max(2, h // 3)                                  # analog snow: coarse grain, streaky rows
+        snow = rng.random((sh, sw)).astype(np.float32); snow = (snow * .8 + rng.random((sh, 1)).astype(np.float32) * .35)
+        snow = cv2.resize(snow, (w, h), interpolation=cv2.INTER_NEAREST)
+        snow = np.dstack([snow * (.95 + .1 * rng.random()), snow, snow * (1.05 - .1 * rng.random())]) * 255
+        scan = (1 - .35 * ((np.arange(h) // max(1, h // 480)) % 2))[:, None, None]   # scanlines
+        amt = min(1, q * 1.35) ** 1.5
+        img = np.clip((img0.astype(np.float32) * (1 - amt) + snow * amt) * scan * (1 + .25 * q), 0, 255).astype(np.uint8)
     else:
         p = (m - H + 1) / (T + 1); B = rd(i + 1, m - P)
         if i not in cache: cache.clear(); cache[i] = (flow(rd(i, H), rd(i + 1, -1)), liquid(i * 7 + 3))

@@ -26,7 +26,7 @@ jobs:
         run: |
           export CHROME=$(python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path); p.stop()")
           python tools/render.py --list > /tmp/fx.json
-          if grep -q '"mode": "morph"' "${{ inputs.seq }}"; then T=flipmorph; else T=flipbook; fi
+          if grep -qE '"mode": "(morph|channel)"' "${{ inputs.seq }}"; then T=flipmorph; else T=flipbook; fi
           FX_LIST=/tmp/fx.json python tools/$T.py jobs "${{ inputs.seq }}" ${{ matrix.part }} ${{ strategy.job-total }} frames > /tmp/jobs.json
           python tools/render.py --multi /tmp/jobs.json
           ls frames | wc -l
@@ -44,7 +44,7 @@ jobs:
         with: { python-version: "3.12" }
       - name: Morph (morph sequences only)
         run: |
-          if grep -q '"mode": "morph"' "${{ inputs.seq }}"; then pip install -q opencv-python-headless numpy && python tools/flipmorph.py compose "${{ inputs.seq }}" frames out && rm -rf frames && mv out frames; fi
+          if grep -qE '"mode": "(morph|channel)"' "${{ inputs.seq }}"; then pip install -q opencv-python-headless numpy && python tools/flipmorph.py compose "${{ inputs.seq }}" frames out && rm -rf frames && mv out frames; fi
       - name: Join
         run: |
           FPS=$(python3 -c "import json;print(json.load(open('${{ inputs.seq }}')).get('fps',30))"); NAME=$(basename "${{ inputs.seq }}" .json)
