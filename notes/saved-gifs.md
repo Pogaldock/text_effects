@@ -1,0 +1,5 @@
+# Saved GIFs -> effects (library sheet numbers in /home/claude/gifsrc, triage in gifsrc/triage.md)
+batch4: 0069 so-over, 0116 twist-rows, 0120 hourglass-rows, 0134 wave-stack, 0153 line-press (+0163 0448 family), 0164 stripe-wave, 0137 dot-grid-letter, 0138 soft-balls (=0297), 0328 tall-squeeze, 0410 drop-pile, 0391 mirror-slide, 0458 bar-rise, 0071 led-dashes, 0074 metal-swap, 0271 signoff-swap, 0399 font-flicker
+batch5: 0157 op-flow, 0275 op-spiral, 0284 op-zigzag, 0252 op-moire, 0372 ring-moire, 0421 rainbow-camo, 0190 heat-glow, 0168 thermal-bands, 0028 poster-cycle, 0198 duotone-cycle, 0081 tracker-boxes (+0247 0332), 0326 detect-labels, 0089/0327 vcr-osd, 0131 hazard-banner, 0258 lcd-scroll
+batch6: 0002 xray-wire, 0003 dust-crumble (=0099), 0005 feedback-melt (=0238), 0008 static-reveal, 0017 two-tone-flash, 0025 scan-dashes, 0067 sync-loss, 0083 threshold-smear (=0409), 0331 slit-smear, 0334 pixel-drip, 0412 invert-strobe, 0449 film-cuts, 0225 red-blur-slide, 0219 rgb-fragments, 0300 shard-assemble, 0132 slash-cuts
+covered by earlier focus effects (#0-#32): 0029 0031 0032-0062, 0257 0393 0460 (giant crop #5)
