@@ -17,7 +17,7 @@ const COV69 = "A198A306B041B138B341A066A198A413B104B277A022A117A254A413B104B277A
 FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", duration: 10,
   desc: "Two phrases (split with a / line) flicker one weight per frame, hairline to light to heavy to melted, white on black then black on white: the GIF's exact frame-by-frame weights.",
   look: { bg: "#000000", ink: "#ffffff", font: "Barlow Condensed", weight: 700, upper: true, text: "IT'S\nSO\nOVER\n/\nWE\nARE\nSO\nBACK", size: 0.3, aspect: "9:16" },
-  params: { round: [0, 40, 16, 0.5, "corner rounding (lens defocus)"], melt: [0, 90, 16, 0.5, "defocus on the melted frames"], aniso: [1, 8, 1, 1, "weight grows sideways vs evenly"], hairAt: [0, 0.2, 0.09, 0.005, "below this ink amount, frames are hairlines"], hairFocus: [1, 120, 22, 0.5, "defocus on the hairline (short exposure) frames"], hairX: [0.3, 3, 1, 0.05, "that defocus wider (>1) or taller (<1)"],
+  params: { round: [0, 40, 16, 0.5, "corner rounding (lens defocus)"], melt: [0, 90, 16, 0.5, "defocus on the melted frames"], aniso: [1, 8, 1, 1, "weight grows sideways vs evenly"], rough: [0, 0.6, 0.07, 0.01, "photocopy edge roughness"], hairAt: [0, 0.2, 0.09, 0.005, "below this ink amount, frames are hairlines"], hairFocus: [1, 120, 22, 0.5, "defocus on the hairline (short exposure) frames"], hairX: [0.3, 3, 1, 0.05, "that defocus wider (>1) or taller (<1)"],
     weight: [-0.2, 0.2, 0, 0.005, "heavier / lighter"], capA: [0.05, 0.4, 0.231, 0.001, "phrase A letter height"], pitchA: [0.05, 0.5, 0.3135, 0.001, "phrase A line spacing"], wA: [0.2, 1, 0.689, 0.001, "phrase A width"], dyA: [-0.1, 0.1, 0, 0.001, "phrase A up/down"],
     capB: [0.05, 0.4, 0.208, 0.001, "phrase B letter height"], pitchB: [0.05, 0.5, 0.2333, 0.001, "phrase B line spacing"], wB: [0.2, 1, 0.570, 0.001, "phrase B width"], dyB: [-0.1, 0.1, 0, 0.001, "phrase B up/down"],
     track: [-0.15, 0.2, -0.06, 0.002, "letter spacing (negative = letters overlap and fuse, like the GIF)"], face: [0, 12, 8, 1, "typeface (0 = your font, 8 = closest to the GIF)"], invert: [0, 1, 1, 1, "phrase B black on white"] },
@@ -61,8 +61,8 @@ FX.register({ id: "so-over", name: "So over / so back", from: "Saved GIF 0069", 
       m = E.run(`uniform float uTh; void main(){ o=vec4(step(texture(uA,vUv).a,uTh)); }`, { uA: pr.tex, uTh: th });
       // 2. copied through a defocused lens (disc bokeh, 96 taps) and cut at half
       const r = (cov > .38 ? P.melt : P.round) * E.scale;
-      if (r > .5) m = E.run(`uniform float uR; void main(){ float acc=0.; for(int i=0;i<96;i++){ float fi=float(i)+.5; float rr=sqrt(fi/96.); float a=fi*2.39996;
-          acc+=texture(uA,vUv+vec2(cos(a),sin(a))*rr*uR/uRes).a; } acc/=96.; float w=fwidth(acc)*.7+1e-4; o=vec4(smoothstep(.5-w,.5+w,acc)); }`, { uA: m, uR: r });
+      if (r > .5) m = E.run(`uniform float uR,uRo; void main(){ float acc=0.; for(int i=0;i<96;i++){ float fi=float(i)+.5; float rr=sqrt(fi/96.); float a=fi*2.39996;
+          acc+=texture(uA,vUv+vec2(cos(a),sin(a))*rr*uR/uRes).a; } acc/=96.; float n=(noise(gl_FragCoord.xy/(6.*uScale))-.5)*uRo; float w=fwidth(acc)*.7+1e-4; o=vec4(smoothstep(.5+n-w,.5+n+w,acc)); }`, { uA: m, uR: r, uRo: P.rough });   // photocopy edge roughness
     }
     const inv = P.invert > .5 && isB;
     return E.run(`uniform float uI; void main(){ float a=texture(uA,vUv).a; vec3 bg=uI>.5?uInk:uBg, fg=uI>.5?uBg:uInk; o=uTransparent>.5?vec4(fg*a,a):vec4(mix(bg,fg,a),1.); }`, { uA: m, uI: inv ? 1 : 0 });
