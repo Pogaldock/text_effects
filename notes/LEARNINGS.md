@@ -13,6 +13,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Only then mark it done in notes/saved-gifs.md.
 
 ## Patterns found so far
+- A fixed set of physical things (threads, cards, stripes) must be modelled as that fixed set, looping over the real N items, never as a repeating pattern that can invent or drop items.
 - FIRST measure the loop length (repeat of frames) and the surface (row cuts/boundaries per frame); fit geometry before words.
 - Discrete per-frame states are common (weights, phrases, colours, styles change every frame at 8-14 fps). Encode the exact
   sequence measured from the frames, not a random generator.
@@ -89,6 +90,17 @@ Read this before every GIF. Add a line every time a check shows my first reading
   a fine position search before judging a model on thin repeated rows.
 - Still different: their top block leans/curves at the right (perspective on the flat part); mine is straight.
 - Lesson: ask Rowan for his physical reading first; it cost one message and skipped every wrong model.
+
+### 0153 Striped (pressed lines)
+- Rowan's reading first: "a 3D letter pushed up into the lines; centre line straight-on, lines bend up above it and down below
+  (perspective); they thicken, and the thickening curve gives the depth". Then: "you're never inventing lines, only thickening the
+  ones that exist: a cloth with something pushed into it from behind".
+- My old version used a line FIELD (a repeating pattern), which could invent or lose lines. Rule: if the source is a fixed set of
+  physical things (threads, stripes, cards), model them as that fixed set (loop over the actual N items), never as a pattern.
+- Measured: 28 threads, 1.5 px flat -> 6.5 px at full push (thickness x4 = depth), 12% spread from the centre line (perspective),
+  soft rounded bump, one letter per 25 frames, height = sin(pi*u), the GIF's own clock (one held 150 ms frame).
+- Engine gotcha again: uC is a header uniform. styledText caps letter height (~62% of frame), so scale at sampling (zoomX/Y).
+- IoU .47 -> .56. Still different: their counters (R hole) stay crisper; mine soften more.
 
 ## Toolkit (fxkit.js) built so far, reusable on the next GIFs
 - K.frameAt(t, durations): replay a GIF's exact clock.
