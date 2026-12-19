@@ -8,6 +8,7 @@
 const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
+    "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
     "Analog goggles": { lens: { ca: .5, dist: 1.4, soft: .5, vig: .8 }, hdr: 20, glare: .15, halo: 0, star: null, sensor: "analog", range: .55, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
@@ -93,7 +94,8 @@ const OPT = (() => {
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog"]], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    infrared: { veg: ["leaves glow in infrared", 0, 2] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared"]], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -103,10 +105,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -333,7 +335,7 @@ const OPT = (() => {
     const addLight = () => (GL || ST || GH || MS) ? E.run(LIGHT + `void main(){ o=vec4(light(vUv),1.); }`, { uA: L, ...lightU }) : L;
     // 6. sensor / film
     let y;
-    if (C.sensor === "screen" || C.sensor === "ccd" || C.sensor === "analog") L = addLight();
+    if (C.sensor === "screen" || C.sensor === "ccd" || C.sensor === "analog" || C.sensor === "infrared") L = addLight();
     if (C.sensor === "screen") {
       // Re-photographing a screen, simulated as the actual setup:
       // 1. the scene is shown on an LCD: each screen pixel = R, G, B vertical stripes with a black matrix between them,
@@ -368,6 +370,23 @@ const OPT = (() => {
           vec3 rgb; if(b.x==0&&b.y==0) rgb=vec3(c,n,d); else if(b.x==1&&b.y==1) rgb=vec3(d,n,c); else if(b.y==0) rgb=vec3(h,c,v); else rgb=vec3(v,c,h);
           rgb=rgb*vec3(.92,1.,1.12); o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: mos }, "tmp", ss);
       const yb = E.blur(y, 1.2 * sc); y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; o=vec4(a+(a-texture(uBl,vUv).rgb)*.7,1.); }`, { uA: y, uBl: yb });
+    } else if (C.sensor === "infrared") {
+      // colour infrared film (Kodak Aerochrome): the three layers record green, red and near-infrared (a yellow filter on the
+      // lens removes blue) and print as blue, green and red. The camera has no infrared, so each surface's infrared reflectance
+      // is estimated from its colour: leaves (chlorophyll: green above red) reflect several times their green in infrared, so
+      // they print red-pink; blue sky scatters little infrared, so it prints deep blue; stone, brick, skin and most paints
+      // reflect about as much infrared as red. The infrared layer is ~1.5 stops slower (balanced by daylight's strong infrared).
+      y = E.run(ENC + `uniform float uVeg; void main(){ vec3 c=max(texture(uA,vUv).rgb,0.);
+          float lum=dot(c,vec3(.3,.59,.11))+.003;
+          float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.)*smoothstep(-.02,.05,(c.g-c.b*.9)/lum);   // chlorophyll signature
+          float veg=smoothstep(.02,.2,chl), sky=smoothstep(.08,.35,(c.b-c.r)/(c.b+c.r+.01));
+          float warm=smoothstep(.1,.5,(c.r-c.g)/(c.r+c.g+.01));            // iron-oxide reds (brick, earth, rust) reflect strongly in infrared
+          float nir=c.r*(1.+.35*warm)*mix(1.,.3,sky)+veg*c.g*uVeg;           // a grey stays grey (infrared ~ red for neutral surfaces)
+          vec3 f=vec3(nir,c.r,c.g);                                              // IR -> red, red -> green, green -> blue
+          f=f/(1.+f*.2)*1.2; vec3 s=enc(clamp(f,0.,1.));
+          s=s*s*(3.-2.*s)*.35+s*.65;                                            // slide film: steep, saturated
+          float m=dot(s,vec3(.3,.59,.11)); s=clamp(mix(vec3(m),s,1.25),0.,1.);
+          o=vec4(s,1.); }`, { uA: L, uVeg: 3.5 * (C.veg ?? 1), uInv: curveInv(E), uCmax: CMAX });
     } else if (C.sensor === "analog") {
       // analog FPV link (5.8 GHz FM video, PAL composite), simulated as a signal, not an overlay:
       //  1. the FPV camera: its own hard sharpening and punchy colour, picture -> Y (brightness) + U,V (colour) as in composite video
