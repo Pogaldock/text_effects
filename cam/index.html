@@ -81,6 +81,7 @@
 <script src="../engine.js"></script>
 <script src="../fxlib.js"></script>
 <script src="../finish.js"></script>
+<script src="optics.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -88,7 +89,7 @@ const cv = $("cv");
 let E;
 const video = document.createElement("video"); video.playsInline = true; video.muted = true;
 const st = (() => { try { return JSON.parse(localStorage.getItem("cam") || "{}"); } catch (e) { return {}; } })();
-const S = Object.assign({ preset: "Soft colour grain", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {}, autosave: true }, st);
+const S = Object.assign({ preset: "Soft focus dream", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {}, autosave: true }, st);
 const save = () => { try { localStorage.setItem("cam", JSON.stringify(S)); } catch (e) {} };
 let stream = null, track = null, audioTrack = null, rec = null, recStart = 0, last = null, tex = null;
 
@@ -117,7 +118,8 @@ function filter(src, w, h, t) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
   let res = E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.rgb,1.); }`, { uA: tex });
-  if (fin.on) res = F.finish(E, res, fin, t);
+  if (OPT.CAMS[S.preset]) res = OPT.render(E, res, S.preset, S.amount, t);   // real camera models (optics.js)
+  else if (fin.on) res = F.finish(E, res, fin, t);
   E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.a>.004?c.rgb/c.a:vec3(0),1.); }`, { uA: res }, null);
 }
 
@@ -278,7 +280,7 @@ cv.onclick = e => {
 };
 
 function renderPresets() {
-  $("presets").innerHTML = Object.keys(FINISH_PRESETS).map(k => `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
+  $("presets").innerHTML = [...Object.keys(OPT.CAMS), "|", ...Object.keys(FINISH_PRESETS)].map(k => k === "|" ? `<span style="flex:none;width:1px;background:#fff4;margin:0 4px"></span>` : `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
   $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; save(); renderPresets(); });
   const on = $("presets").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
@@ -374,7 +376,7 @@ document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.k
 
 $("go").onclick = async () => {
   try {
-    E = new Engine(cv);
+    E = new Engine(cv); OPT.preload(E);
     renderPresets(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";
