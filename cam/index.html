@@ -461,9 +461,10 @@ cv.onclick = e => {
   const r = cv.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
   if (S.facing === "user") x = 1 - x;
   // the meter weighs the tapped spot (as the picture is cropped and zoomed); double tap goes back to centre-weighted
-  if (performance.now() - (cv.lastTap || 0) < 300) { METER.spot = null; cv.lastTap = 0; msg("Auto focus and exposure: whole picture");
+  if (performance.now() - (cv.lastTap || 0) < 300) { METER.spot = null; OPT.near = null; cv.lastTap = 0; msg("Auto focus and exposure: whole picture");
     track.applyConstraints({ advanced: [{ focusMode: "continuous", exposureMode: "continuous" }] }).catch(() => {}); return; }
   cv.lastTap = performance.now(); METER.spot = { x, y: 1 - y }; METER.lock = false; $("aeLock").classList.remove("on");
+  OPT.near = [x, 1 - y];   // where the subject is, for looks that need depth when there is no depth estimate (flash, shallow focus)
   if (S.kit && S.kit.dof > 0) { const d = DEPTH.at(x, y); if (d != null) { S.kit.focusAt = d; save(); renderKit(); } }
   const f = $("focus"); f.style.left = (e.clientX - 35) + "px"; f.style.top = (e.clientY - 35) + "px"; f.style.opacity = 1; f.style.transform = "scale(1.25)"; setTimeout(() => f.style.transform = "scale(1)", 180);
   // the screen shows a crop of the sensor (format + zoom): convert the tap to sensor coordinates, then focus there and hold it

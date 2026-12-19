@@ -210,7 +210,7 @@ const OPT = (() => {
       // subject usually is, is near and the edges fall away. Enough for the flash to light the subject and leave the
       // background dark, and for the focus to hold the middle and let the rest go soft.
       const real = typeof DEPTH !== "undefined" && DEPTH.tex;
-      const D = real || E.run(`void main(){ vec2 p=(vUv-.5)*vec2(1.,1.25); o=vec4(vec3(1.-.85*smoothstep(.2,.7,length(p))),1.); }`, {}, "tmp", .25);
+      const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); o=vec4(vec3(1.-.85*smoothstep(.2,.7,length(p))),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
       if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e=texture(uA,vUv).rgb*uAmb; float v=texture(uD,vUv).r;
           float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08);        // surface colour, from what the ambient light shows
           o=vec4(e+alb*uFp/(dist*dist)*vec3(.95,.98,1.04),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
@@ -455,5 +455,5 @@ const OPT = (() => {
       { uA: yin, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uPh: phOn ? 1 : 0, uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT,
         uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uT2: Math.floor(t * 24) % 997, uFg: FG, uRd: rd, uBd: (C.border || 0) * Math.min(1, k) }, target);
   }
-  return { shot: 0, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; } };
+  return { shot: 0, near: null, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; } };
 })();
