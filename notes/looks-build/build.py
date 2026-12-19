@@ -14,6 +14,12 @@ def lut(name, tone=.85, shift=1.0, satmax=2.6):   # full strength: at .35/.55 ev
     sat=np.clip(np.interp(L2,centers,rs)/np.maximum(np.interp(L2,centers,ns),1),.7,satmax)
     sa=np.interp(L2,centers,ra-na)*shift; sb=np.interp(L2,centers,rb-nb)*shift
     sat=1+(sat-1)*np.clip((88-L2)/30,0,1)       # highlights (sky) keep their colour: no blotches
+    # film compresses strong colours instead of stretching them (no neon), and skin keeps its range (no red hands):
+    # the boost fades as a colour gets stronger, and skin hues (warm, moderate chroma) are capped at a gentle boost
+    Ch=np.hypot(A,B); hue=np.degrees(np.arctan2(B,A))
+    sat=1+(sat-1)*np.clip(1-Ch/55,.15,1)
+    skin=np.clip(1-np.abs(hue-55)/30,0,1)*np.clip(1-(Ch-15)/35,0,1)*(L2>20)
+    sat=sat*(1-skin)+np.minimum(sat,1.2)*skin
     A2=A*sat+sa*np.clip((95-L2)/25,0,1); B2=B*sat+sb*np.clip((95-L2)/25,0,1)
     out=cv2.cvtColor(np.stack([L2,A2,B2],-1).astype(np.float32).reshape(-1,1,3),cv2.COLOR_Lab2BGR).reshape(32,32,32,3)  # [r][g][b]
     out=np.clip(out,0,1)
