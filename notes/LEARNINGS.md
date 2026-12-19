@@ -255,3 +255,6 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Measure our output shrunk to each reference's own frame size: grain per pixel depends on resolution. At native size almost every look read as half the refs' grain.
 - Film looks get film grain (final pass, gmid 1: strongest in the mids), not fewer photons: the photon model is digital sensor noise, softened after it lands and mostly in the shadows.
 - Detail-removal grain metrics count fine scene texture (blossoms, foliage, crowds) as grain: check by eye beside the refs before shipping, and trust the eye over the number for textured refs.
+
+## References come from Rowan (Dec 2026)
+- He does not want looks built from references Claude picks (stock/Wikimedia picks read as plain and boring). Build and fit looks only from references he supplies (his wall library, uploads, his footage). Ask before adding any outside reference.
