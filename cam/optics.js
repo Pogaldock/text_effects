@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { lens: { ca: .5, dist: 1.4, soft: .5, vig: .8 }, hdr: 20, glare: .15, halo: 0, star: null, sensor: "analog", range: .55, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { lens: { ca: 1.2, dist: 2.2, soft: .7, vig: .8 }, hdr: 30, glare: .35, halo: .3, star: null, sensor: "analog", range: .55, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
@@ -135,8 +135,8 @@ const OPT = (() => {
     for (let i = i0 - 3; i <= i0 + 1; i++) if (hh(i) < .2) { const c = (i + hh(i + .3)) * w, d = .1 + 1.2 * hh(i + .7), dep = 3 + 16 * Math.pow(hh(i + .9), 2);
       cnr -= dep * Math.exp(-Math.pow((t - c) / d, 2) * 2); }
     const frame = Math.floor(t * 25) % 997, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-    return { cnr, frame, p: Math.min(.25, 2e-4 * Math.pow(10, (12 - cnr) / 4)), sig: .025 * Math.pow(10, (14 - cnr) / 20),
-      kill: sm(5, 8, cnr), jit: 4 * sm(9, 3, cnr), roll: cnr < 2.5 ? (t * .7 + hh(frame)) % 1 * sm(2.5, 0, cnr) : 0,
+    return { cnr, frame, p: Math.min(.35, .01 * Math.pow(10, (10 - cnr) / 5)), sig: 5 / 255 * Math.pow(10, (16 - cnr) / 20) * (1 + Math.max(0, 8 - cnr) * .12), sigC: 1.1 * 3.5 / 255 * Math.pow(10, (16 - cnr) / 20) * (1 + Math.max(0, 8 - cnr) * .05),
+      kill: sm(-.5, 2.5, cnr), ph: sm(11, 3, cnr), jit: 3 * sm(8, 2, cnr), roll: cnr < 2.5 ? (t * .7 + hh(frame)) % 1 * sm(2.5, 0, cnr) : 0,
       echo: .08 + .1 * hh(Math.floor(t * 2) + .4), ed: 5 + 10 * hh(Math.floor(t * 2) + .8), lost: sm(3, -1, cnr) };
   }
   function curveInv(E) { if (invTex) return invTex; if (E.dataTex) return invTex = E.dataTex("curveInv", 1024, 1, INV); const gl = E.gl; invTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, invTex);
@@ -396,32 +396,49 @@ const OPT = (() => {
       //     white), line sync slips (lines shift sideways), then the picture rolls and drowns in snow.
       //  3. the decoder: colour carries far less detail than brightness (colour bleeds sideways), fine brightness detail leaks into
       //     colour (rainbow shimmer), colour edges leak into brightness (dot crawl), reflections arrive late (faint ghost to the right).
-      const rf = analogLink(t, C.range ?? .5), as = .5;
+      const rf = analogLink(t, C.range ?? .5), as = Math.min(1, 660 / Math.max(1, E.w));   // ~640 samples per line, like the real signal
       const yuv = E.run(ENC + `void main(){ vec2 d=vec2(1.5)/uRes; vec3 a=texture(uA,vUv).rgb;
           vec3 b=(texture(uA,vUv+vec2(d.x,0)).rgb+texture(uA,vUv-vec2(d.x,0)).rgb+texture(uA,vUv+vec2(0,d.y)).rgb+texture(uA,vUv-vec2(0,d.y)).rgb)*.25;
-          vec3 c=enc(clamp(a+(a-b)*1.4,0.,1.));   // FPV cameras sharpen hard
-          float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,(c.b-Y)*.492*1.25,(c.r-Y)*.877*1.25,1.); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX }, "tmp", as);
-      y = E.run(`uniform float uAnCnr,uAnP,uAnSig,uAnKill,uAnJit,uAnRoll,uAnEcho,uAnEd,uAnF,uAnLost;
+          vec3 c=enc(clamp(a+(a-b)*.9,0.,1.));   // FPV cameras sharpen
+          float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,(c.b-Y)*.492*1.6,(c.r-Y)*.877*1.6,1.); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX }, "tmp", as);
+      y = E.run(`uniform float uAnCnr,uAnP,uAnSig,uAnSigC,uAnKill,uAnJit,uAnRoll,uAnEcho,uAnEd,uAnF,uAnLost,uAnPh;
         float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
-        void main(){ float lines=uRes.y, ln=floor(vUv.y*lines+uAnRoll*lines); float lr=hs(vec3(ln,uAnF,7.));
-          // line sync: a weak signal makes each line start late or early
-          float dx=(lr-.5)*uAnJit*(1.+3.*step(.93,hs(vec3(ln,uAnF,3.))));
+        void main(){ float lines=uRes.y, ln=floor(vUv.y*lines+uAnRoll*lines);
+          // line sync: a weak signal makes groups of lines start late or early together (jagged edges), now and then one line far off
+          float g=ln/6., sj=mix(hs(vec3(floor(g),uAnF,3.)),hs(vec3(floor(g)+1.,uAnF,3.)),smoothstep(0.,1.,fract(g)))-.5;
+          float dx=sj*uAnJit*.6+step(.985,hs(vec3(ln,uAnF,4.)))*(hs(vec3(ln,uAnF,6.))-.5)*uAnJit*10.;
           vec2 uv=vec2(vUv.x+dx/uRes.x, fract(vUv.y+uAnRoll)); vec2 px=vec2(1./uRes.x,0.);
           vec3 s0=texture(uA,uv).rgb; float Y=(s0.r*2.+texture(uA,uv-px).r+texture(uA,uv+px).r)*.25;
-          vec2 C=vec2(0); for(int i=-4;i<=4;i++) C+=texture(uA,uv+px*float(i)*2.).gb; C/=9.;   // colour: ~1/4 of the detail
+          vec2 C=vec2(0); for(int i=-4;i<=4;i++) C+=texture(uA,uv+px*float(i)*2.).gb; C/=9.;   // colour: ~1/4 of the detail, bleeds sideways
           float hf=s0.r-Y; float ph=uv.x*uRes.x*2.1+ln*1.5708+uAnF*3.14159;
-          C+=vec2(cos(ph),sin(ph))*hf*.9;                               // cross-colour (rainbow on fine detail)
+          C+=vec2(cos(ph),sin(ph))*hf*(.9+uAnPh*1.5);                   // cross-colour: rainbow on fine detail, worse as the signal weakens
           Y+=length(texture(uA,uv+px).gb-texture(uA,uv-px).gb)*cos(ph)*.12;   // dot crawl on colour edges
-          Y+=(texture(uA,uv-px*uAnEd).r-.3)*uAnEcho;                         // multipath ghost
-          // receiver noise (in the video band: a little wider than a pixel) + FM threshold clicks with their de-emphasis tail
-          float x=floor(uv.x*uRes.x); float n=(hs(vec3(floor(x*.6),ln,uAnF))+hs(vec3(floor(x*.6)+.5,ln,uAnF+9.))-1.)*uAnSig;
-          float cl=0.; for(int j=0;j<14;j++){ float xj=x-float(j); float h=hs(vec3(xj,ln,uAnF+17.));
-            if(h<uAnP){ float pol=hs(vec3(xj,ln,uAnF+5.))<mix(.15,.85,Y)?-1.:1.; cl+=pol*exp(-float(j)/(2.+8.*hs(vec3(xj,ln,uAnF+2.))))*1.3; } }
-          Y=Y+n+cl; C=(C+vec2(n,-n)*.6)*uAnKill;
-          float a=(hs(vec3(ln,uAnF,11.))-.5)*(1.-uAnKill)*2.; C=mat2(cos(a),-sin(a),sin(a),cos(a))*C;    // colour phase errors before the killer cuts in
-          float snow=(hs(vec3(floor(x*.4),ln,uAnF+23.))*.6+hs(vec3(floor(x*.4)+1.,ln,uAnF+23.))*.4)*.8+Y*.25; Y=mix(Y,snow,uAnLost);   // snow: band-limited, the picture faintly under it C*=1.-uAnLost;
+          Y+=(texture(uA,uv-px*uAnEd).r-.3)*uAnEcho;                     // multipath ghost
+          // colour phase errors: the hue swings line by line (rainbow banding), colour goes pastel
+          float a=uAnPh*(.7+sin(ln*.045+uAnF*1.7)*1.2+(hs(vec3(ln,uAnF,11.))-.5)*1.2);   // drifts toward purple, then bands C=mat2(cos(a),-sin(a),sin(a),cos(a))*C*(1.-.35*uAnPh);
+          // receiver noise on the real PAL grid (288 lines per field; the DVR's scaler and 4:2:0 MJPEG blend ~1.5 of them, so ~260
+          // noise rows per frame width; 640 samples per line), measured on DVR footage: brightness noise is 1 sample wide and one field line tall (fine vertical streaks);
+          // FM noise rises with frequency, so it is strongest at the colour carrier and decodes mostly as colour, band-limited
+          // to ~4.5 samples (coloured blobs stretched sideways). Gaussian from two uniforms (x2.45 = unit spread).
+          float fr=vUv.y*260.*uRes.y/uRes.x+uAnRoll*260., fl=floor(fr), fv=smoothstep(0.,1.,fract(fr)), xs=uv.x*640.; float xi=floor(xs), x=xi;
+          float gy=vUv.y*115.*uRes.y/uRes.x+uAnRoll*115., fy=floor(gy), gv=smoothstep(0.,1.,fract(gy));   // rows blend like the DVR's scaler
+          Y+=mix(hs(vec3(xi,fy,uAnF))+hs(vec3(xi,fy,uAnF+9.)),hs(vec3(xi,fy+1.,uAnF))+hs(vec3(xi,fy+1.,uAnF+9.)),gv)*2.45*1.75*1.2*uAnSig-2.45*1.75*1.2*uAnSig;   // tall thin streaks (measured 1 x 3)
+          float cx=xs/6.5, cf=smoothstep(0.,1.,fract(cx)), c0=floor(cx);
+          vec2 n00=vec2(hs(vec3(c0,fl,uAnF+31.)),hs(vec3(c0,fl,uAnF+37.))), n10=vec2(hs(vec3(c0+1.,fl,uAnF+31.)),hs(vec3(c0+1.,fl,uAnF+37.)));
+          vec2 n01=vec2(hs(vec3(c0,fl+1.,uAnF+31.)),hs(vec3(c0,fl+1.,uAnF+37.))), n11=vec2(hs(vec3(c0+1.,fl+1.,uAnF+31.)),hs(vec3(c0+1.,fl+1.,uAnF+37.)));
+          C+=(mix(mix(n00,n10,cf),mix(n01,n11,cf),fv)-.5)*3.46*1.6*1.4*uAnSigC;     // uniform -> unit spread (x3.46), x1.6 for the 2-D interpolation
+          // FM threshold clicks: a spike in brightness (2-3 samples) that rings through the colour filter as a rainbow dash
+          // (~10-40 samples, hue turning along it). At most one per 32-sample cell: two cells checked, cheap.
+          for(int k=0;k<2;k++){ float ce=floor(xs/32.)-float(k); if(hs(vec3(ce,fl,uAnF+17.))<uAnP){
+            float x0=ce*32.+hs(vec3(ce,fl,uAnF+19.))*32., d=xs-x0; if(d>=0.){ float amp=.3+.5*hs(vec3(ce,fl,uAnF+2.)), len=6.+18.*hs(vec3(ce,fl,uAnF+4.));
+              Y+=(hs(vec3(ce,fl,uAnF+5.))<mix(.25,.75,Y)?-1.:1.)*amp*exp(-d/1.5)*.8; float hu=hs(vec3(ce,fl,uAnF+8.))*6.283+d*.45;
+              C+=vec2(cos(hu),sin(hu))*amp*.5*exp(-d/len)*smoothstep(0.,3.,d); } } }
+          C*=uAnKill;
+          // no signal: hard black/white snow in short horizontal streaks, the picture faintly under it
+          float L=2.+10.*hs(vec3(ln,uAnF,29.)); float sn=smoothstep(.35,.65,hs(vec3(floor(x/L),ln,uAnF+23.)));
+          Y=mix(Y,sn*.85+Y*.3,uAnLost); C*=1.-uAnLost;
           vec3 rgb=vec3(Y+C.y/.877/1.25, Y-.395*C.x/1.25-.581*C.y/1.25, Y+C.x/.492/1.25);
-          o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: yuv, uAnCnr: rf.cnr, uAnP: rf.p, uAnSig: rf.sig, uAnKill: rf.kill, uAnJit: rf.jit, uAnRoll: rf.roll, uAnEcho: rf.echo, uAnEd: rf.ed, uAnF: rf.frame, uAnLost: rf.lost }, "tmp", as);
+          o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: yuv, uAnCnr: rf.cnr, uAnP: rf.p, uAnSig: rf.sig, uAnKill: rf.kill, uAnJit: rf.jit, uAnRoll: rf.roll, uAnEcho: rf.echo, uAnEd: rf.ed, uAnF: rf.frame, uAnLost: rf.lost, uAnPh: rf.ph, uAnSigC: rf.sigC }, "tmp", as);
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
       const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-5.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
