@@ -258,3 +258,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 
 ## References come from Rowan (Dec 2026)
 - He does not want looks built from references Claude picks (stock/Wikimedia picks read as plain and boring). Build and fit looks only from references he supplies (his wall library, uploads, his footage). Ask before adding any outside reference.
+
+## Native depth (Dec 2026)
+- Qualcomm's Depth Anything V2 for phones: the HF "resolve/main/*.tflite" link is not the model (not a flatbuffer). The real file is in the AI Hub release zip (qaihub-public-assets ... depth_anything_v2-tflite-float.zip). Input 1x518x518x3 float, colours 0..1 (ImageNet-normalised input gives garbage), output 1x518x518x1, larger = nearer. Checked by the clip-fetch depth-model workflow on a real photo before building.
+- The app only runs depth while a look reads it (page sends depthWant once a second); model sleeps after 60 s unused. Looks sample depth through DEPTH.crop, because the app's map covers the whole camera frame, not the on-screen crop.
