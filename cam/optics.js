@@ -193,8 +193,10 @@ const OPT = (() => {
         // fisheye (uFish = angle at the frame edge, radians; uFov = tan of the phone's own half-angle at this zoom): the output
         // follows an equidistant lens (angle grows evenly with radius) and looks each angle up in the phone's rectilinear picture
         vec2 warp(vec2 c){ if(uFish<=0.) { float r2=dot(c,c)*.5; return c*(1.+.06*uDist*r2); }
-          float asp=uRes.y/uRes.x; vec2 p=vec2(c.x,c.y*asp); float rd=max(length(p),1e-5); float th=min(rd*uFish,1.5);
-          vec2 q=p*(tan(th)/uFov/rd); return vec2(q.x,q.y/asp); }
+          // the C03's own bend, measured from its DVR footage (division model, lambda about -0.33 at the frame corner): straight lines
+          // curve as on the real camera; the phone sees far less than 160 degrees, so the picture is cropped in to keep the frame full
+          float asp=uRes.y/uRes.x; vec2 p=vec2(c.x,c.y*asp); float rc=length(vec2(1.,asp)); float rn=length(p)/rc; const float lam=-.33;
+          vec2 q=p*(1.+lam)/(1.+lam*rn*rn); return vec2(q.x,q.y/asp); }
         vec3 lensAt(vec2 uv){ vec2 c=(uv-.5)*2.; vec2 cc=warp(c);
           return vec3(texture(uA,cc*(1.+.006*uCA)*.5+.5).r, texture(uA,cc*.5+.5).g, texture(uA,cc*(1.-.006*uCA)*.5+.5).b); }
         void main(){ vec2 c=(vUv-.5)*2.; float r2=dot(c,c)*.5; vec2 cc=warp(c);
