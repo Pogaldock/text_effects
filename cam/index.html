@@ -106,6 +106,7 @@
 <script src="depth.js"></script>
 <script src="meter.js"></script>
 <script src="calib.js"></script>
+<script src="native.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -142,12 +143,13 @@ function filter(src, w, h, t, k = 1) {
   // Chrome ignores UNPACK_FLIP_Y for ImageBitmap uploads, which saved photos upside down: every bitmap goes in as a canvas
   if (typeof ImageBitmap !== "undefined" && src instanceof ImageBitmap) src = toCanvas(src, src.width, src.height);
   const fin = finFor(S.preset, S.amount); E.finish = fin;
-  const gl = E.gl;
-  if (!tex) tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
+  if (NATIVE) tex = E.cam;   // app: the camera frame is already on the GPU, upright
+  else { const gl = E.gl;
+    if (!tex) tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true); }
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, cr = cropRect(sw, sh);
   let res = E.run(`uniform vec4 uCr; void main(){ vec4 c=texture(uA,uCr.xy+vUv*uCr.zw); o=vec4(c.rgb,1.); }`, { uA: tex, uCr: cr });
   // double exposure: the stored first frame and this one add up as light on the same "film" (each a bit under, like
@@ -155,9 +157,9 @@ function filter(src, w, h, t, k = 1) {
   if (DX.tex && !importing) res = E.run(`uniform sampler2D uD; uniform vec4 uCr; uniform float uW; void main(){ vec3 a=texture(uA,vUv).rgb, b=texture(uD,uCr.xy+vUv*uCr.zw).rgb;
       o=vec4(pow(pow(a,vec3(2.2))*uW+pow(b,vec3(2.2))*uW,vec3(1./2.2)),1.); }`, { uA: res, uD: DX.tex, uCr: cr, uW: .62 });
   // exposure: measured on the raw frame, applied as a gain on linear light inside the camera model (imports keep their own exposure)
-  if (src === video && !importing) METER.sample(E, res);
+  if (src === video && !importing && !NATIVE) METER.sample(E, res);
   OPT.gain = importing ? 1 : METER.update();
-  const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0) && src === video) DEPTH.update(E, video, cr);
+  const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0) && src === video && !NATIVE) DEPTH.update(E, video, cr);
   // strength: 0 = the plain phone picture, 1 = the full camera model, above 1 = every stage pushed further
   if (kit) { const raw = res; res = OPT.render(E, res, kit, Math.max(1, S.amount), t);
     if (S.amount < .999) res = E.run(`uniform sampler2D uR; uniform float uK,uG; void main(){ vec3 r=pow(min(pow(texture(uR,vUv).rgb,vec3(2.2))*uG,1.),vec3(1./2.2)); o=vec4(mix(r,texture(uA,vUv).rgb,uK),1.); }`, { uA: res, uR: raw, uK: S.amount, uG: OPT.gain || 1 }); }
@@ -195,11 +197,17 @@ function loop() {
   const skip = !REC.on && $("sheet").classList.contains("open") && (loop.n = (loop.n || 0) + 1) % 2;
   if (video.readyState >= 2 && !importing && !skip) {
     const [w, h] = outSize(), t0 = performance.now();
-    filter(video, w, h, t0 / 1000, REC.on ? REC.k : 1); if (REC.on) { recFrame(); recPace(t0); }
-    if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
+    if (NATIVE) { E.begin(); if (DX.pend) { E.snap(DX.pend); DX.pend = null; } }
+    filter(video, w, h, t0 / 1000, REC.on && !NATIVE ? REC.k : 1);
+    if (NATIVE) nativeCommit("frame");
+    else if (REC.on) { recFrame(); recPace(t0); }
+    if (NATIVE) { const ms = NATIVE.stats.ms || 0;   // the app's GPU time per frame: keep the preview under ~22 ms
+      if (!rec && ms > 24 && PREV.long > 640) PREV.long -= 20; else if (!rec && ms && ms < 15 && PREV.long < 1440) PREV.long += 10; }
+    else if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
     const now = performance.now();
+    if (NATIVE && now - fpsT > 1000) { $("fps").textContent = (NATIVE.stats.fps || 0) + " fps · " + (NATIVE.stats.ms || 0).toFixed(1) + " ms"; frames = 0; fpsT = now; }
     if (now - fpsT > 1000) { FPSLOG.push([Math.round(now), Math.round(frames * 1000 / (now - fpsT)), w, h, !!rec, S.preset]); if (FPSLOG.length > 300) FPSLOG.shift(); $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps" + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0 || S.kit.water > 0) ? " · " + DEPTH.status : ""); frames = 0; fpsT = now; }
     if (rec) { const s = Math.floor((now - recStart) / 1000); $("recTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   }
@@ -209,6 +217,10 @@ function loop() {
 setInterval(() => { if (E && loop.t && performance.now() - loop.t > 700 && video.readyState >= 2) loop(); }, 400);
 
 async function startCamera() {
+  if (NATIVE) { NATIVE.send({ type: "open", facing: S.facing === "user" ? "user" : "environment", fps: S.fps });
+    track = nativeTrack(S.facing === "user" ? "user" : "environment"); cv.classList.remove("mirror");
+    Z.hwPending = false; Z.hwSent = null; Z.target = Z.cur = 1; setTimeout(renderChips, 0);
+    if (S.auto !== false) setAuto(true); setupControls(); save(); return; }
   if (stream) stream.getTracks().forEach(t => t.stop());
   const v = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: S.fps } };
   // back camera: prefer Android's logical camera ("camera 0"), which hands over to the real 3x telephoto and 5x periscope as
@@ -248,7 +260,9 @@ function setAuto(on) {
 $("aeaf").onclick = () => { setAuto(!S.auto); msg(S.auto ? "Auto exposure and focus on" : "Manual: use Pro for exposure and focus"); };
 function setupControls() {
   const c = track.getCapabilities ? track.getCapabilities() : {}, s = track.getSettings();
-  Z.hw = c.zoom ? { min: c.zoom.min, max: c.zoom.max } : null; Z.max = Math.min(40, (Z.hw ? Z.hw.max / Z.hw.min : 1) * 4); zoomUI();
+  Z.hw = c.zoom ? { min: c.zoom.min, max: c.zoom.max } : null; Z.max = Math.min(40, (Z.hw ? Z.hw.max / Z.hw.min : 1) * 4); Z.min = 1;
+  if (NATIVE && c.zoom) { Z.hw = { min: 1, max: c.zoom.max }; Z.min = c.zoom.min; Z.max = c.zoom.max * 2; }   // app: zoom = the camera's own ratio, .6 = ultra-wide
+  zoomUI();
   $("torch").style.display = c.torch ? "" : "none"; $("torch").classList.remove("on");
   renderPro(c, s);
 }
@@ -260,7 +274,7 @@ function renderPro(c, s) {
     h += `<div class="row scroll"><label>${nm}</label>${c[k].map(m => `<button data-k="${k}" data-v="${m}" class="${s[k] === m ? "on" : ""}">${m}</button>`).join("")}</div>`;
   for (const [k, nm] of Object.entries(PRO)) if (c[k] && c[k].max > c[k].min)
     h += `<div class="row"><label>${nm}</label><input data-k="${k}" type="range" min="${c[k].min}" max="${c[k].max}" step="${c[k].step || (c[k].max - c[k].min) / 200}" value="${s[k] ?? c[k].min}"><span data-o="${k}" style="min-width:52px;font-size:11px">${fmt(k, s[k])}</span></div>`;
-  h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button><button id="lenst">Lens test (1 min)</button></div>`;
+  if (!NATIVE) h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button><button id="lenst">Lens test (1 min)</button></div>`;
   h += `<div class="row"><button id="rescan">Re-measure lenses</button><span style="font-size:11px;opacity:.6">${c.width ? "sensor stream max " + c.width.max + "x" + c.height.max + ", " + (c.frameRate ? Math.round(c.frameRate.max) + " fps max" : "") : ""}</span></div>`;
   $("pro").innerHTML = h;
   $("pro").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => track.applyConstraints({ advanced: [{ [b.dataset.k]: b.dataset.v }] }).then(() => setupControls()).catch(e => msg(e.message)));
@@ -268,8 +282,8 @@ function renderPro(c, s) {
     const k = r.dataset.k, v = +r.value, extra = { exposureTime: { exposureMode: "manual" }, iso: { exposureMode: "manual" }, colorTemperature: { whiteBalanceMode: "manual" }, focusDistance: { focusMode: "manual" } }[k] || {};
     track.applyConstraints({ advanced: [{ ...extra, [k]: v }] }).catch(() => {}); if (extra.exposureMode || extra.focusMode) { S.auto = false; save(); $("aeaf").classList.remove("on"); } $("pro").querySelector(`[data-o="${k}"]`).textContent = fmt(k, v);
   });
-  $("calib").onclick = () => CALIB.run(); $("snap").onclick = () => CALIB.snapshot(); $("lenst").onclick = () => CALIB.lensTest();
-  $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
+  if (!NATIVE) $("calib").onclick = () => CALIB.run(); if (!NATIVE) { $("snap").onclick = () => CALIB.snapshot(); $("lenst").onclick = () => CALIB.lensTest(); }
+  if ($("rescan")) $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
 }
 // exposureTime is in units of 100 microseconds
 function fmt(k, v) { if (v == null) return ""; if (k === "exposureTime") { const s = v / 10000; return s >= .3 ? s.toFixed(1) + " s" : "1/" + Math.round(1 / s); } return Math.round(v * 100) / 100 + ""; }
@@ -285,9 +299,11 @@ function zoomUI() { $("zoom").value = zToSlider(Z.target); $("zoomLbl").textCont
 // Galaxy-style zoom pill: .6 (the ultra-wide, if Chrome lets this page open it), then 1 2 3 5 10 on the current lens
 // (sensor zoom up to 8x, then digital). The active chip shows the exact zoom while pinching.
 function renderChips() {
-  const uw = Object.entries(S.lensInfo || {}).find(([, l]) => l.facing === "environment" && l.z < .85), onUW = uw && track && track.getSettings().deviceId === uw[0];
-  const vals = S.facing === "user" ? [1, 2] : [...(uw ? [.6] : []), 1, 2, 3, 5, 10];
+  const uw = !NATIVE && Object.entries(S.lensInfo || {}).find(([, l]) => l.facing === "environment" && l.z < .85), onUW = uw && track && track.getSettings().deviceId === uw[0];
+  const vals = S.facing === "user" ? [1, 2] : [...(uw || (NATIVE && (Z.min || 1) < 1) ? [.6] : []), 1, 2, 3, 5, 10];
   const cur = onUW ? .6 : Z.target; let act = vals[0]; for (const v of vals) if (cur >= v - .05) act = v;
+  if (NATIVE) { $("zchips").innerHTML = vals.map(v => `<button data-z="${v}" class="${v === act ? "on" : ""}">${(v === act && Math.abs(cur - v) >= .05 ? cur.toFixed(1) : (v < 1 ? ".6" : v)) + (v === act ? "×" : "")}</button>`).join("");
+    $("zchips").querySelectorAll("button").forEach(b => b.onclick = () => setZoom(+b.dataset.z)); return; }
   $("zchips").innerHTML = vals.map(v => `<button data-z="${v}" class="${v === act ? "on" : ""}">${v === act ? (onUW ? ".6" : (Math.abs(cur - v) < .05 ? (v < 1 ? ".6" : v) : cur.toFixed(1)) ) + "×" : (v < 1 ? ".6" : v)}</button>`).join("");
   $("zchips").querySelectorAll("button").forEach(b => b.onclick = () => {
     const v = +b.dataset.z, main = Object.entries(S.lensInfo || {}).find(([, l]) => l.facing === "environment" && l.name === "1x");
@@ -300,7 +316,7 @@ function sheet(open) { $("sheet").classList.toggle("open", open); if (open) { re
 $("gear").onclick = () => sheet(!$("sheet").classList.contains("open"));
 $("looksBtn").onclick = () => sheet(!$("sheet").classList.contains("open"));
 $("lookName").onclick = () => sheet(true);
-function setZoom(z) { Z.target = Math.min(Z.max, Math.max(1, z)); zoomUI(); }
+function setZoom(z) { Z.target = Math.min(Z.max, Math.max(Z.min || 1, z)); zoomUI(); }
 function zoomTick() {
   const now = performance.now(), dt = Math.min(.1, (now - (Z.t || now)) / 1000); Z.t = now;
   const d = Math.log(Z.target) - Math.log(Z.cur); if (Math.abs(d) < 1e-3) { Z.cur = Z.target; } else Z.cur = Math.exp(Math.log(Z.cur) + d * (1 - Math.exp(-dt / .12)));
@@ -382,6 +398,7 @@ async function scanLenses() {
   S.lensInfo = info; save(); S.deviceId = keepDev; await startCamera(); msg("Lenses found: " + Object.values(info).map(l => l.name).join(", "), 4000);
 }
 async function listLenses() {
+  if (NATIVE) return;
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
   // Android names its devices "camera N, facing back"; camera 0 is the logical back camera (all lenses behind one zoom)
   let found = false;
@@ -499,9 +516,10 @@ function autoSave(blob, name) { if (!S.autosave) return; const a = document.crea
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 
 const DX = { tex: null };
-function clearDX() { if (DX.tex) E.gl.deleteTexture(DX.tex); DX.tex = null; }
+function clearDX() { if (DX.tex) { if (NATIVE) E.freeRT(DX.tex); else E.gl.deleteTexture(DX.tex); } DX.tex = null; }
 async function takePhoto() {
   const kit = KIT.current();
+  if (NATIVE) return takePhotoNative(kit);
   if (kit && kit.multi && !DX.tex) {   // first exposure: keep this frame (upright, via a canvas) and keep shooting over it
     const bm = await createImageBitmap(video), c = toCanvas(bm, bm.width, bm.height), gl = E.gl;
     DX.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, DX.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -526,6 +544,7 @@ async function takePhoto() {
 // and it broke when the canvas changed size. Sound: the mic, encoded to AAC (or Opus) alongside.
 const REC = { on: false };
 async function startRec() {
+  if (NATIVE) return startRecNative();
   if (!window.VideoEncoder) return startRecLegacy();
   if (S.q === 2160) { try { await track.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2160 } }); } catch (e) {} }
   const [w, h] = outSize(true), fps = S.fps, br = Math.round(Math.min(40e6, w * h * fps * .14));
@@ -571,6 +590,7 @@ function recFrame() {
   REC.venc.encode(f, { keyFrame: REC.n % (REC.fps * 2) === 0 }); f.close(); REC.n++;
 }
 async function stopRec() {
+  if (NATIVE) return stopRecNative();
   if (!REC.on) return stopRecLegacy();
   REC.on = false; rec = null; $("shoot").classList.remove("rec"); $("recTime").style.display = "none";
   if (S.q === 2160) track.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1080 } }).catch(() => {});
@@ -630,16 +650,55 @@ async function importVideo(f) {
   keep(new Blob(chunks, { type: type.split(";")[0] }), f.name.replace(/\.[^.]+$/, "") + "-symbioze." + (type.startsWith("video/mp4") ? "mp4" : "webm")); msg(S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save");
 }
 let importing = false;
+
+// ---------- app mode (the Android app's native core does the pixels) ----------
+function startNative() {
+  E = new RecEngine(cv);
+  Object.defineProperty(video, "videoWidth", { get: () => NATIVE.cw }); Object.defineProperty(video, "videoHeight", { get: () => NATIVE.ch });
+  Object.defineProperty(video, "readyState", { get: () => NATIVE.ready ? 4 : 0 });
+  video.requestVideoFrameCallback = cb => requestAnimationFrame(cb);
+  if (S.q === 2160) S.q = 1080;                                   // the app's stream is 1440x1920 for now
+  for (const id of ["q4k", "importBtn", "share"]) $(id).style.display = "none";
+  document.body.style.background = "transparent"; document.documentElement.style.background = "transparent";
+  NATIVE.on("photo", m => { if (m.thumb) $("thumb").src = m.thumb; msg(m.ok ? `Saved ${m.w}x${m.h} to Gallery` : "Photo failed: " + (m.error || ""), 2500); });
+  NATIVE.on("error", m => msg(m.message || "Camera error", 5000));
+}
+function nativeCommit(kind, extra = {}) {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  E.commit(kind, { view: [r.left * d, r.top * d, r.width * d, r.height * d], mirror: S.facing === "user", ...extra });
+}
+async function takePhotoNative(kit) {
+  if (kit && kit.multi && !DX.tex) { DX.tex = DX.pend = E.rt(NATIVE.cw, NATIVE.ch); msg("First exposure on the film. Frame the second and shoot", 3500); return; }
+  const [cw, ch] = cropDims(NATIVE.cw, NATIVE.ch), w = Math.round(cw / 2) * 2, h = Math.round(ch / 2) * 2;
+  OPT.shot = Math.floor(Math.random() * 9973);   // new dust and hairs for every photo
+  E.begin(); filter(video, w, h, performance.now() / 1000); nativeCommit("photo", { name: `symbioze-${stamp()}.jpg` });
+  clearDX();
+}
+function startRecNative() {
+  const [w, h] = outSize(true);
+  Object.assign(REC, { w, h, fps: S.fps, t0: performance.now(), n: 0 }); REC.on = true; rec = REC; recStart = REC.t0;
+  NATIVE.send({ type: "rec", on: true, w, h, fps: S.fps, bitrate: Math.round(Math.min(40e6, w * h * S.fps * .14)) });
+  $("shoot").classList.add("rec"); $("recTime").style.display = "";
+}
+async function stopRecNative() {
+  REC.on = false; rec = null; $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; msg("Finishing video…", 8000);
+  const done = NATIVE.once("recDone"); NATIVE.send({ type: "rec", on: false }); const m = await done;
+  msg(m.ok ? `Video saved to Gallery (${m.secs.toFixed(1)} s, ${m.frames} frames)` : "Video failed: " + (m.error || ""), 4000);
+}
+if (NATIVE) { $("start").style.display = "none"; NATIVE.on("caps", () => { if (!E) $("go").onclick(); }); NATIVE.send({ type: "hello" }); }
 $("shoot").onclick = () => { if (S.mode === "photo") takePhoto().catch(e => msg(e.message)); else if (rec) stopRec(); else startRec(); };
 document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.key === "AudioVolumeDown" || e.key === " ") { e.preventDefault(); $("shoot").click(); } });
 
 $("go").onclick = async () => {
   try {
-    E = new Engine(cv); OPT.preload(E); METER.curve = OPT.CURVE;   // the meter reads light with the same measured curve if (!OPT.CAMS[S.preset] && !(S.mine || {})[S.preset]) S.preset = "Sunlit film"; if (!S.kit) KIT.load(S.preset);
+    if (NATIVE) startNative(); else E = new Engine(cv);
+    OPT.preload(E); METER.curve = OPT.CURVE;   // the meter reads light with the same measured curve
+    if (!OPT.CAMS[S.preset] && !(S.mine || {})[S.preset]) { S.preset = "Sunlit film"; KIT.load(S.preset); }   // a look that no longer exists
+    if (!S.kit) KIT.load(S.preset);
     renderPresets(); renderAspects(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";
-    try { await navigator.wakeLock.request("screen"); } catch (e) {}
+    if (!NATIVE) try { await navigator.wakeLock.request("screen"); } catch (e) {}
     loop();
   } catch (e) { $("err").textContent = e.message || String(e); }
 };

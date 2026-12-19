@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SYMBIOZE cam app</title>
+<style>
+  body{background:#000;color:#eee;font:16px/1.45 system-ui,sans-serif;margin:0;padding:28px 22px;max-width:520px}
+  h1{font-size:20px;letter-spacing:.08em;margin:0 0 18px}
+  button{background:#fff;color:#000;border:0;border-radius:24px;font:600 16px system-ui;padding:14px 26px;width:100%}
+  button:disabled{opacity:.4} #bar{height:4px;background:#222;margin:14px 0;border-radius:2px} #fill{height:100%;width:0;background:#fff}
+  p{color:#aaa;font-size:14px} code{color:#fff}
+</style></head><body>
+<h1>SYMBIOZE CAM · APP</h1>
+<p id="ver">Checking the latest build…</p>
+<button id="get" disabled>Download app</button>
+<div id="bar"><div id="fill"></div></div>
+<p id="msg"></p>
+<p>The interface and effects update by themselves every time the app opens. You only need this page again when the native part changes (the version number goes up).</p>
+<script>
+"use strict";
+// The app is built in the private repo; the token saved on this phone by the camera page reads it. Nothing else.
+const $ = id => document.getElementById(id);
+const repo = (() => { try { return JSON.parse(localStorage.getItem("repo")) || "Pogaldock/clip-fetch"; } catch (e) { return "Pogaldock/clip-fetch"; } })();
+const tok = (() => { try { return JSON.parse(localStorage.getItem("tok")); } catch (e) { return null; } })();
+const api = (path, raw) => fetch(`https://api.github.com/repos/${repo}/contents/${path}?ref=apk`,
+  { headers: { Authorization: "Bearer " + tok, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json" }, cache: "no-store" });
+async function main() {
+  if (!tok) { $("ver").textContent = "No GitHub token on this phone yet. Open the camera page and send a calibration once."; return; }
+  const r = await api("version.json", true);
+  if (!r.ok) { $("ver").textContent = "No build yet (" + r.status + ")."; return; }
+  const v = await r.json();
+  $("ver").innerHTML = `Version <code>${v.versionCode}</code> · built ${new Date(v.built).toLocaleString()} · ${(v.size / 1048576).toFixed(1)} MB`;
+  $("get").disabled = false;
+  $("get").onclick = async () => {
+    $("get").disabled = true; $("msg").textContent = "Downloading…";
+    const res = await api("symbioze-cam.apk", true);
+    if (!res.ok) { $("msg").textContent = "Download failed (" + res.status + ")"; $("get").disabled = false; return; }
+    const reader = res.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; $("fill").style.width = Math.min(100, 100 * got / v.size) + "%"; }
+    const url = URL.createObjectURL(new Blob(parts, { type: "application/vnd.android.package-archive" }));
+    const a = document.createElement("a"); a.href = url; a.download = `symbioze-cam-${v.versionCode}.apk`; document.body.appendChild(a); a.click();
+    $("msg").textContent = "Saved. Open it from the download notification and tap Install (first time: allow Chrome to install apps).";
+    $("get").disabled = false;
+  };
+}
+main().catch(e => $("ver").textContent = "Error: " + e.message);
+</script>
+</body></html>
