@@ -80,6 +80,7 @@
   <div id="err" style="color:#f66;max-width:320px"></div>
 </div>
 
+<script src="../lib/mp4-muxer.js"></script>
 <script src="../engine.js"></script>
 <script src="../fxlib.js"></script>
 <script src="../finish.js"></script>
@@ -151,7 +152,7 @@ let frames = 0, fpsT = performance.now();
 function loop() {
   if (video.readyState >= 2 && !importing) {
     const [w, h] = outSize(), t0 = performance.now();
-    filter(video, w, h, t0 / 1000);
+    filter(video, w, h, t0 / 1000); if (REC.on) recFrame();
     if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
@@ -376,21 +377,72 @@ async function takePhoto() {
   keep(blob, `symbioze-${stamp()}.jpg`); msg(S.autosave ? `Saved ${w}x${h} to Gallery` : `Photo ${w}x${h}. Tap Save`);
 }
 
+// Recording: frames are encoded straight from the canvas with the phone's hardware H.264 encoder and written into a normal
+// (non-fragmented) MP4 with mp4-muxer. MediaRecorder wrote fragmented files that galleries often play only the first part of,
+// and it broke when the canvas changed size. Sound: the mic, encoded to AAC (or Opus) alongside.
+const REC = { on: false };
 async function startRec() {
+  if (!window.VideoEncoder) return startRecLegacy();
   if (S.q === 2160) { try { await track.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2160 } }); } catch (e) {} }
-  try { const a = await navigator.mediaDevices.getUserMedia({ audio: true }); audioTrack = a.getAudioTracks()[0]; } catch (e) { audioTrack = null; }
-  const types = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
-  const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-  if (!type) return msg("Recording not supported in this browser");
-  const out = cv.captureStream(S.fps); if (audioTrack) out.addTrack(audioTrack);
-  const [w, h] = outSize(true), bits = Math.round(w * h * S.fps * 0.25);
-  const chunks = []; rec = new MediaRecorder(out, { mimeType: type, videoBitsPerSecond: bits, audioBitsPerSecond: 160000 });
-  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-  rec.onstop = () => { const blob = new Blob(chunks, { type: type.split(";")[0] }); keep(blob, `symbioze-${stamp()}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`); msg(S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save"); };
-  rec.start(1000); recStart = performance.now();
+  const [w, h] = outSize(true), fps = S.fps, br = Math.round(Math.min(40e6, w * h * fps * .14));
+  let codec = null, hw = "prefer-hardware";
+  for (const c of ["avc1.640034", "avc1.640033", "avc1.4d0034", "avc1.42003e"]) for (const hwa of ["prefer-hardware", "no-preference"]) {
+    if (codec) break; try { const sp = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: br, framerate: fps, hardwareAcceleration: hwa }); if (sp.supported) { codec = c; hw = hwa; } } catch (e) {} }
+  if (!codec) return startRecLegacy();
+  // microphone (only now), and an audio encoder if the phone has one
+  let mic = null, aCfg = null;
+  try { const a = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); mic = a.getAudioTracks()[0]; } catch (e) {}
+  const sr = mic ? (mic.getSettings().sampleRate || 48000) : 48000, ch = mic ? Math.min(2, mic.getSettings().channelCount || 1) : 1;
+  if (mic && window.AudioEncoder && window.MediaStreamTrackProcessor) for (const c of [{ codec: "mp4a.40.2", m: "aac" }, { codec: "opus", m: "opus" }]) {
+    try { const sp = await AudioEncoder.isConfigSupported({ codec: c.codec, sampleRate: sr, numberOfChannels: ch, bitrate: 160000 }); if (sp.supported) { aCfg = c; break; } } catch (e) {} }
+  const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), fastStart: "in-memory", firstTimestampBehavior: "offset",
+    video: { codec: "avc", width: w, height: h, frameRate: fps }, ...(aCfg ? { audio: { codec: aCfg.m, sampleRate: sr, numberOfChannels: ch } } : {}) });
+  let err = null;
+  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => err = e });
+  venc.configure({ codec, width: w, height: h, bitrate: br, framerate: fps, hardwareAcceleration: hw, latencyMode: "realtime" });
+  let aenc = null, reader = null;
+  if (aCfg) {
+    aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => err = e });
+    aenc.configure({ codec: aCfg.codec, sampleRate: sr, numberOfChannels: ch, bitrate: 160000 });
+    reader = new MediaStreamTrackProcessor({ track: mic }).readable.getReader();
+    (async () => { for (;;) { const { value, done } = await reader.read(); if (done || !REC.on) { value && value.close(); break; } aenc.encode(value); value.close(); } })();
+  }
+  Object.assign(REC, { on: true, muxer, venc, aenc, reader, mic, w, h, fps, t0: performance.now(), n: 0, dropped: 0, err: () => err });
+  rec = REC; recStart = REC.t0;
   $("shoot").classList.add("rec"); $("recTime").style.display = "";
 }
-function stopRec() { rec.stop(); rec = null; if (S.q === 2160) track.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1080 } }).catch(() => {}); if (audioTrack) { audioTrack.stop(); audioTrack = null; } $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
+// called after every rendered frame while recording: the canvas is already at the recording size
+function recFrame() {
+  if (!REC.on || cv.width !== REC.w || cv.height !== REC.h) return;
+  if (REC.venc.encodeQueueSize > 3) { REC.dropped++; return; }   // encoder busy: skip this frame rather than pile up
+  const ts = Math.round((performance.now() - REC.t0) * 1000), f = new VideoFrame(cv, { timestamp: ts, duration: Math.round(1e6 / REC.fps) });
+  REC.venc.encode(f, { keyFrame: REC.n % (REC.fps * 2) === 0 }); f.close(); REC.n++;
+}
+async function stopRec() {
+  if (!REC.on) return stopRecLegacy();
+  REC.on = false; rec = null; $("shoot").classList.remove("rec"); $("recTime").style.display = "none";
+  if (S.q === 2160) track.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1080 } }).catch(() => {});
+  msg("Finishing video…", 8000);
+  try { if (REC.reader) await REC.reader.cancel().catch(() => {}); if (REC.mic) REC.mic.stop();
+    await REC.venc.flush(); if (REC.aenc) await REC.aenc.flush(); REC.muxer.finalize();
+    const blob = new Blob([REC.muxer.target.buffer], { type: "video/mp4" }); REC.venc.close(); if (REC.aenc) REC.aenc.close();
+    const secs = ((performance.now() - REC.t0) / 1000).toFixed(1);
+    keep(blob, `symbioze-${stamp()}.mp4`); msg((S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save") + ` (${secs} s, ${REC.n} frames)`, 4000);
+  } catch (e) { msg("Video failed: " + (REC.err() || e).message, 6000); }
+}
+// older browsers without WebCodecs: MediaRecorder
+async function startRecLegacy() {
+  try { const a = await navigator.mediaDevices.getUserMedia({ audio: true }); audioTrack = a.getAudioTracks()[0]; } catch (e) { audioTrack = null; }
+  const types = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
+  const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)); if (!type) return msg("Recording not supported in this browser");
+  const [w, h] = outSize(true); filter(video, w, h, performance.now() / 1000);   // canvas at its final size before the stream starts
+  const out = cv.captureStream(S.fps); if (audioTrack) out.addTrack(audioTrack);
+  const chunks = []; rec = new MediaRecorder(out, { mimeType: type, videoBitsPerSecond: Math.round(w * h * S.fps * .2) });
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => keep(new Blob(chunks, { type: type.split(";")[0] }), `symbioze-${stamp()}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`);
+  rec.start(1000); recStart = performance.now(); $("shoot").classList.add("rec"); $("recTime").style.display = "";
+}
+function stopRecLegacy() { rec.stop(); rec = null; if (audioTrack) { audioTrack.stop(); audioTrack = null; } $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
 
 $("autoBtn").onclick = () => { S.autosave = !S.autosave; save(); $("autoBtn").classList.toggle("on", S.autosave); msg(S.autosave ? "Every shot saves to Gallery (Download album)" : "Auto-save off: use Save"); };
 $("importBtn").onclick = () => !rec && $("importFile").click();
