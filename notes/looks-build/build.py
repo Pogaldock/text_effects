@@ -8,7 +8,7 @@ def lut(name, tone=.85, shift=1.0, satmax=2.6):   # full strength: at .35/.55 ev
     rgb=np.stack([b,gg,r],-1).astype(np.float32)         # BGR for OpenCV
     lab=cv2.cvtColor(rgb.reshape(-1,1,3),cv2.COLOR_BGR2Lab).reshape(-1,3)
     L,A,B=lab[:,0],lab[:,1],lab[:,2]
-    Lr=np.interp(L,N['q'],R['q']); L2=L+(Lr-L)*tone        # tone curve: neutral phone distribution -> the refs'
+    Lr=np.interp(L,N['q'],R['q']); L2=L+(Lr-L)*tone*np.clip(1-(L-55)/40,.25,1)   # tone curve: phone -> refs'; whites keep most of their brightness (prints have paper white; some ref scans never reach it)
     centers=np.linspace(6.25,93.75,8)
     ra,rb,rs=fill(R['a']),fill(R['b']),fill(R['sd']); na,nb,ns=fill(N['a']),fill(N['b']),fill(N['sd'])
     sat=np.clip(np.interp(L2,centers,rs)/np.maximum(np.interp(L2,centers,ns),1),.7,satmax)
@@ -20,7 +20,7 @@ def lut(name, tone=.85, shift=1.0, satmax=2.6):   # full strength: at .35/.55 ev
     sat=1+(sat-1)*np.clip(1-Ch/55,.15,1)
     skin=np.clip(1-np.abs(hue-55)/30,0,1)*np.clip(1-(Ch-15)/35,0,1)*(L2>20)
     sat=sat*(1-skin)+np.minimum(sat,1.2)*skin
-    A2=A*sat+sa*np.clip((95-L2)/25,0,1); B2=B*sat+sb*np.clip((95-L2)/25,0,1)
+    A2=A*sat+sa*np.clip((82-L2)/27,0,1); B2=B*sat+sb*np.clip((82-L2)/27,0,1)   # the colour cast fades out before the whites (no dirty yellow whites)
     out=cv2.cvtColor(np.stack([L2,A2,B2],-1).astype(np.float32).reshape(-1,1,3),cv2.COLOR_Lab2BGR).reshape(32,32,32,3)  # [r][g][b]
     out=np.clip(out,0,1)
     img=np.zeros((32,1024,3),np.uint8)
