@@ -38,5 +38,21 @@ const DEPTH = (() => {
   }
   // depth (0 far .. 1 near) at a point given in 0..1 screen coordinates, top-left origin
   function at(x, y) { if (!last) return null; const i = Math.min(last.h - 1, Math.floor(y * last.h)) * last.w + Math.min(last.w - 1, Math.floor(x * last.w)); return last.data[i * last.ch] / 255; }
-  return { update, load, at, get tex() { return ready ? tex : null; }, get status() { return status; }, RawImage: null };
+  // ---- the Android app: the app runs the same model itself (on the phone's GPU, ~10-20 depth maps a second) on the whole camera
+  //      frame and keeps it as the texture "depth"; looks read it through crop(), the part of the frame on screen
+  let nCrop = null, nWant = 0;
+  const isNative = () => typeof NATIVE !== "undefined" && NATIVE;
+  function nativeFrame(cr, live) {   // called every frame a look needs depth
+    nCrop = live ? cr : null;
+    const now = performance.now(); if (live && now - nWant > 1000) { nWant = now; NATIVE.send({ type: "depthWant" }); }   // wakes the model in the app
+  }
+  function natAt(x, y) { const g = NATIVE.depth; if (!g || !nCrop) return null;
+    if (!g.bytes) { const b = atob(g.g); g.bytes = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) g.bytes[i] = b.charCodeAt(i); }
+    const fx = nCrop[0] + x * nCrop[2], fy = 1 - (nCrop[1] + (1 - y) * nCrop[3]);   // screen point -> whole camera frame (grid rows top-first)
+    return g.bytes[Math.min(31, Math.floor(fy * 32)) * 32 + Math.min(31, Math.floor(fx * 32))] / 255; }
+  return { update, load, nativeFrame,
+    at: (x, y) => isNative() ? natAt(x, y) : at(x, y),
+    get tex() { return isNative() ? (nCrop && NATIVE.depth ? { k: "depth" } : null) : ready ? tex : null; },
+    get crop() { return isNative() && nCrop ? nCrop : [0, 0, 1, 1]; },   // where on the depth map the picture on screen sits
+    get status() { return isNative() ? (NATIVE.depthStatus || "waking depth model…") + (NATIVE.depth ? " · " + NATIVE.depth.ms + " ms" : "") : status; }, RawImage: null };
 })();

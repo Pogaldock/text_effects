@@ -232,37 +232,37 @@ const OPT = (() => {
     //     Forward scatter: farther things also go softer.
     if (C.water > 0) {
       const D = typeof DEPTH !== "undefined" ? DEPTH.tex : null, fb = E.blur(L, 7 * sc, null, .5);
-      L = E.run(`uniform sampler2D uD,uFb; uniform float uW,uDown,uMurk,uHasD; void main(){
-          float v=uHasD>.5?texture(uD,vUv).r:.45; float d=.12+uW*1.6*(1./(v*.92+.08)-1.);   // metres of water: the nearest thing ~10 cm from the lens
+      L = E.run(`uniform sampler2D uD,uFb; uniform float uW,uDown,uMurk,uHasD; uniform vec4 uDc; void main(){
+          float v=uHasD>.5?texture(uD,uDc.xy+vUv*uDc.zw).r:.45; float d=.12+uW*1.6*(1./(v*.92+.08)-1.);   // metres of water: the nearest thing ~10 cm from the lens
           vec3 beta=vec3(.42,.075,.11)*(.6+uMurk*.4);                                  // coastal water: red goes first, then blue, green carries
           vec3 down=exp(-beta*uDown*2.);                                               // sunlight already filtered on its way down
           vec3 e=mix(texture(uA,vUv).rgb,texture(uFb,vUv).rgb,1.-exp(-.12*d*uMurk));  // forward scatter: softer with distance
           vec3 Binf=vec3(.012,.085,.08)*down*(.5+uMurk*.7);                            // the water's own glow (backscatter at infinity)
           o=vec4(e*down*exp(-beta*d)+Binf*(1.-exp(-beta*1.6*d*uMurk)),1.); }`,
-        { uA: L, uD: D, uFb: fb, uHasD: D ? 1 : 0, uW: C.water * k, uDown: C.waterDown || 0, uMurk: C.waterMurk ?? 1 });
+        { uA: L, uD: D, uDc: DEPTH.crop, uFb: fb, uHasD: D ? 1 : 0, uW: C.water * k, uDown: C.waterDown || 0, uMurk: C.waterMurk ?? 1 });
     }
     // 3a'. depth (live estimate): an on-camera flash whose light falls off with the square of distance, and a real focal
     //      plane: every point is blurred by how far it sits from the distance you focused on (tap to choose)
     if (C.flashPow > 0 || C.dof > 0) {
-      // no live depth (the app does not run the depth estimator yet): a stand-in where the middle of the frame, where the
+      // no live depth yet (model still loading, or a photo import): a stand-in where the middle of the frame, where the
       // subject usually is, is near, the ground at the bottom is near and the top (sky, distance) is far. Enough for the flash to light the subject and leave the
       // background dark, and for the focus to hold the middle and let the rest go soft.
-      const real = typeof DEPTH !== "undefined" && DEPTH.tex;
+      const real = typeof DEPTH !== "undefined" && DEPTH.tex, Dc = real ? DEPTH.crop : [0, 0, 1, 1];   // Dc: where the picture sits on the depth map
       const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); float sub=1.-.6*smoothstep(.15,.75,length(p)); float ground=clamp(1.08-vUv.y*1.15,0.,1.);   // subject bump + ground plane: bottom near, top far (sky)
           o=vec4(vec3(max(sub*mix(.55,1.,ground),ground)),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
-      if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,vUv).r;
+      if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; uniform vec4 uDc; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,uDc.xy+vUv*uDc.zw).r;
           float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08); alb=mix(vec3(dot(alb,vec3(.3,.59,.11))),alb,.6); alb=alb/max(1.,max(alb.r,max(alb.g,alb.b)));   // a surface reflects at most all the light in each colour   // surface colour, from what the ambient light shows (dark colours are uncertain: held back)
           float surf=1.-smoothstep(.45,.9,dot(e0,vec3(.3,.59,.11)));   // sky, lamps and screens give off light: they bounce no flash back
           vec3 f=e+alb*surf*uFp/(dist*dist)*vec3(.95,.98,1.04); float lf=dot(f,vec3(.3,.59,.11));   // flash-blown skin goes toward white, as on film
-          float mx=max(f.r,max(f.g,f.b)); o=vec4(mix(f,vec3(lf*1.15),smoothstep(.55,1.5,mx)),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
+          float mx=max(f.r,max(f.g,f.b)); o=vec4(mix(f,vec3(lf*1.15),smoothstep(.55,1.5,mx)),1.); }`, { uA: L, uD: D, uDc: Dc, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
       if (D && C.dof > 0) {
         const rmax = C.dof * 34 * sc * k, fAt = !real ? 1 : C.focusAt >= 0 ? C.focusAt : (DEPTH.at(.5, .5) ?? .6);   // focus -1 = auto: whatever is in the centre
-        const bl = E.run(`uniform sampler2D uD; uniform float uR,uF; void main(){ float c=clamp(abs(texture(uD,vUv).r-uF)*2.2,0.,1.); vec3 acc=vec3(0); float ws=0.;
+        const bl = E.run(`uniform sampler2D uD; uniform float uR,uF; uniform vec4 uDc; void main(){ float c=clamp(abs(texture(uD,uDc.xy+vUv*uDc.zw).r-uF)*2.2,0.,1.); vec3 acc=vec3(0); float ws=0.;
             for(int i=0;i<36;i++){ float fi=float(i)+.5; float rr=sqrt(fi/36.); float a=fi*2.39996; vec2 o2=vec2(cos(a),sin(a))*rr*c*uR/uRes;
-              float cs=clamp(abs(texture(uD,vUv+o2).r-uF)*2.2,0.,1.); float w=cs>=c*rr*.8?1.:.25;     // samples sharper than this blur may not bleed in
-              acc+=texture(uA,vUv+o2).rgb*w; ws+=w; } o=vec4(acc/ws,1.); }`, { uA: L, uD: D, uR: rmax * .5, uF: fAt }, "tmp", .5);
-        L = E.run(`uniform sampler2D uBl,uD; uniform float uF; void main(){ float c=clamp(abs(texture(uD,vUv).r-uF)*2.2,0.,1.);
-            o=vec4(mix(texture(uA,vUv).rgb,texture(uBl,vUv).rgb,smoothstep(.02,.25,c)),1.); }`, { uA: L, uBl: bl, uD: D, uF: fAt });
+              float cs=clamp(abs(texture(uD,uDc.xy+(vUv+o2)*uDc.zw).r-uF)*2.2,0.,1.); float w=cs>=c*rr*.8?1.:.25;     // samples sharper than this blur may not bleed in
+              acc+=texture(uA,vUv+o2).rgb*w; ws+=w; } o=vec4(acc/ws,1.); }`, { uA: L, uD: D, uDc: Dc, uR: rmax * .5, uF: fAt }, "tmp", .5);
+        L = E.run(`uniform sampler2D uBl,uD; uniform float uF; uniform vec4 uDc; void main(){ float c=clamp(abs(texture(uD,uDc.xy+vUv*uDc.zw).r-uF)*2.2,0.,1.);
+            o=vec4(mix(texture(uA,vUv).rgb,texture(uBl,vUv).rgb,smoothstep(.02,.25,c)),1.); }`, { uA: L, uBl: bl, uD: D, uDc: Dc, uF: fAt });
       }
     }
     // 3a. defocus: the lens focused somewhere else; each point spreads into a disc (circle of confusion), bright points become bokeh balls

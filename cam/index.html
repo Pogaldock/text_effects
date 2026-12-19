@@ -164,7 +164,8 @@ function filter(src, w, h, t, k = 1) {
   OPT.gain = importing ? 1 : METER.update();
   OPT.zoom = importing ? 1 : (Z.target || 1);
   { const x = NATIVE && NATIVE.expo; OPT.sceneEV = (!importing && x && x.iso > 0 && x.t > 0) ? Math.log2(1.7 * 1.7 / x.t * 100 / x.iso) : null; }   // EV100: daylight ~13, a room ~7, a night street ~3   // the fisheye needs the phone's own field of view
-  const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0) && src === video && !NATIVE) DEPTH.update(E, video, cr);
+  const kit = KIT.current(), wantD = kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0);
+  if (NATIVE) DEPTH.nativeFrame(cr, !!wantD && !importing); else if (wantD && src === video) DEPTH.update(E, video, cr);
   // strength: 0 = the plain phone picture, 1 = the full camera model, above 1 = every stage pushed further
   // full strength: the camera model's last pass draws straight to the screen (one full-size pass fewer)
   if (kit && S.amount >= .999) { OPT.render(E, res, kit, S.amount, t, null); return; }
