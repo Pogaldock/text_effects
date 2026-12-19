@@ -421,12 +421,13 @@ const OPT = (() => {
           float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.)*smoothstep(-.02,.05,(c.g-c.b*.9)/lum);   // chlorophyll signature
           float veg=smoothstep(.02,.2,chl), sky=smoothstep(.08,.35,(c.b-c.r)/(c.b+c.r+.01));
           float warm=smoothstep(.1,.5,(c.r-c.g)/(c.r+c.g+.01));            // iron-oxide reds (brick, earth, rust) reflect strongly in infrared
-          float skin=smoothstep(.03,.12,(c.r-c.g)/(c.r+c.g+.01))*smoothstep(-.01,.08,(c.g-c.b)/(c.g+c.b+.01))*(1.-veg);   // skin reflects ~1.3x its red in near-infrared: on the film it goes pale, never olive
+          float skin=smoothstep(.12,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.1,.22,abs(c.g-c.b)/(c.g+c.b+.01)))*(1.-veg);   // skin: red well above green, green and blue about equal (hair and brick have green clearly above blue)   // skin reflects ~1.3x its red in near-infrared: on the film it goes pale, never olive
           float nir=c.r*(1.+.35*warm+.35*skin)*mix(1.,.3,sky)+veg*c.g*uVeg;           // a grey stays grey (infrared ~ red for neutral surfaces)
           vec3 f=vec3(nir,c.r,c.g);                                              // IR -> red, red -> green, green -> blue
           f=f/(1.+f*.2)*1.2; vec3 s=enc(clamp(f,0.,1.));
           s=s*s*(3.-2.*s)*.35+s*.65;                                            // slide film: steep, saturated
-          float m=dot(s,vec3(.3,.59,.11)); s=clamp(mix(vec3(m),s,1.25),0.,1.);
+          float m=dot(s,vec3(.3,.59,.11)); s=clamp(mix(vec3(m),s,mix(1.25,.45,skin)),0.,1.);   // skin prints pale and waxy (strong near-infrared, little dye): no saturated yellow faces
+          s=mix(s,s*.85+.15,skin*.5);
           o=vec4(s,1.); }`, { uA: L, uVeg: 3.5 * (C.veg ?? 1), uInv: curveInv(E), uCmax: CMAX });
     } else if (C.sensor === "analog") {
       // analog FPV link, simulated as the real signal chain and fitted to DVR footage (see notes/LEARNINGS.md, "analog"):
