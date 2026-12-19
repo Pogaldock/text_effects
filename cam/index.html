@@ -114,9 +114,14 @@ function finFor(preset, amount) {
 }
 
 // one camera frame (or photo) through the finish, drawn to the canvas at w x h
-function filter(src, w, h, t) {
-  if (E.w !== w || E.h !== h) { E.w = w; E.h = h; cv.width = w; cv.height = h; E.dropPool(); } // no text/sdf layers: the finish only needs the pool
-  E.transparent = false; E.scale = Math.min(w, h) / 1080; E.time = t; E.freeAll();
+// k: internal render scale. The camera model can run below the output size (it is soft optics anyway) and the last pass
+// scales it to the full output; used while recording so heavy cameras keep 30 fps (measured on the S25 Ultra: 28-53 ms
+// per frame at full 1080p, the budget is 33 ms)
+function filter(src, w, h, t, k = 1) {
+  const iw = Math.round(w * k / 2) * 2, ih = Math.round(h * k / 2) * 2;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  if (E.w !== iw || E.h !== ih) { E.w = iw; E.h = ih; E.dropPool(); } // no text/sdf layers: the finish only needs the pool
+  E.transparent = false; E.scale = Math.min(iw, ih) / 1080; E.time = t; E.freeAll();
   const fin = finFor(S.preset, S.amount); E.finish = fin;
   const gl = E.gl;
   if (!tex) tex = gl.createTexture();
@@ -163,7 +168,7 @@ function loop() {
   loop.t = performance.now(); zoomTick();
   if (video.readyState >= 2 && !importing) {
     const [w, h] = outSize(), t0 = performance.now();
-    filter(video, w, h, t0 / 1000); if (REC.on) recFrame();
+    filter(video, w, h, t0 / 1000, REC.on ? REC.k : 1); if (REC.on) { recFrame(); recPace(t0); }
     if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
@@ -458,9 +463,17 @@ async function startRec() {
     reader = new MediaStreamTrackProcessor({ track: mic }).readable.getReader();
     (async () => { for (;;) { const { value, done } = await reader.read(); if (done || !REC.on) { value && value.close(); break; } aenc.encode(value); value.close(); } })();
   }
-  Object.assign(REC, { on: true, codec, muxer, venc, aenc, reader, mic, w, h, fps, t0: performance.now(), n: 0, dropped: 0, err: () => err });
+  Object.assign(REC, { on: true, k: 1, kT: 0, lastT: 0, ft: 0, codec, muxer, venc, aenc, reader, mic, w, h, fps, t0: performance.now(), n: 0, dropped: 0, err: () => err });
   rec = REC; recStart = REC.t0;
   $("shoot").classList.add("rec"); $("recTime").style.display = "";
+}
+// recording pace: if frames come slower than the video's frame rate, render the camera model a bit smaller (never below
+// 60%), and back up when there is room. Changes at most every 1.5 s so the picture doesn't pump.
+function recPace(t0) {
+  const dt = t0 - (REC.lastT || t0); REC.lastT = t0; if (!dt) return; REC.ft = (REC.ft || dt) * .9 + dt * .1;
+  const budget = 1000 / REC.fps; if (t0 - (REC.kT || 0) < 1500) return;
+  if (REC.ft > budget * 1.08 && REC.k > .6) { REC.k = Math.round((REC.k - .1) * 10) / 10; REC.kT = t0; }
+  else if (REC.ft < budget * .8 && REC.k < 1) { REC.k = Math.round((REC.k + .1) * 10) / 10; REC.kT = t0; }
 }
 // called after every rendered frame while recording: the canvas is already at the recording size
 function recFrame() {
@@ -478,7 +491,7 @@ async function stopRec() {
     await REC.venc.flush(); if (REC.aenc) await REC.aenc.flush(); REC.muxer.finalize();
     const blob = new Blob([REC.muxer.target.buffer], { type: "video/mp4" }); REC.venc.close(); if (REC.aenc) REC.aenc.close();
     const secs = ((performance.now() - REC.t0) / 1000).toFixed(1);
-    try { const L = JSON.parse(localStorage.getItem("camlog") || "[]"); L.push({ when: new Date().toISOString(), secs: +secs, frames: REC.n, dropped: REC.dropped, fps: +(REC.n / secs).toFixed(1), size: [REC.w, REC.h], codec: REC.codec, preset: S.preset, mb: +(blob.size / 1e6).toFixed(1) });
+    try { const L = JSON.parse(localStorage.getItem("camlog") || "[]"); L.push({ when: new Date().toISOString(), secs: +secs, frames: REC.n, dropped: REC.dropped, fps: +(REC.n / secs).toFixed(1), renderScale: REC.k, size: [REC.w, REC.h], codec: REC.codec, preset: S.preset, mb: +(blob.size / 1e6).toFixed(1) });
       localStorage.setItem("camlog", JSON.stringify(L.slice(-30))); } catch (e) {}
     keep(blob, `symbioze-${stamp()}.mp4`); msg((S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save") + ` (${secs} s, ${REC.n} frames)`, 4000);
   } catch (e) { msg("Video failed: " + (REC.err() || e).message, 6000); }
@@ -534,7 +547,7 @@ document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.k
 
 $("go").onclick = async () => {
   try {
-    E = new Engine(cv); OPT.preload(E); if (!OPT.CAMS[S.preset] && !(S.mine || {})[S.preset]) S.preset = "Sunlit film"; if (!S.kit) KIT.load(S.preset);
+    E = new Engine(cv); OPT.preload(E); METER.curve = OPT.CURVE;   // the meter reads light with the same measured curve if (!OPT.CAMS[S.preset] && !(S.mine || {})[S.preset]) S.preset = "Sunlit film"; if (!S.kit) KIT.load(S.preset);
     renderPresets(); renderAspects(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";

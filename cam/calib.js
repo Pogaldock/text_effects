@@ -121,10 +121,19 @@ const CALIB = (() => {
 
   // ---------- noise: same pixels over 24 frames ----------
   async function noise(files, base, frac0, frac1) {
-    const c = capsOf(track), a = settings(), out = { locked: false };
-    if ((c.exposureMode || []).includes("manual") && a.exposureTime) { await track.applyConstraints({ advanced: [{ exposureMode: "manual", exposureTime: a.exposureTime, ...(a.iso ? { iso: a.iso } : {}) }] }).then(() => out.locked = true).catch(() => {}); await sleep(700); }
-    out.settings = settings();
+    const c = capsOf(track), out = { locked: false };
     const vw = video.videoWidth, vh = video.videoHeight, N = 96, crop = [(vw - N) >> 1, (vh - N) >> 1, N, N], F = 24;
+    // lock a manual exposure that puts the centre crop mid-grey (the auto values the phone reports are not reliable)
+    if ((c.exposureMode || []).includes("manual") && c.exposureTime) {
+      let t = 100, iso = c.iso ? Math.min(c.iso.max, Math.max(c.iso.min, 200)) : undefined;
+      for (let i = 0; i < 7; i++) {
+        await track.applyConstraints({ advanced: [{ exposureMode: "manual", exposureTime: t, ...(iso ? { iso } : {}) }] }).catch(() => {}); await sleep(600); await nextFrame();
+        const { x } = draw(video, N, N, ...crop), d = x.getImageData(0, 0, N, N).data; let m = 0; for (let k = 1; k < d.length; k += 4) m += d[k]; m /= N * N;
+        out.lockMean = Math.round(m); if (m > 90 && m < 150) { out.locked = true; break; }
+        t = Math.min(c.exposureTime.max, Math.max(c.exposureTime.min, t * Math.pow(120 / Math.max(m, 4), 1.6)));
+      }
+    }
+    out.settings = settings();
     const sum = new Float64Array(N * N * 3), sq = new Float64Array(N * N * 3); let lastD = null;
     for (let f = 0; f < F; f++) {
       step(frac0 + (frac1 - frac0) * f / F, `Noise: frame ${f + 1} of ${F}. Keep the phone still`);

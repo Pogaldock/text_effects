@@ -189,3 +189,14 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Lessons: (1) measure the layout extents FIRST (rows/box/spans) before tuning motion: the layout fix was the biggest jump again.
   (2) Test structurally different hypotheses as switchable modes and let the score pick (roll vs flat scroll: +.08 at once).
   (3) Zoom to 3x on a single row over consecutive frames before modelling; spread samples misled me twice.
+
+## Camera calibration (S25 Ultra, 2026-12-19)
+- First guess: phone picture ~ 2.2 gamma, near-white = light source, boost it. Measured: Samsung's tone curve squeezes 2-3 stops
+  into the top ~30 codes (code 224 = 0.45x code 250; mid grey = code 128). Using the measured curve gives lamps/sky their real
+  energy without guesswork; only truly clipped small spots still get an estimate (white walls/text are NOT lights).
+- Glow/glare as energy-conserving scatter (a few % of every pixel's light), not mix-with-blur: darks stay deep, only bright lights glow.
+- Film grain is not photon counting: dye clouds ~2.2 px at 1080 (lattice noise, blended), strongest in midtones. Photon counting
+  stays for the sensor-noise cameras (hand, ghost). Judge grain at the phone's real output size, never on 432 px test renders.
+- Diffraction spikes from streak passes must have contiguous coverage (x3 steps, 7 taps) or they bead into dots.
+- Manual shutter/ISO ARE honoured on the S25 Ultra via Chrome; exposure compensation too. Hardware zoom 1-8x, ~200 ms to apply.
+- Speed: camera models cost 28-53 ms/frame at 1080 output; recording renders the model at an adaptive scale (>=0.6).

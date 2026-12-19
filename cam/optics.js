@@ -7,30 +7,30 @@
 "use strict";
 const OPT = (() => {
   const CAMS = {
-    "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 22, share: 0.75, leak: .25 },
-    "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [1, 0], photons: 36, share: 0.25, smear: 1 },
-    "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 30, share: 0.8 },
-    "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1, 0], photons: 20, share: 0.8 },
-    "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.85 },
-    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.85 },
+    "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
+    "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
+    "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 90, share: 0.8 },
+    "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1, 0], photons: 70, share: 0.8 },
+    "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 140, share: 0.85 },
+    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 140, share: 0.85 },
     // from his refs: sunlit film scans (sprinklers, field, wet hair), saturated, warm highlights, teal shadows
-    "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 28, share: 0.8 },
+    "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: 0.8 },
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
-    "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 28, share: 0.8, shutter: .45, flash: .3 },
+    "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: 0.8, shutter: .45, flash: .3 },
     // the blue hand: lens far out of focus, ~5 photons per pixel caught (fitted to the ref's noise), channels partly sharing photons
-    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, ev: -.6, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 5, share: .8 },
+    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, ev: -.6, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [.45, 0], photons: 5, share: .8 },
     // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
-    "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .15, ev: -1.6, hdr: 4, glare: .2, halo: .1, star: null, sensor: "film", lut: null, grain: [1, 0], photons: 5, share: 1, mono: true, shutter: .3 },
+    "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .15, ev: -1.6, hdr: 4, glare: .2, halo: .1, star: null, sensor: "film", lut: null, grain: [.45, 0], photons: 5, share: 1, mono: true, shutter: .3 },
     // the LOL / iris pictures: a photo of a screen, RGB subpixels beating against the camera's own pixel grid
-    "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [1, 0], photons: 48, share: 0.6 },
+    "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [.45, 0], photons: 48, share: 0.6 },
     // the wet hair / lake refs: the sun's reflection on water is thousands of tiny, extremely bright points; with real
     // light energy each one blooms through the slightly defocused lens into a disc and throws short diffraction spikes
-    "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 30, share: .8 },
+    "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: .8 },
     // the night church: a direct flash in the dark, near things blown bright, the light dying off with distance (AI depth)
     "Night flash": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, flashPow: 1.6, ambient: -2.5, hdr: 10, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 14, share: .8 },
     // the blossom / forest refs: a lens with a real focal plane, the background melting by distance (AI depth)
-    "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 34, share: .8 },
-    "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 14, share: 0.8 },
+    "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 120, share: .8 },
+    "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.8 },
   };
   const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
   // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
@@ -110,6 +110,13 @@ const OPT = (() => {
   const unflat = f => ({ lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
+  // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
+  // light, code 128 = mid grey. Fitted from shutter and ISO sweeps (Debevec-Malik). Samsung squeezes 2-3 stops of highlight
+  // into the top ~30 codes, so the real light in lamps, sky and white petals is far brighter than a 2.2 gamma says.
+  const CURVE = [0.0083722,0.0086509,0.0089388,0.0092364,0.0095438,0.0098615,0.01019,0.010529,0.010879,0.011241,0.011616,0.012002,0.012402,0.012814,0.013241,0.013682,0.014137,0.014608,0.015094,0.015596,0.016115,0.016652,0.017206,0.017779,0.01837,0.018982,0.019613,0.020265,0.020938,0.021632,0.022347,0.023082,0.023837,0.024612,0.025405,0.026217,0.027047,0.027895,0.028759,0.029641,0.030539,0.031453,0.032382,0.033327,0.034286,0.03526,0.036248,0.037253,0.038274,0.039311,0.040367,0.041441,0.042532,0.043641,0.044767,0.045912,0.047075,0.048259,0.049463,0.050688,0.051936,0.053205,0.054497,0.055812,0.057149,0.058508,0.059889,0.061291,0.062715,0.064161,0.065626,0.06711,0.068612,0.070132,0.071668,0.073221,0.074791,0.07638,0.077988,0.079618,0.081267,0.082936,0.084624,0.086331,0.088057,0.089804,0.091573,0.093364,0.095181,0.097025,0.0989,0.10081,0.10275,0.10473,0.10673,0.10877,0.11084,0.11293,0.11505,0.11718,0.11934,0.1215,0.12368,0.12587,0.12806,0.13025,0.13242,0.13459,0.13672,0.13884,0.14094,0.14302,0.14509,0.14715,0.14919,0.15123,0.15327,0.15532,0.15738,0.15947,0.16158,0.16372,0.1659,0.16813,0.1704,0.17272,0.17509,0.17752,0.18,0.18253,0.18512,0.18777,0.19047,0.19324,0.19606,0.19895,0.20189,0.2049,0.20798,0.21112,0.21432,0.21757,0.22089,0.22426,0.22769,0.23119,0.23476,0.23837,0.24205,0.24576,0.24952,0.25331,0.25713,0.26097,0.26483,0.2687,0.27258,0.27646,0.28034,0.28422,0.2881,0.29198,0.29585,0.29972,0.30359,0.30747,0.31137,0.31528,0.31922,0.32319,0.32721,0.33129,0.33545,0.33969,0.34404,0.3485,0.3531,0.35784,0.36275,0.36786,0.37318,0.3787,0.38445,0.39042,0.39664,0.4031,0.40982,0.4168,0.42405,0.43155,0.43927,0.44721,0.45538,0.4638,0.47247,0.48135,0.49045,0.49977,0.50933,0.51912,0.52917,0.53948,0.55008,0.56095,0.57205,0.58336,0.59483,0.60646,0.61825,0.63018,0.64223,0.6544,0.66663,0.67901,0.69157,0.70433,0.7173,0.73056,0.74422,0.75841,0.7732,0.78865,0.80493,0.82213,0.84036,0.85968,0.88031,0.90242,0.92599,0.95101,0.97747,1.0052,1.0338,1.0629,1.0923,1.122,1.1522,1.1831,1.2149,1.2478,1.282,1.3179,1.356,1.3965,1.4395,1.4863,1.538,1.5974,1.668,1.755,1.8657,2.0095,2.2007,2.4616,2.8269,3.3385];
+  let curveTex = null;
+  function curve(E) { if (curveTex) return curveTex; const gl = E.gl; curveTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, curveTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 256, 1, 0, gl.RED, gl.FLOAT, new Float32Array(CURVE)); E.params(gl.TEXTURE_2D, false); return curveTex; }
   function render(E, src, which, amount, t) {
     const C = typeof which === "string" ? CAMS[which] : unflat(which), sc = E.scale, k = amount;
     // 1. lens: each colour focuses at a slightly different size, barrel distortion, light falls off to the corners
@@ -125,8 +132,17 @@ const OPT = (() => {
     // 3. scene light: back to linear, clipped lights get back the energy the phone threw away
     // the camera is told to expose darker (OPT.gain = how many times darker) so lights are not clipped; here that light is
     // brought back, so a lamp really carries more energy than a white wall. Whatever is still clipped gets the estimate.
-    let L = E.run(`uniform float uHdr,uGain; void main(){ vec3 s=texture(uA,vUv).rgb; vec3 l=pow(s,vec3(2.2))*uGain; float y=dot(s,vec3(.3,.59,.11));
-        float hi=pow(clamp((y-.82)/.18,0.,1.),2.); o=vec4(l*(1.+hi*uHdr),1.); }`, { uA: x, uHdr: C.hdr * k, uGain: OPT.gain || 1 });
+    // Which clipped pixels are lights? A small clipped spot with darker surroundings (lamp, sun, glint, sky through leaves)
+    // really was far brighter than white; a large clipped area (white wall, overexposed sky) was only a little past it.
+    // So: clip mask -> how much of the neighbourhood is clipped -> energy given back in proportion to how small the spot is.
+    const cm = E.run(`void main(){ vec3 s=texture(uA,vUv).rgb; o=vec4(vec3(smoothstep(.97,.995,max(s.r,max(s.g,s.b)))),1.); }`, { uA: x }, "tmp", .25);
+    const area = E.blur(cm, 14 * sc, null, .25);
+    let L = E.run(`uniform sampler2D uAr,uCv; uniform float uHdr,uGain;
+        float cv(float v){ float f=clamp(v,0.,1.)*255.; int i=int(f); float a=texelFetch(uCv,ivec2(i,0),0).r, b=texelFetch(uCv,ivec2(min(i+1,255),0),0).r; return mix(a,b,fract(f)); }
+        void main(){ vec3 s=texture(uA,vUv).rgb; vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b))*uGain;
+        float c=smoothstep(.97,.995,max(s.r,max(s.g,s.b))); float ar=texture(uAr,vUv).r;   // c: truly clipped, past the end of the measured curve
+        float small=1.-smoothstep(.05,.3,ar);                      // 1 = a spot, 0 = a big blown area
+        o=vec4(l*(1.+c*(uHdr*small*small*small+.3)),1.); }`, { uA: x, uAr: area, uCv: curve(E), uHdr: C.hdr * k * .3, uGain: OPT.gain || 1 });
     // 3a'. depth (live estimate): an on-camera flash whose light falls off with the square of distance, and a real focal
     //      plane: every point is blurred by how far it sits from the distance you focused on (tap to choose)
     if ((C.flashPow > 0 || C.dof > 0) && typeof DEPTH !== "undefined") {
@@ -157,9 +173,12 @@ const OPT = (() => {
     if (C.glare > 0 || C.halo > 0) {
       const g1 = E.blur(L, 6 * sc, null, .5), g2 = E.blur(L, 24 * sc, null, .25), g3 = E.blur(L, 70 * sc, null, .125), h1 = E.blur(L, 9 * sc, null, .5), h2 = E.blur(L, 26 * sc, null, .25);
       L = E.run(`uniform sampler2D uG1,uG2,uG3,uH1,uH2; uniform float uGl,uHa; void main(){ vec3 e=texture(uA,vUv).rgb;
-          vec3 gl=texture(uG1,vUv).rgb*.5+texture(uG2,vUv).rgb*.3+texture(uG3,vUv).rgb*.2; e=mix(e,gl,uGl);
-          vec3 ha=texture(uH1,vUv).rgb*.6+texture(uH2,vUv).rgb*.4; e=mix(e,ha*1.05,uHa); o=vec4(e,1.); }`,
-        { uA: L, uG1: g1, uG2: g2, uG3: g3, uH1: h1, uH2: h2, uGl: C.glare * k, uHa: C.halo * k });
+          // energy-conserving: a fraction of every pixel's light leaves its place and lands in the long tail (glare) or the
+          // halo around the sharp core (soft-focus lens). Real glass scatters a few percent, so only bright lights visibly glow.
+          vec3 gl=texture(uG1,vUv).rgb*.5+texture(uG2,vUv).rgb*.3+texture(uG3,vUv).rgb*.2;
+          vec3 ha=texture(uH1,vUv).rgb*.6+texture(uH2,vUv).rgb*.4;
+          o=vec4(e*(1.-uGl-uHa)+gl*uGl+ha*uHa,1.); }`,
+        { uA: L, uG1: g1, uG2: g2, uG3: g3, uH1: h1, uH2: h2, uGl: Math.min(.5, C.glare * k * .22), uHa: Math.min(.45, C.halo * k * .5) });
     }
     // 5. aperture diffraction, as a real convolution: every pixel's light energy spreads along the spike directions set by the
     //    blade count, falling off like the real pattern (~1/distance) and spreading wider for red than blue. No sprites: a
@@ -167,16 +186,16 @@ const OPT = (() => {
     if (C.star && C.star[1] > 0) {
       const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = E.w * E.h > 1.2e6 ? .5 : .35;
       const clip = E.blur(E.run(`void main(){ o=vec4(vec3(step(1.3,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: L }, "tmp", .25), 36 * sc, null, .25);
-      const H = E.run(`uniform sampler2D uClip; uniform float uThr; void main(){ float area=texture(uClip,vUv).r; vec3 e=texture(uA,vUv).rgb; float l=dot(e,vec3(.3,.59,.11)); float x=max(l-uThr,0.)*clamp(1.-(area-.12)*3.,0.,1.); o=vec4(e/max(l,1e-3)*x*x/(1.+x*.05),1.); }`, { uA: L, uClip: clip, uThr: 1.4 }, "tmp", q);   // only real light sources (recovered energy above white) radiate
+      const H = E.run(`uniform sampler2D uClip; uniform float uThr; void main(){ float area=texture(uClip,vUv).r; vec3 e=texture(uA,vUv).rgb; float l=dot(e,vec3(.3,.59,.11)); float x=max(l-uThr,0.)*clamp(1.-(area-.12)*3.,0.,1.); o=vec4(e/max(l,1e-3)*x*x/(1.+x*.05),1.); }`, { uA: L, uClip: clip, uThr: 2.5 }, "tmp", q);   // only real light sources (recovered energy above white) radiate
       const len = C.star[2] / 1080 * E.h * q;   // spike length in quarter-res texels
       let sum = null;
       for (let d = 0; d < dirs; d++) {
         const ang = d * Math.PI / dirs + .35, dir = [Math.cos(ang), Math.sin(ang)];
         let st = H, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
-        for (const step of [1, 4, 16, 64]) {    // 4 passes of 7 taps: one streak of ~±80 texels, falloff built up pass by pass
-          if (step * 3 > len * 2) break;
+        for (const step of [1, 3, 9, 27, 81]) {    // passes of 7 taps, each 3x longer than the last: one continuous streak, no gaps
+          if (step * 2 > len) break;
           st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
-              for(int i=-2;i<=2;i++){ float fi=float(i)*1.5; float w=1./(1.+abs(fi)*1.6);
+              for(int i=-3;i<=3;i++){ float fi=float(i); float w=1./(1.+abs(fi)*1.1);
                 vec2 o2=uD*fi*uS/uRes; acc.r+=texture(uA,vUv+o2*1.1).r*w; acc.g+=texture(uA,vUv+o2).g*w; acc.b+=texture(uA,vUv+o2*.88).b*w; ws+=w; }
               o=vec4(acc/ws,1.); }`, { uA: st, uD: dir, uS: step }, "tmp", q);
           line = line ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: line, uB: st }, "tmp", q) : st;
@@ -243,19 +262,27 @@ const OPT = (() => {
           o=vec4(f,1.); }`, { uA: L, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
     }
     if (C.photons > 0) {
-      y = E.run(`uniform float uN,uShare,uMono,uT,uEv; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+      y = E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         void main(){ vec3 c=clamp(texture(uA,vUv).rgb,0.,1.); if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0);
           vec2 q=gl_FragCoord.xy;
           if(uN<=12.){ for(int i=0;i<12;i++){ if(float(i)>=uN) break; float fi=float(i);      // few photons: count every one
               float s=h3(vec3(q,fi+uT*64.)); vec3 own=vec3(h3(vec3(q,fi+uT*64.+.31)),h3(vec3(q,fi+uT*64.+.57)),h3(vec3(q,fi+uT*64.+.83)));
               vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); } }
           else {   // many photons: the count follows the same binomial statistics, drawn in one go (mean n p, spread sqrt(n p (1-p)))
-            vec2 u1=vec2(h3(vec3(q,uT*7.1)),h3(vec3(q,uT*7.1+.5))); float gs=sqrt(-2.*log(max(u1.x,1e-6)))*cos(6.2831*u1.y);
-            vec3 u2=vec3(h3(vec3(q,uT*3.3+.2)),h3(vec3(q,uT*3.3+.4)),h3(vec3(q,uT*3.3+.6))), u3=vec3(h3(vec3(q,uT*5.7+.1)),h3(vec3(q,uT*5.7+.3)),h3(vec3(q,uT*5.7+.7)));
-            vec3 go=sqrt(-2.*log(max(u2,1e-6)))*cos(6.2831*u3);
-            vec3 g=gs*sqrt(uShare)+go*sqrt(1.-uShare);
-            hits=clamp(floor(uN*p+g*sqrt(uN*p*(1.-p))+.5),0.,uN); }   // whole photons only
-          o=vec4(pow(hits/uN,vec3(1./2.2)),1.); }`, { uA: y, uN: Math.max(1, Math.round(C.photons)), uShare: C.share ?? .8, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT: Math.floor(t * 30) % 211 });
+            // film: the randomness lives in dye clouds about uGs pixels wide, not in single pixels. Random values are drawn on a
+            // lattice of cloud cells and blended between neighbours (clouds overlap), so grain clumps like film instead of
+            // single-pixel speckle; the blend lowers the spread, which is given back (x1.5) so the strength stays measured.
+            vec2 gq=q/uGs; vec2 cq=floor(gq), fq=fract(gq); fq=fq*fq*(3.-2.*fq); vec3 g=vec3(0);
+            for(int j=0;j<2;j++) for(int i=0;i<2;i++){ vec2 cc=cq+vec2(i,j); float w=(i==0?1.-fq.x:fq.x)*(j==0?1.-fq.y:fq.y);
+              vec2 u1=vec2(h3(vec3(cc,uT*7.1)),h3(vec3(cc,uT*7.1+.5))); float gs=sqrt(-2.*log(max(u1.x,1e-6)))*cos(6.2831*u1.y);
+              vec3 u2=vec3(h3(vec3(cc,uT*3.3+.2)),h3(vec3(cc,uT*3.3+.4)),h3(vec3(cc,uT*3.3+.6))), u3=vec3(h3(vec3(cc,uT*5.7+.1)),h3(vec3(cc,uT*5.7+.3)),h3(vec3(cc,uT*5.7+.7)));
+              vec3 go=sqrt(-2.*log(max(u2,1e-6)))*cos(6.2831*u3);
+              g+=(gs*sqrt(uShare)+go*sqrt(1.-uShare))*w; }
+            if(uGs>1.05) g*=1.2;
+            if(uGs>1.05){ // film: grain lives in density, strongest in the midtones (shadows on the print stay clean)
+              vec3 sd=pow(p,vec3(1./2.2)); o=vec4(clamp(sd+g*sqrt(sd*(1.-sd)/uN)*.65,0.,1.),1.); return; }
+            hits=clamp(floor(uN*p+g*sqrt(uN*p*(1.-p))+.5),0.,uN); }   // sensor: whole photons only
+          o=vec4(pow(hits/uN,vec3(1./2.2)),1.); }`, { uA: y, uGs: Math.max(1, (C.grain ? C.grain[0] : 1) * 2.2 * sc)   /* grain size 1 = film dye clouds ~2.2 px at 1080 */, uN: Math.max(1, Math.round(C.photons)), uShare: C.share ?? .8, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT: Math.floor(t * 30) % 211 });
       const yb = E.blur(y, .55 * sc); y = yb;
     }
     // 7. grain: clumped dye clouds, strongest in shadows and mids, new every frame
@@ -268,5 +295,5 @@ const OPT = (() => {
     frameN++;
     return y;
   }
-  return { CAMS, CTRL, flat, render, preload, reset() { accFresh = true; }, get peaks() { return peaks; } };
+  return { CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; }, get peaks() { return peaks; } };
 })();
