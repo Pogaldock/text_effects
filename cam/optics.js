@@ -22,7 +22,7 @@ const OPT = (() => {
     // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
     "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .3, ev: -.1, hdr: 4, glare: .35, halo: .2, star: null, sensor: "film", lut: null, grain: [.8, 0], photons: 18, read: 1.3, share: 1, mono: true, shutter: .3 },
     // the LOL / iris pictures: a photo of a screen, RGB subpixels beating against the camera's own pixel grid
-    "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [.45, 0], photons: 48, share: 0.6 },
+    "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", pitch: 9, screenBlur: .9, screenSub: .3, grain: [.45, 0], photons: 48, share: 0.6 },
     // the wet hair / lake refs: the sun's reflection on water is thousands of tiny, extremely bright points; with real
     // light energy each one blooms through the slightly defocused lens into a disc and throws short diffraction spikes
     "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "ref_sun_glints", grain: [1, 0], photons: 110, share: .8 },
@@ -90,7 +90,7 @@ const OPT = (() => {
     light: { hdr: ["light energy", 0, 60], glare: ["veiling glare", 0, 1], halo: ["soft-focus halo", 0, 1] },
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
-    screen: { pitch: ["screen pixel size", 1.5, 8], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
+    screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
@@ -101,10 +101,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -321,13 +321,14 @@ const OPT = (() => {
       // 4. the phone demosaics. Moiré is not drawn: it appears where the screen grid and the Bayer grid beat against each other.
       const pitch = (C.pitch || 5) * (E.h / 1080), rot = (C.rot ?? 1.2) * Math.PI / 180, tilt = C.tilt ?? .12;
       const ss = Math.min(1, 1100 / Math.max(E.w, E.h)), pitchS = (C.pitch || 5) * 1.0;
-      const mos = E.run(`uniform float uPi,uRot,uTilt,uT,uFoc;
+      const mos = E.run(`uniform float uPi,uRot,uTilt,uT,uFoc,uSub;
         vec3 screenAt(vec2 px){                                   // light leaving the screen at screen-space position px (in screen pixels)
           vec2 cell=floor(px), f=fract(px); vec2 uv=(cell+.5)*uPi/uRes;  // which screen pixel, and the image value it shows
           vec3 e=texture(uA,clamp(uv,0.,1.)).rgb; vec3 v=pow(e/(1.+e*.3)*1.25,vec3(1./2.2))*.92+.05;   // screen tone, grey blacks
-          float sx=f.x*3.; vec3 stripe=vec3(smoothstep(.0,.15,sx)*smoothstep(1.,.85,sx), smoothstep(1.,1.15,sx)*smoothstep(2.,1.85,sx), smoothstep(2.,2.15,sx)*smoothstep(3.,2.85,sx));
-          float row=smoothstep(.0,.1,f.y)*smoothstep(1.,.9,f.y);
-          return v*stripe*row*3.; }
+          float sx=f.x*3.; vec3 stripe=vec3(smoothstep(.0,.3,sx)*smoothstep(1.,.7,sx), smoothstep(1.,1.3,sx)*smoothstep(2.,1.7,sx), smoothstep(2.,2.3,sx)*smoothstep(3.,2.7,sx))*3.;
+          vec3 sub=mix(vec3(1.),stripe,uSub);                    // sub-pixel stripes: a faint texture, the pixel reads as one colour
+          vec2 q=abs(f-.5)*2.; float ap=mix(.38,1.,1.-smoothstep(.66,.96,max(q.x,q.y*1.05)));   // light bleeds into the gaps; each pixel's lit area, dark gap on all four sides
+          return v*sub*ap*1.3; }
         void main(){
           vec2 c=gl_FragCoord.xy-uRes*.5; float w=1.+uTilt*c.y/uRes.y;           // perspective: the screen leans away from the phone
           mat2 R=mat2(cos(uRot),-sin(uRot),sin(uRot),cos(uRot));
@@ -337,7 +338,7 @@ const OPT = (() => {
           float band=1.-.25*exp(-pow((fract(gl_FragCoord.y/uRes.y*.7-uT*.3)-.5)*9.,2.));   // rolling refresh band (shutter vs refresh)
           acc*=band;
           ivec2 b=ivec2(gl_FragCoord.xy)%2; float v= b.x==0&&b.y==0 ? acc.r : (b.x==1&&b.y==1 ? acc.b : acc.g);   // Bayer RGGB: one colour per sensor pixel
-          o=vec4(v,v,v,1.); }`, { uA: L, uPi: pitchS, uRot: rot, uTilt: tilt, uT: t, uFoc: C.screenBlur ?? .3 }, "tmp", ss);
+          o=vec4(v,v,v,1.); }`, { uA: L, uPi: pitchS, uRot: rot, uTilt: tilt, uT: t, uFoc: C.screenBlur ?? .3, uSub: C.screenSub ?? .3 }, "tmp", ss);
       // demosaic (bilinear, like a cheap phone pipeline), then the phone's tone curve and sharpening
       y = E.run(`float m(ivec2 p){ return texelFetch(uA,clamp(p,ivec2(0),ivec2(uRes)-1),0).r; }
         void main(){ ivec2 p=ivec2(gl_FragCoord.xy); ivec2 b=p%2; float c=m(p), n=(m(p+ivec2(0,1))+m(p-ivec2(0,1))+m(p+ivec2(1,0))+m(p-ivec2(1,0)))*.25,
