@@ -250,7 +250,7 @@ function renderPro(c, s) {
     h += `<div class="row scroll"><label>${nm}</label>${c[k].map(m => `<button data-k="${k}" data-v="${m}" class="${s[k] === m ? "on" : ""}">${m}</button>`).join("")}</div>`;
   for (const [k, nm] of Object.entries(PRO)) if (c[k] && c[k].max > c[k].min)
     h += `<div class="row"><label>${nm}</label><input data-k="${k}" type="range" min="${c[k].min}" max="${c[k].max}" step="${c[k].step || (c[k].max - c[k].min) / 200}" value="${s[k] ?? c[k].min}"><span data-o="${k}" style="min-width:52px;font-size:11px">${fmt(k, s[k])}</span></div>`;
-  h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button></div>`;
+  h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button><button id="lenst">Lens test (1 min)</button></div>`;
   h += `<div class="row"><button id="rescan">Re-measure lenses</button><span style="font-size:11px;opacity:.6">${c.width ? "sensor stream max " + c.width.max + "x" + c.height.max + ", " + (c.frameRate ? Math.round(c.frameRate.max) + " fps max" : "") : ""}</span></div>`;
   $("pro").innerHTML = h;
   $("pro").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => track.applyConstraints({ advanced: [{ [b.dataset.k]: b.dataset.v }] }).then(() => setupControls()).catch(e => msg(e.message)));
@@ -258,7 +258,7 @@ function renderPro(c, s) {
     const k = r.dataset.k, v = +r.value, extra = { exposureTime: { exposureMode: "manual" }, iso: { exposureMode: "manual" }, colorTemperature: { whiteBalanceMode: "manual" }, focusDistance: { focusMode: "manual" } }[k] || {};
     track.applyConstraints({ advanced: [{ ...extra, [k]: v }] }).catch(() => {}); if (extra.exposureMode || extra.focusMode) { S.auto = false; save(); $("aeaf").classList.remove("on"); } $("pro").querySelector(`[data-o="${k}"]`).textContent = fmt(k, v);
   });
-  $("calib").onclick = () => CALIB.run(); $("snap").onclick = () => CALIB.snapshot();
+  $("calib").onclick = () => CALIB.run(); $("snap").onclick = () => CALIB.snapshot(); $("lenst").onclick = () => CALIB.lensTest();
   $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
 }
 // exposureTime is in units of 100 microseconds

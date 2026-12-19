@@ -278,5 +278,42 @@ const CALIB = (() => {
       msg(how === "uploaded" ? "Snapshot sent to clip-fetch" : "No GitHub key: snapshot downloaded", 4000);
     } catch (e) { msg("Snapshot failed: " + e.message, 5000); }
   }
-  return { run, snapshot };
+  // Lens test: for each back camera Chrome can open, zoom 1/2/3/5/8x and measure, at native pixels, how sharp the centre is
+  // and how big the picture is. A logical camera that switches to the real 3x / 5x telephoto shows a jump in sharpness at
+  // that zoom instead of the steady softening of a digital crop.
+  async function lensTest() {
+    if (rec) return msg("Stop recording first");
+    cancelled = false; T0.t = performance.now(); T0.total = 60;
+    const base = "cam-calib/lens-" + stamp(), files = [], out = [];
+    panel("Lens test");
+    try {
+      step(0, "Point at something detailed (text, leaves, a brick wall) 2+ metres away and keep still. Starting in 4 s"); await sleep(4000);
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+      stream.getTracks().forEach(t => t.stop());
+      for (let i = 0; i < devs.length; i++) {
+        const d = devs[i]; let st;
+        try { st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); } catch (e) { out.push({ label: d.label, error: e.message }); continue; }
+        const t = st.getVideoTracks()[0]; if (/front/i.test(d.label) || t.getSettings().facingMode === "user") { st.getTracks().forEach(x => x.stop()); continue; }
+        const v = document.createElement("video"); v.playsInline = true; v.muted = true; v.srcObject = st; await v.play(); await sleep(900);
+        const c = t.getCapabilities ? t.getCapabilities() : {}, rec2 = { label: d.label, caps: { zoom: c.zoom, focusDistance: c.focusDistance, width: c.width, height: c.height }, steps: [] };
+        const G0 = gray(v);
+        for (const z of [1, 2, 3, 4, 5, 6, 8]) {
+          if (c.zoom && (z < c.zoom.min || z > c.zoom.max)) continue;
+          step((i + z / 8) / devs.length, `${d.label}: zoom ${z}x`);
+          if (c.zoom) await t.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+          await sleep(1100);
+          const vw = v.videoWidth, vh = v.videoHeight, N = 256, { x } = draw(v, N, N, (vw - N) >> 1, (vh - N) >> 1, N, N), px = x.getImageData(0, 0, N, N).data;
+          let lap = 0, m = 0; for (let yy = 1; yy < N - 1; yy++) for (let xx = 1; xx < N - 1; xx++) { const k = (yy * N + xx) * 4 + 1; const l = 4 * px[k] - px[k - 4] - px[k + 4] - px[k - N * 4] - px[k + N * 4]; lap += l * l; m += px[k]; }
+          const r = relZoom(G0, gray(v));
+          rec2.steps.push({ zoom: z, measuredZoom: +r.z.toFixed(2), conf: +r.conf.toFixed(2), sharpness: Math.round(lap / ((N - 2) * (N - 2))), mean: Math.round(m / ((N - 2) * (N - 2))), size: [vw, vh] });
+          files.push({ path: `${base}/dev${i}_z${z}.png`, b64: await png(v, N, N, [(vw - N) >> 1, (vh - N) >> 1, N, N]) });
+        }
+        st.getTracks().forEach(x => x.stop()); out.push(rec2);
+      }
+      await startCamera();
+      const how = await send(base, files, { when: new Date().toISOString(), lenses: out });
+      done(how === "uploaded" ? "Done. Lens test sent. Tell Claude: lens test sent." : "Done. No GitHub key here, so a file was downloaded: send it in the chat.");
+    } catch (e) { if (!stream || !stream.active) await startCamera().catch(() => {}); done(e.message === "cancelled" ? "Cancelled." : "Stopped: " + e.message); }
+  }
+  return { run, snapshot, lensTest };
 })();
