@@ -701,6 +701,9 @@ const DIAG = {
     const restore = () => { DIAG.on = false; S.preset = keep; KIT.load(keep); S.amount = keepAmt > .05 ? keepAmt : 1; save(); DIAG.on = true; };
     addEventListener("pagehide", restore, { once: true });   // app closed or sent away mid-run: settings still come back
     try {
+      box.textContent = "Getting every look ready…";   // each look's colour table is downloaded on first use: touch them all first so no shot catches one still loading
+      for (const l of L) { S.preset = l; KIT.load(l); S.amount = 1; await wait(70); }
+      await wait(1500);
       for (let i = 0; i < L.length; i++) {
         box.textContent = `Test ${n}, look ${i + 1}/${L.length}: ${L[i]}. About 45 s. Keep it pointed, move a little.`;
         await shoot(L[i], "plain", 0); for (const lb of ["a", "b", "c", "d"]) await shoot(L[i], lb, 1, lb !== "a");   // a quick burst per look: denser sample
