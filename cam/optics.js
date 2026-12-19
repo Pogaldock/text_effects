@@ -136,6 +136,26 @@ const OPT = (() => {
   let curveTex = null;
   function curve(E) { if (curveTex) return curveTex; const gl = E.gl; curveTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, curveTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 256, 1, 0, gl.RED, gl.FLOAT, new Float32Array(CURVE)); E.params(gl.TEXTURE_2D, false); return curveTex; }
+  // Hairs / fibres as worm-like chains (the physics model of a semiflexible fibre): grown in small steps, the direction
+  // takes a random turn at each step whose size depends on the fibre's stiffness (persistence length), so some come out
+  // nearly straight and some curl. Thickness drifts along the fibre, opacity fades at the ends. Seeded per shot / per few s.
+  let hairCache = { seed: -1 };
+  function hairs(seed, amt) {
+    if (hairCache.seed === seed && hairCache.amt === amt) return hairCache;
+    let st = seed * 9301 + 49297; const rnd = () => (st = (st * 9301 + 49297) % 233280) / 233280, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());
+    const data = new Float32Array(72 * 4).fill(-1); let n = 0; const count = Math.floor(rnd() * 3.99 * amt);
+    for (let h = 0; h < count && n < 70; h++) {
+      const steps = Math.min(70 - n - 1, 20 + Math.floor(rnd() * 6)), ds = (.15 + rnd() * .5) / steps, lp = .05 + rnd() * rnd() * 2.5;   // length, persistence
+      let x = rnd() * 1.6, y = rnd(), a = rnd() * 6.2832, kap = gauss() * 2, th = .7 + rnd() * 1.4, op = .55 + rnd() * .45;
+      for (let i = 0; i <= steps; i++) {
+        const ends = Math.min(1, Math.min(i, steps - i) / 2 + .3);
+        data.set([x, y, th, i === steps ? -1 : op * ends], n * 4); n++;
+        // smooth bending: the curvature itself wanders (so the fibre never kinks), more for floppy fibres (small lp)
+        kap += gauss() * Math.sqrt(ds) * 6 / Math.sqrt(lp) - kap * ds * 2; a += kap * ds; x += Math.cos(a) * ds; y += Math.sin(a) * ds; th = Math.max(.4, th + gauss() * .1);
+      }
+    }
+    return hairCache = { seed, amt, data, n };
+  }
   function render(E, src, which, amount, t) {
     const C = typeof which === "string" ? CAMS[which] : unflat(which), sc = E.scale, k = amount;
     // 1. lens: each colour focuses at a slightly different size, barrel distortion, light falls off to the corners
@@ -329,28 +349,25 @@ const OPT = (() => {
     // a couple of seconds (caught in the gate) before the next ones.
     if (C.scratch > 0) {
       const fr = Math.floor(t * 24), hs = Math.floor(t / 2.3 + OPT.shot * 7.31) % 9973, ds = (fr + OPT.shot * 131) % 9973;
-      y = E.run(`uniform float uS,uHs,uDs;
+      const H = hairs(hs, Math.min(1, C.scratch * k));
+      y = E.run(`uniform float uS,uDs,uN; uniform vec4 uH[72];
         float h1(float n){ return fract(sin(n*12.9898)*43758.5453); }
         float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-        void main(){ vec2 px=gl_FragCoord.xy; float sc=uRes.y/1080.; vec2 p=vUv*vec2(uRes.x/uRes.y,1.); vec3 c=texture(uA,vUv).rgb; float white=0., dark=0.;
-          // dust: on a coarse grid, a few cells hold a speck of random size, shape and polarity
-          for(int k=0;k<2;k++){ float cs=k==0?26.:80.; vec2 cell=floor(px/(cs*sc)); float r=h2(cell+uDs*.173+float(k)*7.);
-            if(r<(k==0?.012:.05)*uS){ vec2 ctr=(cell+vec2(h2(cell+1.3),h2(cell+2.7)))*cs*sc; vec2 d=px-ctr; float a=h2(cell+5.)*6.28;
-              d=mat2(cos(a),-sin(a),sin(a),cos(a))*d; float rad=(k==0?(.6+h2(cell+9.)*2.5):(2.+h2(cell+9.)*5.))*sc;
-              float sp=smoothstep(1.,.3,length(d/vec2(rad,rad*(.4+h2(cell+4.)*.6)))); if(h2(cell+11.)<.75) white=max(white,sp); else dark=max(dark,sp); } }
-          // hairs: 0-3 random curves, each a wandering line of random angle, length, curl and thickness
-          float n=floor(h1(uHs)*3.999*uS);
-          for(int i=0;i<3;i++){ if(float(i)>=n) break; float s=uHs*3.17+float(i)*19.3;
-            vec2 o=vec2(h1(s+1.)*1.6,h1(s+2.)); float ang=h1(s+3.)*6.28; vec2 dir=vec2(cos(ang),sin(ang)), nor=vec2(-dir.y,dir.x);
-            vec2 q=p-o; float u=dot(q,dir), len=.15+h1(s+4.)*.45; if(abs(u)>len) continue;
-            float curl=h1(s+5.)*.12, f=4.+h1(s+6.)*14.;
-            float off=dot(q,nor)-curl*sin(u*f+h1(s+7.)*6.)-curl*.6*sin(u*f*2.3);
-            float th=(.6+h1(s+8.)*1.6)*sc; float dd=abs(off)*uRes.y;
-            white=max(white,exp(-dd*dd/(th*th))*smoothstep(len,len*.8,abs(u))*(.5+.5*h1(s+9.))); }
-          // a long scratch along the film travel on some frames, jittering sideways
-          if(h1(uDs*.7)<.25*uS){ float x0=h1(uDs*1.3)*uRes.x; float dd=abs(px.x-x0-sin(px.y*.01+uDs)*3.*sc); white=max(white,exp(-dd*dd/(.8*sc*sc))*.6*smoothstep(0.,.3,h1(floor(px.y/(40.*sc))+uDs))); }
+        float seg(vec2 p,vec2 a,vec2 b){ vec2 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.,1.); return length(pa-ba*h); }
+        void main(){ vec2 px=gl_FragCoord.xy; float sc=uRes.y/1080.; vec2 p=px/uRes.y; vec3 c=texture(uA,vUv).rgb; float white=0., dark=0.;
+          // dust: power-law sizes (many tiny grains, few large), each an irregular clump of 3 particles; white on the negative, dark on the print
+          for(int k=0;k<3;k++){ float cs=k==0?18.:k==1?55.:160.; vec2 cell=floor(px/(cs*sc)); vec2 sd=vec2(h1(uDs*.731+float(k))*917.,h1(uDs*1.37+float(k)*3.)*613.); cell+=sd; float r=h2(cell);
+            if(r<(k==0?.02:k==1?.03:.035)*uS){ float rad=(k==0?.5+h2(cell+9.)*1.:k==1?1.5+h2(cell+9.)*2.5:3.+h2(cell+9.)*7.)*sc; float sp=0.;
+              vec2 cc=cell-sd; for(int j=0;j<3;j++){ vec2 ctr=(cc+vec2(h2(cell+1.3+float(j)),h2(cell+2.7+float(j)*1.7)))*cs*sc; ctr=mix((cc+.5)*cs*sc,ctr,.25+.05*float(k));
+                float rj=rad*(.4+h2(cell+float(j)*3.1)*.7); sp=max(sp,smoothstep(rj,rj*.35,length(px-ctr-vec2(float(j)-1.)*rad*.5))); }
+              if(h2(cell+11.)<.7) white=max(white,sp); else dark=max(dark,sp*.9); } }
+          // hairs: polylines grown as worm-like chains on the CPU (see hairs()), drawn with thickness varying along them
+          for(int i=0;i<72;i++){ if(float(i)>=uN) break; vec4 sg=uH[i]; if(sg.w<0.) continue;
+            vec2 a=sg.xy, b2=uH[i+1].xy; float th=sg.z*sc; float dd=seg(p,a,b2)*uRes.y; white=max(white,exp(-dd*dd/(th*th))*sg.w); }
+          // a long scratch along the film travel on some frames, jittering sideways, broken where the emulsion held
+          if(h1(uDs*.7)<.2*uS){ float x0=h1(uDs*1.3)*uRes.x; float dd=abs(px.x-x0-sin(px.y*.01+uDs)*3.*sc); white=max(white,exp(-dd*dd/(.8*sc*sc))*.6*smoothstep(.2,.6,h2(vec2(floor(px.y/(37.*sc)),uDs)))); }
           c=c+(vec3(.95,.97,1.)-c)*white*.85*uS; c*=1.-dark*.75*uS;
-          o=vec4(c,1.); }`, { uA: y, uS: Math.min(1, C.scratch * k), uHs: hs + 1, uDs: ds + 1 });
+          o=vec4(c,1.); }`, { uA: y, uS: Math.min(1, C.scratch * k), uDs: ds + 1, uH: H.data, uN: H.n });
     }
     if (C.photons > 0) {
       y = E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }

@@ -211,3 +211,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - S25 Ultra lens test (19 Dec): Chrome's "camera 0, facing back" is Android's logical camera: zoom 3 -> real 3x telephoto
   (17x the detail of a digital crop), zoom 5 -> 5x periscope (85x). "camera 2" is the main sensor only (sensor crop, ~2x).
   The 0.6 ultra-wide is not reachable (zoom min 1 on every device). Default the back camera to camera 0.
+- RULE (Rowan, 19 Dec): nothing drawn on top. No templates, sprites or fixed shapes; every artefact comes from a simulated
+  physical process with real randomness (different every shot/frame). Rejected: fake foreground object, fixed hair line.
+  Film dirt now: dust with power-law sizes as irregular clumps (both polarities), hairs as worm-like chains (curvature random
+  walk, persistence length random per fibre), scratches along film travel; reseeded per photo, dust per video frame.
