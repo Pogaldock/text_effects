@@ -9,70 +9,86 @@
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 600 14px/1.2 system-ui, sans-serif; overflow: hidden; touch-action: none; user-select: none; }
-  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  /* Galaxy-style: the picture alone in the middle, a few controls above and below it */
+  #stage { position: fixed; left: 0; right: 0; top: max(64px, calc(env(safe-area-inset-top) + 56px)); bottom: 236px; display: flex; align-items: center; justify-content: center; }
   #cv { max-width: 100%; max-height: 100%; }
   #cv.mirror { transform: scaleX(-1); }
-  #focus { position: fixed; width: 70px; height: 70px; border: 2px solid #0f0; pointer-events: none; opacity: 0; transition: opacity .4s; }
-  .bar { position: fixed; left: 0; right: 0; padding: 10px 12px; display: flex; gap: 8px; align-items: center; }
-  #top { top: 0; padding-top: max(10px, env(safe-area-inset-top)); background: linear-gradient(#000a, #0000); }
-  #bottom { bottom: 0; flex-direction: column; align-items: stretch; padding-bottom: max(14px, env(safe-area-inset-bottom)); background: linear-gradient(#0000, #000c 30%); }
-  button { background: #0008; color: #fff; border: 1px solid #fff4; border-radius: 0; padding: 8px 11px; font: inherit; }
-  button.on { background: #0f0; color: #000; border-color: #0f0; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .scroll { overflow-x: auto; white-space: nowrap; scrollbar-width: none; padding-bottom: 2px; }
-  .scroll::-webkit-scrollbar { display: none; }
-  .scroll button { flex: none; }
-  input[type=range] { flex: 1; accent-color: #0f0; }
-  label { font-size: 12px; opacity: .8; min-width: 54px; }
-  #shoot { width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: #fff; padding: 0; flex: none; }
-  #shoot.video { background: #e22; }
-  #shoot.rec { background: #e22; border-radius: 14px; transform: scale(.7); }
-  #main { justify-content: space-between; margin-top: 4px; }
-  #thumb { width: 52px; height: 52px; object-fit: cover; border: 1px solid #fff6; background: #111; }
-  #msg { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: #000c; padding: 6px 12px; font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+  #focus { position: fixed; width: 74px; height: 74px; border: 1.5px solid #fff; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .4s; }
+  #evInd { position: fixed; pointer-events: none; opacity: 0; transition: opacity .4s; font: 600 13px system-ui; color: #fc0; text-shadow: 0 0 4px #000; }
+  #top { position: fixed; top: 0; left: 0; right: 0; padding: max(12px, env(safe-area-inset-top)) 16px 8px; display: flex; gap: 18px; align-items: center; }
+  .ic { background: none; border: 0; color: #fff; padding: 6px; font: 600 14px system-ui; display: flex; align-items: center; }
+  .ic.on { color: #fc0; }
+  .ic svg { width: 24px; height: 24px; }
+  #lookName { font-size: 13px; opacity: .9; max-width: 40vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #recTime { color: #e22; font-variant-numeric: tabular-nums; display: none; }
+  #fps { font-size: 10px; opacity: .35; }
+  #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 0 max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  #zoomBar { display: flex; align-items: center; justify-content: center; position: relative; height: 52px; padding-right: 56px; }
+  .pill { display: flex; gap: 2px; background: #2a2a2acc; border-radius: 28px; padding: 4px; }
+  .pill button { width: 44px; height: 44px; border-radius: 50%; border: 0; background: none; color: #fff; font: 600 15px system-ui; padding: 0; }
+  .pill button.on { background: #555c; font-size: 16px; }
+  .round { width: 52px; height: 52px; border-radius: 50%; border: 0; background: #2a2a2acc; color: #fff; display: flex; align-items: center; justify-content: center; padding: 0; }
+  #looksBtn { position: absolute; right: 16px; }
+  #main { display: flex; align-items: center; justify-content: space-between; padding: 0 28px; }
+  #thumb { width: 58px; height: 58px; border-radius: 50%; object-fit: cover; background: #222; border: 0; }
+  #shoot { width: 84px; height: 84px; border-radius: 50%; border: 0; background: #f7f7f2; padding: 0; transition: transform .15s, border-radius .15s; }
+  #shoot.video { background: #e22; }
+  #shoot.rec { border-radius: 16px; transform: scale(.62); }
+  #flip.round { width: 64px; height: 64px; }
+  #modes { display: flex; justify-content: center; gap: 34px; font: 700 15px system-ui; letter-spacing: .02em; }
+  #modes span { opacity: .45; padding: 4px; } #modes span.on { opacity: 1; }
+  #msg { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #000c; padding: 6px 12px; font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; border-radius: 14px; z-index: 6; }
+  /* everything else: one panel that slides up */
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 70vh; overflow-y: auto; background: #111; border-radius: 18px 18px 0 0; padding: 14px 14px max(18px, env(safe-area-inset-bottom)); z-index: 8; display: none; }
+  #sheet.open { display: block; }
+  #sheet h4 { margin: 10px 0 6px; font-size: 11px; opacity: .55; text-transform: uppercase; letter-spacing: .08em; }
+  #sheet button { background: #222; color: #fff; border: 0; border-radius: 16px; padding: 8px 12px; font: 600 13px system-ui; }
+  #sheet button.on { background: #fff; color: #000; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+  .row label { font-size: 12px; opacity: .7; min-width: 64px; }
+  input[type=range] { flex: 1; accent-color: #fff; }
+  #pro .row, #kit .row { margin: 4px 0; } #kit h5 { margin: 8px 0 2px; color: #fc0; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; } #kit select { background: #000; color: #fff; border: 1px solid #fff4; flex: 1; padding: 5px; font: inherit; }
   #start { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; background: #000; z-index: 9; text-align: center; padding: 30px; }
-  #start button { font-size: 18px; padding: 14px 22px; background: #0f0; color: #000; border: 0; }
-  #prog { position: fixed; left: 0; top: 0; height: 4px; background: #0f0; width: 0; z-index: 5; }
-  #pro .row, #kit .row { margin: 4px 0; } #kit h5 { margin: 8px 0 2px; color: #0f0; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; } #kit select { background: #000; color: #fff; border: 1px solid #fff4; flex: 1; padding: 5px; font: inherit; }
-  #lenses button { min-width: 44px; } #presets button { padding: 6px 8px; font-size: 12px; }
-  #aeLock.on { background:#fc0; border-color:#fc0; color:#000 }
-  #fps { font-size: 11px; opacity: .6; margin-left: auto; }
+  #start button { font-size: 18px; padding: 14px 22px; background: #fff; color: #000; border: 0; border-radius: 26px; }
+  #prog { position: fixed; left: 0; top: 0; height: 3px; background: #fff; width: 0; z-index: 5; }
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="cv"></canvas></div>
-<div id="focus"></div>
-<div id="top" class="bar">
-  <button id="flip">Flip</button>
-  <div id="lenses" class="row"></div>
-  <button id="torch" style="display:none">Torch</button>
-  <button id="proBtn">Pro</button>
-  <button id="kitBtn">Build</button>
-  <button id="fps60">60fps</button>
-  <button id="autoBtn">Auto-save</button>
-  <button id="aeaf" class="on">Auto AE/AF</button>
-  <span id="recTime">0:00</span>
-  <span id="fps"></span>
+<div id="focus"></div><div id="evInd"></div>
+<div id="top">
+  <span id="recTime">0:00</span><span id="fps"></span><span style="flex:1"></span>
+  <button id="torch" class="ic" style="display:none" aria-label="Torch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
+  <button id="lookName" class="ic"></button>
+  <button id="gear" class="ic" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
 </div>
 <div id="msg"></div><div id="prog"></div>
-<div id="bottom" class="bar">
-  <div id="presets" class="row" style="flex-wrap:wrap;gap:5px"></div>
-  <div class="row"><label>amount</label><input id="amount" type="range" min="0" max="1.5" step="0.01" value="1"></div>
-  <div id="pro" style="display:none;max-height:38vh;overflow-y:auto"></div>
-  <div id="kit" style="display:none;max-height:46vh;overflow-y:auto"></div>
-  <div class="row" id="zoomRow"><label id="zoomLbl">zoom 1.0x</label><input id="zoom" type="range" min="0" max="1" step="0.001" value="0"></div>
-  <div class="row" id="expRow"><label id="expLbl">EV 0</label><input id="exp" type="range" min="-3" max="3" step="0.1" value="0"><button id="aeLock" style="padding:5px 8px;font-size:12px">AE lock</button></div>
-  <div class="row scroll">
-    <button id="mPhoto" class="on">Photo</button><button id="mVideo">Video</button>
-    <span id="aspects" class="row" style="gap:6px"></span><button id="q720">720p</button><button id="q1080" class="on">1080p</button><button id="q4k">4K</button>
-  </div>
-  <div id="main" class="row">
+<div id="bottom">
+  <div id="zoomBar"><div id="zchips" class="pill"></div>
+    <button id="looksBtn" class="round" aria-label="Looks"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="8" cy="8" r="2.2"/><circle cx="16" cy="8" r="2.2"/><circle cx="8" cy="16" r="2.2"/><circle cx="16" cy="16" r="2.2"/></svg></button></div>
+  <div id="main">
     <img id="thumb" alt="">
     <button id="shoot" aria-label="Shoot"></button>
-    <button id="share">Save</button>
-    <button id="importBtn">Gallery</button><input id="importFile" type="file" accept="image/*,video/*" style="display:none">
+    <button id="flip" class="round" aria-label="Flip camera"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></button>
   </div>
+  <div id="modes"><span id="mPhoto" class="on">PHOTO</span><span id="mVideo">VIDEO</span></div>
+</div>
+<div id="sheet">
+  <h4>Look</h4>
+  <div id="presets" class="row"></div>
+  <div class="row"><label>strength</label><input id="amount" type="range" min="0" max="1.5" step="0.01" value="1"></div>
+  <h4>Camera</h4>
+  <div class="row"><div id="lenses" class="row"></div></div>
+  <div class="row" id="zoomRow"><label id="zoomLbl">zoom 1.0x</label><input id="zoom" type="range" min="0" max="1" step="0.001" value="0"></div>
+  <div class="row" id="expRow"><label id="expLbl">EV 0</label><input id="exp" type="range" min="-3" max="3" step="0.1" value="0"><button id="aeLock">AE lock</button></div>
+  <div class="row"><button id="aeaf" class="on">Auto exposure + focus</button><button id="autoBtn">Auto-save</button><button id="fps60">60 fps</button></div>
+  <h4>Format</h4>
+  <div class="row"><span id="aspects" class="row"></span></div>
+  <div class="row"><button id="q720">720p</button><button id="q1080" class="on">1080p</button><button id="q4k">4K</button></div>
+  <h4>More</h4>
+  <div class="row"><button id="proBtn">Pro controls</button><button id="kitBtn">Build a look</button><button id="share">Save last</button><button id="importBtn">From gallery</button><input id="importFile" type="file" accept="image/*,video/*" style="display:none"></div>
+  <div id="pro" style="display:none"></div>
+  <div id="kit" style="display:none"></div>
 </div>
 <div id="start">
   <div style="font-size:22px">SYMBIOZE cam</div>
@@ -122,6 +138,8 @@ function filter(src, w, h, t, k = 1) {
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   if (E.w !== iw || E.h !== ih) { E.w = iw; E.h = ih; E.dropPool(); } // no text/sdf layers: the finish only needs the pool
   E.transparent = false; E.scale = Math.min(iw, ih) / 1080; E.time = t; E.freeAll();
+  // Chrome ignores UNPACK_FLIP_Y for ImageBitmap uploads, which saved photos upside down: every bitmap goes in as a canvas
+  if (typeof ImageBitmap !== "undefined" && src instanceof ImageBitmap) src = toCanvas(src, src.width, src.height);
   const fin = finFor(S.preset, S.amount); E.finish = fin;
   const gl = E.gl;
   if (!tex) tex = gl.createTexture();
@@ -194,7 +212,7 @@ async function startCamera() {
   const set = track.getSettings(); if (set.facingMode) S.facing = set.facingMode;
   cv.classList.toggle("mirror", S.facing === "user");
   video.srcObject = stream; await video.play();
-  Z.hwPending = false; Z.hwSent = null; Z.target = Z.cur = 1;
+  Z.hwPending = false; Z.hwSent = null; Z.target = Z.cur = 1; setTimeout(renderChips, 0);
   if (S.auto !== false) setAuto(true); setupControls(); if (!REC.on) listLenses(); else markLens(); save();
 }
 
@@ -249,7 +267,25 @@ $("fps60").onclick = () => { if (rec) return; S.fps = S.fps === 60 ? 30 : 60; sa
 // zooming in a video is smooth, and the video's size never changes.
 const Z = { target: 1, cur: 1, digital: 1, hw: null, max: 4, hwSent: null, hwPending: false };
 const zFromSlider = v => Math.pow(Z.max, v), zToSlider = z => Math.log(z) / Math.log(Z.max);
-function zoomUI() { $("zoom").value = zToSlider(Z.target); $("zoomLbl").textContent = "zoom " + Z.target.toFixed(1) + "x"; }
+function zoomUI() { $("zoom").value = zToSlider(Z.target); $("zoomLbl").textContent = "zoom " + Z.target.toFixed(1) + "x"; renderChips(); }
+// Galaxy-style zoom pill: .6 (the ultra-wide, if Chrome lets this page open it), then 1 2 3 5 10 on the current lens
+// (sensor zoom up to 8x, then digital). The active chip shows the exact zoom while pinching.
+function renderChips() {
+  const uw = Object.entries(S.lensInfo || {}).find(([, l]) => l.facing === "environment" && l.z < .85), onUW = uw && track && track.getSettings().deviceId === uw[0];
+  const vals = S.facing === "user" ? [1, 2] : [...(uw ? [.6] : []), 1, 2, 3, 5, 10];
+  const cur = onUW ? .6 : Z.target; let act = vals[0]; for (const v of vals) if (cur >= v - .05) act = v;
+  $("zchips").innerHTML = vals.map(v => `<button data-z="${v}" class="${v === act ? "on" : ""}">${v === act ? (onUW ? ".6" : (Math.abs(cur - v) < .05 ? (v < 1 ? ".6" : v) : cur.toFixed(1)) ) + "×" : (v < 1 ? ".6" : v)}</button>`).join("");
+  $("zchips").querySelectorAll("button").forEach(b => b.onclick = () => {
+    const v = +b.dataset.z, main = Object.entries(S.lensInfo || {}).find(([, l]) => l.facing === "environment" && l.name === "1x");
+    if (v < 1 && uw) { if (!onUW) { S.deviceId = uw[0]; startCamera().catch(e => msg(e.message)); } return; }
+    if (onUW && main) { S.deviceId = main[0]; startCamera().then(() => setZoom(v)).catch(e => msg(e.message)); return; }
+    setZoom(v);
+  });
+}
+function sheet(open) { $("sheet").classList.toggle("open", open); if (open) { renderPresets(); } }
+$("gear").onclick = () => sheet(!$("sheet").classList.contains("open"));
+$("looksBtn").onclick = () => sheet(!$("sheet").classList.contains("open"));
+$("lookName").onclick = () => sheet(true);
 function setZoom(z) { Z.target = Math.min(Z.max, Math.max(1, z)); zoomUI(); }
 function zoomTick() {
   const now = performance.now(), dt = Math.min(.1, (now - (Z.t || now)) / 1000); Z.t = now;
@@ -334,6 +370,7 @@ async function listLenses() {
     .sort((a, b) => (S.lensInfo[a.deviceId].z || 1) - (S.lensInfo[b.deviceId].z || 1));
   $("lenses").innerHTML = mine.length > 1 ? mine.map(d => `<button data-id="${d.deviceId}" class="${d.deviceId === cur ? "on" : ""}">${S.lensInfo[d.deviceId].name}</button>`).join("") : "";
   $("lenses").querySelectorAll("button").forEach(b => b.onclick = () => { S.deviceId = b.dataset.id; startCamera().catch(e => msg(e.message)); });
+  renderChips();
 }
 function markLens() { const cur = track.getSettings().deviceId; $("lenses").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.id === cur)); }
 $("flip").onclick = () => { S.facing = S.facing === "user" ? "environment" : "user"; S.deviceId = ""; startCamera().catch(e => msg(e.message)); };
@@ -341,12 +378,19 @@ $("flip").onclick = () => { S.facing = S.facing === "user" ? "environment" : "us
 // tap to focus (where the phone's browser supports it)
 // pinch to zoom (anywhere on the picture), long press to lock exposure and focus
 const PT = new Map(); let pinch = null, pressT = 0, pressTimer = 0, moved = false;
-cv.addEventListener("pointerdown", e => { PT.set(e.pointerId, [e.clientX, e.clientY]); moved = false;
+let ev0 = 0, y0 = 0;
+cv.addEventListener("pointerdown", e => { if ($("sheet").classList.contains("open")) { sheet(false); pressT = -1; return; }
+  PT.set(e.pointerId, [e.clientX, e.clientY]); moved = false; ev0 = METER.ev; y0 = e.clientY;
   if (PT.size === 2) { const [a, b] = [...PT.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: Z.target }; clearTimeout(pressTimer); }
   else { pressT = performance.now(); clearTimeout(pressTimer); pressTimer = setTimeout(() => { if (!pinch && !moved) { aeLock(true); pressT = -1; } }, 600); } });
 cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; const p0 = PT.get(e.pointerId); if (Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) > 12) moved = true;
   PT.set(e.pointerId, [e.clientX, e.clientY]);
-  if (pinch && PT.size === 2) { const [a, b] = [...PT.values()]; setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); } });
+  if (pinch && PT.size === 2) { const [a, b] = [...PT.values()]; setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); }
+  // one finger sliding up / down: brighter / darker (like the Galaxy's exposure sun), on top of the automatic exposure
+  else if (!pinch && PT.size === 1 && moved) { const v = Math.max(-3, Math.min(3, ev0 - (e.clientY - y0) / 160)); METER.ev = Math.round(v * 10) / 10;
+    $("exp").value = METER.ev; $("expLbl").textContent = "EV " + (METER.ev > 0 ? "+" : "") + METER.ev.toFixed(1);
+    const ind = $("evInd"); ind.textContent = (METER.ev > 0 ? "+" : "") + METER.ev.toFixed(1); ind.style.left = (e.clientX + 46) + "px"; ind.style.top = (e.clientY - 8) + "px"; ind.style.opacity = 1;
+    clearTimeout(ind.t); ind.t = setTimeout(() => ind.style.opacity = 0, 1200); } });
 const ptUp = e => { PT.delete(e.pointerId); clearTimeout(pressTimer); if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
 cv.addEventListener("pointerup", ptUp); cv.addEventListener("pointercancel", ptUp);
 cv.onclick = e => {
@@ -391,6 +435,7 @@ $("kitBtn").onclick = () => { const p = $("kit"), on = p.style.display === "none
 function renderPresets() {
   $("presets").innerHTML = [...Object.keys(S.mine || {}), ...(Object.keys(S.mine || {}).length ? ["|"] : []), ...Object.keys(OPT.CAMS)].map(k => k === "|" ? `<span style="flex:none;width:1px;background:#fff4;margin:0 4px"></span>` : `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
   $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; KIT.load(S.preset); if (S.auto !== false) setAuto(true); save(); renderPresets(); });
+  $("lookName").textContent = S.preset;
   const on = $("presets").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
 $("amount").value = S.amount; $("amount").oninput = e => { S.amount = +e.target.value; save(); };
