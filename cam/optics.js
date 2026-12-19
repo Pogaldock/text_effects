@@ -223,12 +223,13 @@ const OPT = (() => {
     //      plane: every point is blurred by how far it sits from the distance you focused on (tap to choose)
     if (C.flashPow > 0 || C.dof > 0) {
       // no live depth (the app does not run the depth estimator yet): a stand-in where the middle of the frame, where the
-      // subject usually is, is near and the edges fall away. Enough for the flash to light the subject and leave the
+      // subject usually is, is near, the ground at the bottom is near and the top (sky, distance) is far. Enough for the flash to light the subject and leave the
       // background dark, and for the focus to hold the middle and let the rest go soft.
       const real = typeof DEPTH !== "undefined" && DEPTH.tex;
-      const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); o=vec4(vec3(1.-.85*smoothstep(.2,.7,length(p))),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
+      const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); float sub=1.-.6*smoothstep(.15,.75,length(p)); float ground=clamp(1.08-vUv.y*1.15,0.,1.);   // subject bump + ground plane: bottom near, top far (sky)
+          o=vec4(vec3(max(sub*mix(.55,1.,ground),ground)),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
       if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,vUv).r;
-          float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08);        // surface colour, from what the ambient light shows
+          float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08); alb=mix(vec3(dot(alb,vec3(.3,.59,.11))),alb,.6);   // surface colour, from what the ambient light shows (dark colours are uncertain: held back)
           float surf=1.-smoothstep(.45,.9,dot(e0,vec3(.3,.59,.11)));   // sky, lamps and screens give off light: they bounce no flash back
           o=vec4(e+alb*surf*uFp/(dist*dist)*vec3(.95,.98,1.04),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
       if (D && C.dof > 0) {
