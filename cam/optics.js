@@ -18,9 +18,9 @@ const OPT = (() => {
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
     "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: 0.8, shutter: .45, flash: .3 },
     // the blue hand: lens far out of focus, ~5 photons per pixel caught (fitted to the ref's noise), channels partly sharing photons
-    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, ev: -.6, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [.45, 0], photons: 5, share: .8 },
+    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, ev: -.2, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [.75, 0], photons: 9, read: 1.1, share: .55 },
     // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
-    "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .15, ev: -1.6, hdr: 4, glare: .2, halo: .1, star: null, sensor: "film", lut: null, grain: [.45, 0], photons: 5, share: 1, mono: true, shutter: .3 },
+    "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .3, ev: -.1, hdr: 4, glare: .35, halo: .2, star: null, sensor: "film", lut: null, grain: [.8, 0], photons: 18, read: 1.3, share: 1, mono: true, shutter: .3 },
     // the LOL / iris pictures: a photo of a screen, RGB subpixels beating against the camera's own pixel grid
     "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [.45, 0], photons: 48, share: 0.6 },
     // the wet hair / lake refs: the sun's reflection on water is thousands of tiny, extremely bright points; with real
@@ -99,10 +99,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -381,7 +381,8 @@ const OPT = (() => {
     //   grain: clumped dye clouds, strongest in shadows and mids, new every frame.
     const ph = C.photons > 0, gsPx = Math.max(1, (C.grain ? C.grain[0] : 1) * 2.2 * sc), uN = Math.max(1, Math.round(C.photons || 1)), share = C.share ?? .8, uT = Math.floor(t * 30) % 211;
     let lat = null;
-    if (ph && uN > 12) lat = E.run(`uniform float uT,uShare; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+    const rd = C.read || 0;   // read noise, in photons
+    if (ph && (uN > 12 || rd > 0)) lat = E.run(`uniform float uT,uShare; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         void main(){ vec2 cc=floor(gl_FragCoord.xy);
           vec2 u1=vec2(h3(vec3(cc,uT*7.1)),h3(vec3(cc,uT*7.1+.5))); float gs=sqrt(-2.*log(max(u1.x,1e-6)))*cos(6.2831*u1.y);
           vec3 u2=vec3(h3(vec3(cc,uT*3.3+.2)),h3(vec3(cc,uT*3.3+.4)),h3(vec3(cc,uT*3.3+.6))), u3=vec3(h3(vec3(cc,uT*5.7+.1)),h3(vec3(cc,uT*5.7+.3)),h3(vec3(cc,uT*5.7+.7)));
@@ -389,6 +390,9 @@ const OPT = (() => {
           o=vec4(gs*sqrt(uShare)+go*sqrt(1.-uShare),1.); }`, { uT, uShare: share }, "tmp", 1 / gsPx);
     const [gs, ga] = C.grain, FG = .5;   // film grain strength: .65 when softened afterwards, .5 now (matched by measurement)
     const PHOT = `        vec3 photons(vec3 c){ if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0); vec2 q=gl_FragCoord.xy;
+          if(uRd>0.){   // starved sensor: a few photons per grain-sized cell plus the sensor's own read noise (lifts and fizzes the blacks)
+            vec2 gq=gl_FragCoord.xy*uLs/uRes; vec2 cq=floor(gq), fq=fract(gq); fq=fq*fq*(3.-2.*fq); vec3 g=texture(uL,(cq+fq+.5)/uLs).rgb;
+            vec3 n=uN*p; vec3 v=max(n+g*sqrt(n+uRd*uRd),0.); return pow(clamp(v/uN,0.,1.),vec3(1./2.2)); }
           if(uN<=12.){ for(int i=0;i<12;i++){ if(float(i)>=uN) break; float fi=float(i);      // few photons: count every one
               float s=h3(vec3(q,fi+uT*64.)); vec3 own=vec3(h3(vec3(q,fi+uT*64.+.31)),h3(vec3(q,fi+uT*64.+.57)),h3(vec3(q,fi+uT*64.+.83)));
               vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); }
@@ -399,15 +403,15 @@ const OPT = (() => {
           if(uGs>1.05){ g*=1.2; vec3 sd=pow(p,vec3(1./2.2)); return clamp(sd+g*sqrt(sd*(1.-sd)/uN)*uFg,0.,1.); }   // film: grain in density, strongest in mids
           hits=clamp(floor(uN*p+g*sqrt(uN*p*(1.-p))+.5),0.,uN); return pow(hits/uN,vec3(1./2.2)); }   // sensor: whole photons only`;
     let yin = y, phOn = ph;
-    if (ph && (uN <= 12 || gsPx <= 1.05)) {   // pixel-sized speckle is softened after it lands (as before), so it stays a separate step
-      yin = E.blur(E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs,uFg; uniform sampler2D uL; uniform vec2 uLs;
+    if (ph && !rd && (uN <= 12 || gsPx <= 1.05)) {   // pixel-sized speckle is softened after it lands (as before), so it stays a separate step
+      yin = E.blur(E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs,uFg,uRd; uniform sampler2D uL; uniform vec2 uLs;
         float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         ${PHOT}
         void main(){ o=vec4(photons(clamp(texture(uA,vUv).rgb,0.,1.)),1.); }`,
         { uA: y, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT, uGs: gsPx, uFg: .65 }), .55 * sc);
       phOn = false;
     }
-    return E.run(`uniform float uPh,uN,uShare,uMono,uT,uEv,uGs,uSoft,uGsz,uGa,uT2,uFg; uniform sampler2D uL; uniform vec2 uLs;
+    return E.run(`uniform float uPh,uN,uShare,uMono,uT,uEv,uGs,uSoft,uGsz,uGa,uT2,uFg,uRd; uniform sampler2D uL; uniform vec2 uLs;
         float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         ${PHOT}
         void main(){ vec3 c=texture(uA,vUv).rgb;
@@ -418,7 +422,7 @@ const OPT = (() => {
           vec3 cn=vec3(noise(p*.66+uT2*5.1),noise(p*.66+uT2*5.1+19.),noise(p*.66+uT2*5.1+41.))*2.-1.;
           float m=pow(1.-clamp(dot(c,vec3(.3,.59,.11)),0.,1.),.7)*.8+.2; o=vec4(c+(vec3(n)+cn*.5)*uGa*2.*m,1.); }`,
       { uA: yin, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uPh: phOn ? 1 : 0, uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT,
-        uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uT2: Math.floor(t * 24) % 997, uFg: FG }, target);
+        uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uT2: Math.floor(t * 24) % 997, uFg: FG, uRd: rd }, target);
   }
   return { shot: 0, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; } };
 })();

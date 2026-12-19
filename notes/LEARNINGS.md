@@ -222,3 +222,11 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Phone crash: every preview-size change created a new set of pool buffers that were never freed (54 -> 162 in 4 steps). Any id-per-size scheme needs a free path; test by changing sizes repeatedly and counting buffers.
 - Swipe: touches were never removed from the pointer map; phones give each touch a new id, tests reused id 1. Test gestures with fresh touch ids (CDP Input.dispatchTouchEvent).
 - A comment inserted mid-line swallowed code; the page is now syntax-checked by a pre-commit hook.
+
+## Performance + looks pass (19 Dec 2026, evening)
+- Phone GPU timer numbers are inflated by clock scaling (same 20-step chain measured 5 ms and 13 ms). Judge by fps held + heat + full-size pass count, not ms alone. Per-pass timer queries on a tiled GPU misattribute deferred work: only totals are trustworthy.
+- Full-size passes were the real cost: chain merged from ~11 to ~3 (lens+curvature+light recovery in one; glare/star/ghost built small and added in the colour pass; photons+grain fused into the last pass, drawn straight to the screen). Verified per look: picture diff ~1/255, grain within 2%.
+- Moving a softening blur from after the grain to before it changes grain strength (+15%): measure and rescale.
+- Stars: source = isolated peaks (brighter than the brightest point on two rings around), crowded peaks dropped, built at half size. Clipped JPEG test frames cannot separate screen text from lamps; real separation needs exposure headroom on the device.
+- Light recovery treats only isolated clipped spots as lamps (area fraction .02-.12), so screens full of white text no longer glow like lamps.
+- Photon looks: starved-sensor model = a few photons per grain cell + read noise (lifts and fizzes the blacks), matched against refs 17/38/39.
