@@ -98,16 +98,18 @@ const OPT = (() => {
         col.r=texture(uA,cc*(1.+.006*uCA)*.5+.5).r; col.g=texture(uA,cc*.5+.5).g; col.b=texture(uA,cc*(1.-.006*uCA)*.5+.5).b;
         float v=clamp(1.-.5*uVig*pow(r2,1.2),0.,1.); o=vec4(col*v,1.); }`, { uA: src, uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k });
     // 2. field curvature: centre sharp-ish, the edges smear
-    const b1 = E.blur(x, 1.2 * C.lens.soft * k * sc), b2 = E.blur(x, 4 * C.lens.soft * k * sc);
+    const b1 = E.blur(x, 1.2 * C.lens.soft * k * sc), b2 = E.blur(x, 4 * C.lens.soft * k * sc, null, .5);
     x = E.run(`uniform sampler2D uB1,uB2; uniform float uK; void main(){ vec2 c=(vUv-.5)*2.; float r2=dot(c,c)*.5; vec3 a=texture(uA,vUv).rgb;
         a=mix(a,texture(uB1,vUv).rgb,.45*uK); float m=clamp(r2*.9*uK,0.,1.); o=vec4(mix(a,texture(uB2,vUv).rgb,m),1.); }`, { uA: x, uB1: b1, uB2: b2, uK: Math.min(k, 1.5) });
     // 3. scene light: back to linear, clipped lights get back the energy the phone threw away
-    let L = E.run(`uniform float uHdr; void main(){ vec3 s=texture(uA,vUv).rgb; vec3 l=pow(s,vec3(2.2)); float y=dot(s,vec3(.3,.59,.11));
-        float hi=pow(clamp((y-.82)/.18,0.,1.),2.); o=vec4(l*(1.+hi*uHdr),1.); }`, { uA: x, uHdr: C.hdr * k });
+    // the camera is told to expose darker (OPT.gain = how many times darker) so lights are not clipped; here that light is
+    // brought back, so a lamp really carries more energy than a white wall. Whatever is still clipped gets the estimate.
+    let L = E.run(`uniform float uHdr,uGain; void main(){ vec3 s=texture(uA,vUv).rgb; vec3 l=pow(s,vec3(2.2))*uGain; float y=dot(s,vec3(.3,.59,.11));
+        float hi=pow(clamp((y-.82)/.18,0.,1.),2.); o=vec4(l*(1.+hi*uHdr),1.); }`, { uA: x, uHdr: C.hdr * k, uGain: OPT.gain || 1 });
     // 3a. defocus: the lens focused somewhere else; each point spreads into a disc (circle of confusion), bright points become bokeh balls
     if (C.defocus > 0) {
-      const r = C.defocus * 40 * sc * k, sm = r > 18 ? .5 : 1;
-      L = E.run(`uniform float uR; void main(){ vec3 acc=vec3(0); float ws=0.; for(int i=0;i<64;i++){ float fi=float(i)+.5; float rr=sqrt(fi/64.); float a=fi*2.39996;
+      const r = C.defocus * 40 * sc * k, sm = r > 8 ? .5 : 1;
+      L = E.run(`uniform float uR; void main(){ vec3 acc=vec3(0); float ws=0.; for(int i=0;i<40;i++){ float fi=float(i)+.5; float rr=sqrt(fi/40.); float a=fi*2.39996;
           vec2 o2=vec2(cos(a),sin(a))*rr*uR/uRes; vec3 c=texture(uA,vUv+o2).rgb; acc+=c; ws+=1.; } o=vec4(acc/ws,1.); }`, { uA: L, uR: r * sm }, "tmp", sm);
     }
     // 3b. shutter: light integrated over time (real motion blur from real movement)
@@ -115,7 +117,7 @@ const OPT = (() => {
     if (shutter > 0) L = integrate(E, L, shutter, C.flash || 0, t); else accFresh = true;
     // 4. glass scatter: veiling glare (long tails) and the soft-focus halo around a sharp core
     if (C.glare > 0 || C.halo > 0) {
-      const g1 = E.blur(L, 6 * sc), g2 = E.blur(L, 24 * sc), g3 = E.blur(L, 70 * sc), h1 = E.blur(L, 9 * sc), h2 = E.blur(L, 26 * sc);
+      const g1 = E.blur(L, 6 * sc, null, .5), g2 = E.blur(L, 24 * sc, null, .25), g3 = E.blur(L, 70 * sc, null, .125), h1 = E.blur(L, 9 * sc, null, .5), h2 = E.blur(L, 26 * sc, null, .25);
       L = E.run(`uniform sampler2D uG1,uG2,uG3,uH1,uH2; uniform float uGl,uHa; void main(){ vec3 e=texture(uA,vUv).rgb;
           vec3 gl=texture(uG1,vUv).rgb*.5+texture(uG2,vUv).rgb*.3+texture(uG3,vUv).rgb*.2; e=mix(e,gl,uGl);
           vec3 ha=texture(uH1,vUv).rgb*.6+texture(uH2,vUv).rgb*.4; e=mix(e,ha*1.05,uHa); o=vec4(e,1.); }`,
@@ -125,7 +127,7 @@ const OPT = (() => {
     //    blade count, falling off like the real pattern (~1/distance) and spreading wider for red than blue. No sprites: a
     //    lamp makes long bright spikes in its own colour, a dim glint short faint ones, a long bright edge a smear of streaks.
     if (C.star && C.star[1] > 0) {
-      const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = .5;
+      const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = E.w * E.h > 1.2e6 ? .5 : .35;
       const clip = E.blur(E.run(`void main(){ o=vec4(vec3(step(1.3,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: L }, "tmp", .25), 36 * sc, null, .25);
       const H = E.run(`uniform sampler2D uClip; uniform float uThr; void main(){ float area=texture(uClip,vUv).r; vec3 e=texture(uA,vUv).rgb; float l=dot(e,vec3(.3,.59,.11)); float x=max(l-uThr,0.)*clamp(1.-(area-.12)*3.,0.,1.); o=vec4(e/max(l,1e-3)*x*x/(1.+x*.05),1.); }`, { uA: L, uClip: clip, uThr: 1.4 }, "tmp", q);   // only real light sources (recovered energy above white) radiate
       const len = C.star[2] / 1080 * E.h * q;   // spike length in quarter-res texels
@@ -133,10 +135,10 @@ const OPT = (() => {
       for (let d = 0; d < dirs; d++) {
         const ang = d * Math.PI / dirs + .35, dir = [Math.cos(ang), Math.sin(ang)];
         let st = H, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
-        for (const step of [1, 3, 9, 27, 81]) {    // 4 passes of 7 taps: one streak of ~±80 texels, falloff built up pass by pass
-          if (step * 3 > len * 1.5) break;
+        for (const step of [1, 4, 16, 64]) {    // 4 passes of 7 taps: one streak of ~±80 texels, falloff built up pass by pass
+          if (step * 3 > len * 2) break;
           st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
-              for(int i=-3;i<=3;i++){ float fi=float(i); float w=1./(1.+abs(fi)*1.6);
+              for(int i=-2;i<=2;i++){ float fi=float(i)*1.5; float w=1./(1.+abs(fi)*1.6);
                 vec2 o2=uD*fi*uS/uRes; acc.r+=texture(uA,vUv+o2*1.1).r*w; acc.g+=texture(uA,vUv+o2).g*w; acc.b+=texture(uA,vUv+o2*.88).b*w; ws+=w; }
               o=vec4(acc/ws,1.); }`, { uA: st, uD: dir, uS: step }, "tmp", q);
           line = line ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: line, uB: st }, "tmp", q) : st;

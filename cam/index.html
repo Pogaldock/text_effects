@@ -64,7 +64,7 @@
   <div class="row" id="expRow" style="display:none"><label>exposure</label><input id="exp" type="range"></div>
   <div class="row scroll">
     <button id="mPhoto" class="on">Photo</button><button id="mVideo">Video</button>
-    <button id="q720">720p</button><button id="q1080" class="on">1080p</button><button id="q4k">4K</button>
+    <span id="aspects" class="row" style="gap:6px"></span><button id="q720">720p</button><button id="q1080" class="on">1080p</button><button id="q4k">4K</button>
   </div>
   <div id="main" class="row">
     <img id="thumb" alt="">
@@ -119,25 +119,39 @@ function filter(src, w, h, t) {
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
-  let res = E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.rgb,1.); }`, { uA: tex });
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, cr = cropRect(sw, sh);
+  let res = E.run(`uniform vec4 uCr; void main(){ vec4 c=texture(uA,uCr.xy+vUv*uCr.zw); o=vec4(c.rgb,1.); }`, { uA: tex, uCr: cr });
   const kit = KIT.current(); if (kit) res = OPT.render(E, res, kit, S.amount, t);   // real camera models (optics.js), from the toolkit settings
   else if (fin.on) res = F.finish(E, res, fin, t);
   E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.a>.004?c.rgb/c.a:vec3(0),1.); }`, { uA: res }, null);
 }
 
+// format: centre crop of the sensor frame to the chosen aspect (as a uv rect)
+const ASPECTS = { "full": 0, "1:1": 1, "4:5": 4 / 5, "3:4": 3 / 4, "9:16": 9 / 16, "16:9": 16 / 9, "4:3": 4 / 3 };
+function cropRect(sw, sh) {
+  const want = ASPECTS[S.aspect || "full"]; if (!want) return [0, 0, 1, 1];
+  // portrait phone: the stream arrives landscape but is shown as is; the format applies to the picture as you see it
+  const a = sw / sh; let cw = 1, ch = 1; if (a > want) cw = want / a; else ch = a / want;
+  return [(1 - cw) / 2, (1 - ch) / 2, cw, ch];
+}
+function cropDims(sw, sh) { const r = cropRect(sw, sh); return [sw * r[2], sh * r[3]]; }
 // output size: the camera's aspect, long side from the quality setting (preview and video use the same)
 // preview runs at ~1080 on the long side (smooth); recording renders at the chosen quality
 function outSize(full) {
-  const vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
-  const long = full || rec ? { 720: 1280, 1080: 1920, 2160: 3840 }[S.q] : Math.min(1080, { 720: 1280, 1080: 1920, 2160: 3840 }[S.q]), k = Math.min(1, long / Math.max(vw, vh));
+  const [vw, vh] = cropDims(video.videoWidth || 1280, video.videoHeight || 720);
+  const long = full || rec ? { 720: 1280, 1080: 1920, 2160: 3840 }[S.q] : Math.min(PREV.long, { 720: 1280, 1080: 1920, 2160: 3840 }[S.q]), k = Math.min(1, long / Math.max(vw, vh));
   return [Math.round(vw * k / 2) * 2, Math.round(vh * k / 2) * 2];
 }
 
+// adaptive preview: the preview resolution follows the phone's speed so it stays near 30 fps (photos/videos keep full quality)
+const PREV = { long: 900, ft: 33 };
 let frames = 0, fpsT = performance.now();
 function loop() {
   if (video.readyState >= 2 && !importing) {
-    const [w, h] = outSize();
-    filter(video, w, h, performance.now() / 1000);
+    const [w, h] = outSize(), t0 = performance.now();
+    filter(video, w, h, t0 / 1000);
+    if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
+      if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
     const now = performance.now();
     if (now - fpsT > 1000) { $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps"; frames = 0; fpsT = now; }
@@ -151,7 +165,7 @@ async function startCamera() {
   const v = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: S.fps } };
   if (S.deviceId) v.deviceId = { exact: S.deviceId }; else v.facingMode = S.facing;
   // camera only: the microphone is opened just while a video records, so other apps keep it the rest of the time
-  if (S.q !== 2160) { v.width = { ideal: 1920 }; v.height = { ideal: 1080 }; }
+  v.width = { ideal: 1920 }; v.height = { ideal: 1080 };   // preview stream stays 1080p; 4K is asked for only while recording 4K
   try { stream = await navigator.mediaDevices.getUserMedia({ video: v }); }
   catch (e) { delete v.deviceId; v.facingMode = S.facing; S.deviceId = ""; stream = await navigator.mediaDevices.getUserMedia({ video: v }); }
   track = stream.getVideoTracks()[0];
@@ -167,7 +181,11 @@ function setAuto(on) {
   if (!on || !track) return;
   const c = track.getCapabilities ? track.getCapabilities() : {}, a = {};
   for (const k of ["exposureMode", "focusMode", "whiteBalanceMode"]) if ((c[k] || []).includes("continuous")) a[k] = "continuous";
-  if (c.exposureCompensation) a.exposureCompensation = 0;
+  // headroom: for camera models that use light energy (glow, stars, halation), the sensor exposes darker so lights keep their
+  // real brightness; optics.js lifts the picture back by the same amount
+  const room = S.kit && S.kit.hdr > 0 && c.exposureCompensation ? Math.max(c.exposureCompensation.min, -1.7) : 0;
+  if (c.exposureCompensation) a.exposureCompensation = room;
+  OPT.gain = Math.pow(2, -room);
   track.applyConstraints({ advanced: [a] }).then(() => setupControls()).catch(() => {});
 }
 $("aeaf").onclick = () => { setAuto(!S.auto); msg(S.auto ? "Auto exposure and focus on" : "Manual: use Pro for exposure and focus"); };
@@ -312,15 +330,17 @@ function renderKit() {
 $("kitBtn").onclick = () => { const p = $("kit"), on = p.style.display === "none"; p.style.display = on ? "" : "none"; $("kitBtn").classList.toggle("on", on); renderKit(); };
 function renderPresets() {
   $("presets").innerHTML = [...Object.keys(S.mine || {}), ...(Object.keys(S.mine || {}).length ? ["|"] : []), ...Object.keys(OPT.CAMS)].map(k => k === "|" ? `<span style="flex:none;width:1px;background:#fff4;margin:0 4px"></span>` : `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
-  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; KIT.load(S.preset); save(); renderPresets(); });
+  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; KIT.load(S.preset); if (S.auto !== false) setAuto(true); save(); renderPresets(); });
   const on = $("presets").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
 $("amount").value = S.amount; $("amount").oninput = e => { S.amount = +e.target.value; save(); };
 
 function setMode(m) { S.mode = m; save(); $("mPhoto").classList.toggle("on", m === "photo"); $("mVideo").classList.toggle("on", m === "video"); $("shoot").classList.toggle("video", m === "video"); }
 $("mPhoto").onclick = () => !rec && setMode("photo"); $("mVideo").onclick = () => !rec && setMode("video");
+function renderAspects() { $("aspects").innerHTML = Object.keys(ASPECTS).map(k => `<button class="${(S.aspect || "full") === k ? "on" : ""}">${k}</button>`).join("");
+  $("aspects").querySelectorAll("button").forEach(b => b.onclick = () => { if (rec) return; S.aspect = b.textContent; save(); renderAspects(); }); }
 function setQ(q) { S.q = q; save(); [["q720", 720], ["q1080", 1080], ["q4k", 2160]].forEach(([id, v]) => $(id).classList.toggle("on", v === q)); }
-$("q720").onclick = () => !rec && (setQ(720), startCamera()); $("q1080").onclick = () => !rec && (setQ(1080), startCamera()); $("q4k").onclick = () => !rec && (setQ(2160), startCamera());
+$("q720").onclick = () => !rec && setQ(720); $("q1080").onclick = () => !rec && setQ(1080); $("q4k").onclick = () => !rec && setQ(2160);
 
 function keep(blob, name) {
   last = { blob, name }; autoSave(blob, name);
@@ -342,21 +362,19 @@ function autoSave(blob, name) { if (!S.autosave) return; const a = document.crea
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 
 async function takePhoto() {
-  msg("Shooting...", 4000);
-  let src = null;
-  // full sensor resolution when the browser allows it, otherwise the live frame
-  try { if (window.ImageCapture && S.facing !== "user") src = await Promise.race([new ImageCapture(track).takePhoto().then(b => createImageBitmap(b)), new Promise(r => setTimeout(() => r(null), 3000))]); } catch (e) { src = null; }
-  if (!src) src = await createImageBitmap(video);
-  const maxTex = Math.min(E.gl.getParameter(E.gl.MAX_TEXTURE_SIZE), 4096), k = Math.min(1, maxTex / Math.max(src.width, src.height));
-  const w = Math.round(src.width * k / 2) * 2, h = Math.round(src.height * k / 2) * 2;
-  const img = toCanvas(src, w, h);
-  filter(img, w, h, performance.now() / 1000);
+  // the photo is exactly the frame on screen (same lens, zoom and format), rendered at the full stream resolution:
+  // the sensor's own photo mode uses a different, wider crop and ignores the zoom, so it never matched the preview
+  const src = await createImageBitmap(video);
+  const [cw, ch] = cropDims(src.width, src.height), maxTex = Math.min(E.gl.getParameter(E.gl.MAX_TEXTURE_SIZE), 4096), k = Math.min(1, maxTex / Math.max(cw, ch));
+  const w = Math.round(cw * k / 2) * 2, h = Math.round(ch * k / 2) * 2;
+  filter(src, w, h, performance.now() / 1000);
   const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .95));
   const [pw, ph] = outSize(); filter(video, pw, ph, performance.now() / 1000);
   keep(blob, `symbioze-${stamp()}.jpg`); msg(S.autosave ? `Saved ${w}x${h} to Gallery` : `Photo ${w}x${h}. Tap Save`);
 }
 
 async function startRec() {
+  if (S.q === 2160) { try { await track.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2160 } }); } catch (e) {} }
   try { const a = await navigator.mediaDevices.getUserMedia({ audio: true }); audioTrack = a.getAudioTracks()[0]; } catch (e) { audioTrack = null; }
   const types = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
   const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
@@ -369,7 +387,7 @@ async function startRec() {
   rec.start(1000); recStart = performance.now();
   $("shoot").classList.add("rec"); $("recTime").style.display = "";
 }
-function stopRec() { rec.stop(); rec = null; if (audioTrack) { audioTrack.stop(); audioTrack = null; } $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
+function stopRec() { rec.stop(); rec = null; if (S.q === 2160) track.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1080 } }).catch(() => {}); if (audioTrack) { audioTrack.stop(); audioTrack = null; } $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
 
 $("autoBtn").onclick = () => { S.autosave = !S.autosave; save(); $("autoBtn").classList.toggle("on", S.autosave); msg(S.autosave ? "Every shot saves to Gallery (Download album)" : "Auto-save off: use Save"); };
 $("importBtn").onclick = () => !rec && $("importFile").click();
@@ -409,7 +427,7 @@ document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.k
 $("go").onclick = async () => {
   try {
     E = new Engine(cv); OPT.preload(E); if (!OPT.CAMS[S.preset] && !(S.mine || {})[S.preset]) S.preset = "Sunlit film"; if (!S.kit) KIT.load(S.preset);
-    renderPresets(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
+    renderPresets(); renderAspects(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";
     try { await navigator.wakeLock.request("screen"); } catch (e) {}
