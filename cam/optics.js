@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { fish: .914, lens: { ca: 1.2, dist: 0, soft: .7, vig: .8 }, hdr: 30, glare: .35, halo: .3, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { lut: "ref_c03", fish: .914, lens: { ca: 1.2, dist: 0, soft: .7, vig: .2 }, hdr: 30, glare: .35, halo: .3, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
@@ -414,11 +414,15 @@ const OPT = (() => {
       const rf = analogLink(t, C.range ?? .5); if (C.cnrFix != null) { rf.cnr = C.cnrFix; rf.kill = 1; rf.lost = 0; rf.jit = 0; }   // cnrFix: tests only
       const NL = Math.round(320 * E.h / E.w), NS = 1204;            // lines per field over this frame; samples per line (28.6 MHz x 42 us)
       const lk = rf.kill, cnr = Math.pow(10, rf.cnr / 10);
-      const link = E.run(ENC + `uniform float uFmVar,uFmF,uFmJit,uFmRoll; uniform vec2 uFmN;
+      const c03 = C.lut ? load(E, C.lut) : null;   // the C03's own tone and colour (measured from clean DVR frames: bright flat WDR, warm, saturated)
+      const link = E.run(ENC + `uniform float uFmVar,uFmF,uFmJit,uFmRoll,uFmHasLut; uniform vec2 uFmN; uniform sampler2D uLut;
+        vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
+          return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
         float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
         vec2 g2(float n,float l){ float a=max(hs(vec3(n,l,uFmF)),1e-6), b=hs(vec3(n,l,uFmF+5.)); return sqrt(-2.*log(a))*vec2(cos(6.2832*b),sin(6.2832*b)); }
         vec2 vn(float n,float l){ return g2(n,l)*sqrt(uFmVar*.5); }     // receiver noise, flat across the IF band (matched to the footage)
         float comp(float n,float l){ if(n<uFmN.x*.012||n>=uFmN.x||l<1.) return 0.; vec2 uv=vec2((n+.5)/uFmN.x,(l+.5)/uFmN.y); vec3 c=enc(clamp(texture(uA,uv).rgb,0.,1.));   // outside the line: blanking (black)
+          if(uFmHasLut>.5){ c=lut(c); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
           float Y=dot(c,vec3(.299,.587,.114)); float w=6.2832*3.579545/28.6*n+3.14159*(l+uFmF);
           return Y+.493*(c.b-Y)*sin(w)+.877*(c.r-Y)*cos(w); }
         void main(){ float l=floor(vUv.y*uFmN.y), n=floor(vUv.x*uFmN.x);
@@ -428,7 +432,7 @@ const OPT = (() => {
           vec2 z1=vec2(1,0)+vn(n,l), z0=vec2(1,0)+vn(n-1.,l);
           vec2 pr=vec2(z1.x*z0.x+z1.y*z0.y, z1.y*z0.x-z1.x*z0.y);                      // z[n] * conj(z[n-1])
           float vid=((dphi+atan(pr.y,pr.x))/k+1.)*.5;
-          o=vec4(vid,0,0,1); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2, uFmRoll: 0 }, "tmp", [NS, NL]);
+          o=vec4(vid,0,0,1); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2, uFmRoll: 0, uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
       y = E.run(`uniform vec2 uFmN; uniform float uFmF,uFmKill,uFmCg,uFmYc;
         void main(){ float l=floor(vUv.y*uFmN.y), n0=floor(vUv.x*uFmN.x); float dx=1./uFmN.x;
           float Y=0., wy=0.; vec2 C=vec2(0); float wc=0.;
