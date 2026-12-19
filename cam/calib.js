@@ -291,21 +291,27 @@ const CALIB = (() => {
       const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
       stream.getTracks().forEach(t => t.stop());
       for (let i = 0; i < devs.length; i++) {
-        const d = devs[i]; let st;
-        try { st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); } catch (e) { out.push({ label: d.label, error: e.message }); continue; }
+        const d = devs[i]; let st = null, err = null;
+        for (let tries = 0; tries < 3 && !st; tries++) {   // the phone needs a moment to release the previous sensor
+          await sleep(1500);
+          try { st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); } catch (e) { err = e.message; } }
+        if (!st) { out.push({ label: d.label, error: err }); continue; }
         const t = st.getVideoTracks()[0]; if (/front/i.test(d.label) || t.getSettings().facingMode === "user") { st.getTracks().forEach(x => x.stop()); continue; }
         const v = document.createElement("video"); v.playsInline = true; v.muted = true; v.srcObject = st; await v.play(); await sleep(900);
         const c = t.getCapabilities ? t.getCapabilities() : {}, rec2 = { label: d.label, caps: { zoom: c.zoom, focusDistance: c.focusDistance, width: c.width, height: c.height }, steps: [] };
-        const G0 = gray(v);
+        const G0 = gray(v), one = await createImageBitmap(v);   // the 1x frame, for the digital-crop comparison
         for (const z of [1, 2, 3, 4, 5, 6, 8]) {
           if (c.zoom && (z < c.zoom.min || z > c.zoom.max)) continue;
           step((i + z / 8) / devs.length, `${d.label}: zoom ${z}x`);
           if (c.zoom) await t.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
           await sleep(1100);
           const vw = v.videoWidth, vh = v.videoHeight, N = 256, { x } = draw(v, N, N, (vw - N) >> 1, (vh - N) >> 1, N, N), px = x.getImageData(0, 0, N, N).data;
-          let lap = 0, m = 0; for (let yy = 1; yy < N - 1; yy++) for (let xx = 1; xx < N - 1; xx++) { const k = (yy * N + xx) * 4 + 1; const l = 4 * px[k] - px[k - 4] - px[k + 4] - px[k - N * 4] - px[k + N * 4]; lap += l * l; m += px[k]; }
+          const sharp = q => { let a = 0; for (let yy = 1; yy < N - 1; yy++) for (let xx = 1; xx < N - 1; xx++) { const k = (yy * N + xx) * 4 + 1; const l = 4 * q[k] - q[k - 4] - q[k + 4] - q[k - N * 4] - q[k + N * 4]; a += l * l; } return a / ((N - 2) * (N - 2)); };
+          let lap = sharp(px) * (N - 2) * (N - 2), m = 0; for (let k = 1; k < px.length; k += 4) m += px[k];
+          // the same area taken from the 1x frame and enlarged digitally: what a pure crop would look like
+          const cw = N / z, dig = draw(one, N, N, (one.width - cw) / 2, (one.height - cw) / 2, cw, cw).x.getImageData(0, 0, N, N).data, sd = sharp(dig);
           const r = relZoom(G0, gray(v));
-          rec2.steps.push({ zoom: z, measuredZoom: +r.z.toFixed(2), conf: +r.conf.toFixed(2), sharpness: Math.round(lap / ((N - 2) * (N - 2))), mean: Math.round(m / ((N - 2) * (N - 2))), size: [vw, vh] });
+          rec2.steps.push({ zoom: z, measuredZoom: +r.z.toFixed(2), conf: +r.conf.toFixed(2), sharpness: Math.round(lap / ((N - 2) * (N - 2))), digitalCrop: Math.round(sd), detailGain: +((lap / ((N - 2) * (N - 2))) / Math.max(sd, .01)).toFixed(2), mean: Math.round(m / (N * N)), size: [vw, vh] });
           files.push({ path: `${base}/dev${i}_z${z}.png`, b64: await png(v, N, N, [(vw - N) >> 1, (vh - N) >> 1, N, N]) });
         }
         st.getTracks().forEach(x => x.stop()); out.push(rec2);

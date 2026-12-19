@@ -41,6 +41,7 @@
   /* everything else: one panel that slides up */
   #sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 70vh; overflow-y: auto; background: #111; border-radius: 18px 18px 0 0; padding: 14px 14px max(18px, env(safe-area-inset-bottom)); z-index: 8; display: none; }
   #sheet.open { display: block; }
+  #sheet { will-change: transform; transform: translateZ(0); contain: layout paint; overscroll-behavior: contain; }
   #sheet h4 { margin: 10px 0 6px; font-size: 11px; opacity: .55; text-transform: uppercase; letter-spacing: .08em; }
   #sheet button { background: #222; color: #fff; border: 0; border-radius: 16px; padding: 8px 12px; font: 600 13px system-ui; }
   #sheet button.on { background: #fff; color: #000; }
@@ -186,7 +187,9 @@ let frames = 0, fpsT = performance.now();
 window.FPSLOG = [];
 function loop() {
   loop.t = performance.now(); zoomTick();
-  if (video.readyState >= 2 && !importing) {
+  // settings panel open: the picture is half hidden, so it updates at half rate (keeps the panel smooth), never while recording
+  const skip = !REC.on && $("sheet").classList.contains("open") && (loop.n = (loop.n || 0) + 1) % 2;
+  if (video.readyState >= 2 && !importing && !skip) {
     const [w, h] = outSize(), t0 = performance.now();
     filter(video, w, h, t0 / 1000, REC.on ? REC.k : 1); if (REC.on) { recFrame(); recPace(t0); }
     if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
@@ -392,7 +395,7 @@ cv.addEventListener("pointerdown", e => { if ($("sheet").classList.contains("ope
   PT.set(e.pointerId, [e.clientX, e.clientY]); moved = false; ev0 = METER.ev; y0 = e.clientY; x0 = e.clientX; axis = null;
   if (PT.size === 2) { const [a, b] = [...PT.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: Z.target }; clearTimeout(pressTimer); }
   else { pressT = performance.now(); clearTimeout(pressTimer); pressTimer = setTimeout(() => { if (!pinch && !moved) { aeLock(true); pressT = -1; } }, 600); } });
-cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; const p0 = PT.get(e.pointerId); if (Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) > 12) moved = true;
+cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; if (Math.hypot(e.clientX - x0, e.clientY - y0) > 12) moved = true;   // from where the touch started
   PT.set(e.pointerId, [e.clientX, e.clientY]);
   if (pinch && PT.size === 2) { const [a, b] = [...PT.values()]; setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); }
   // one finger sliding up / down: brighter / darker (like the Galaxy's exposure sun), on top of the automatic exposure
