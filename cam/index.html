@@ -513,6 +513,7 @@ async function takePhoto() {
   const src = await createImageBitmap(video);
   const [cw, ch] = cropDims(src.width, src.height), maxTex = Math.min(E.gl.getParameter(E.gl.MAX_TEXTURE_SIZE), 4096), k = Math.min(1, maxTex / Math.max(cw, ch));
   const w = Math.round(cw * k / 2) * 2, h = Math.round(ch * k / 2) * 2;
+  OPT.shot = Math.floor(Math.random() * 9973);   // new dust and hairs for every photo
   filter(src, w, h, performance.now() / 1000);
   const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .95));
   const [pw, ph] = outSize(); filter(video, pw, ph, performance.now() / 1000);

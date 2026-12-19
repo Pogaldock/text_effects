@@ -42,8 +42,8 @@ const OPT = (() => {
     "Old print": { lens: { ca: .6, dist: .8, soft: .9, vig: .9 }, hdr: 10, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_print", grain: [1.3, 0], photons: 60, share: .8 },
     // #26: two exposures on one frame (first press stores, second press shoots)
     "Double exposure": { multi: 1, lens: { ca: .5, dist: .6, soft: .5, vig: .7 }, hdr: 14, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_print", grain: [1.2, 0], photons: 70, share: .8 },
-    // #28: shooting past something right in front of the lens, a hair on the negative, teal and amber film
-    "Close pass": { fg: .9, fgSide: "corner", scratch: .6, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_sprinkler", grain: [1.1, 0], photons: 80, share: .8 },
+    // #28: teal and amber film with the dirt of a real negative (different on every shot)
+    "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_sprinkler", grain: [1.1, 0], photons: 80, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.8 },
   };
   const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
@@ -118,15 +118,15 @@ const OPT = (() => {
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
-    near: { fg: ["something right in front of the lens", 0, 1], fgSide: ["where it is", ["right", "bottom", "left", "corner"]], scratch: ["hair / scratch on the film", 0, 1] },
+    dirt: { scratch: ["dust, hairs and scratches on the film", 0, 1] },
     multi: { multi: ["double exposure (2 shots, one frame)", 0, 1] },
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ fg: C.fg || 0, fgSide: C.fgSide || "right", scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ fg: f.fg, fgSide: f.fgSide, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -250,19 +250,6 @@ const OPT = (() => {
       }
       L = E.run(`uniform sampler2D uSt; uniform float uStr; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uSt,vUv).rgb*uStr,1.); }`, { uA: L, uSt: sum, uStr: C.star[1] * k * .35 });
     }
-    // 5a. an object right in front of the lens (a post, a sleeve, a leaf): the lens is focused far away, so the object's edge
-    //     is spread over a defocus disc tens of pixels wide (a wide soft ramp, not a line) and it shows the light falling on
-    //     it, which is the scene's own light around that edge, warmed by its surface. It also blocks some light behind it.
-    if (C.fg > 0) {
-      const side = { right: 0, bottom: 1, left: 2, corner: 3 }[C.fgSide || "right"] || 0, amb = E.blur(L, 60 * sc, null, .125);
-      L = E.run(`uniform sampler2D uAm; uniform float uF,uSide,uT; void main(){ vec2 p=vUv; float w=.5+.5*sin(p.y*5.+uT*.4)*.04+.5*sin(p.x*4.3-uT*.3)*.04;
-          float d = uSide<.5 ? (p.x-(.80-.05*uF)) : uSide<1.5 ? ((.20+.06*uF)-p.y) : uSide<2.5 ? ((.20+.05*uF)-p.x) : max(p.x-.78,(.24-p.y))*.8;
-          d += (w-.5);
-          float m = smoothstep(-.09,.06,d)*uF;                                       // defocused silhouette: a ramp ~15% of the frame wide
-          vec3 lit = texture(uAm,vec2(uSide<.5?.97:uSide>1.5&&uSide<2.5?.03:p.x, uSide>.5&&uSide<1.5?.03:p.y)).rgb;   // light around that edge
-          vec3 obj = lit*vec3(1.25,1.,.72)*1.1+.015;                                  // warm surface catching it
-          o=vec4(mix(texture(uA,vUv).rgb,obj,m),1.); }`, { uA: L, uAm: amb, uF: Math.min(1, C.fg * k), uSide: side, uT: t });
-    }
     // 5b. lens ghosts: light from a bright source bounces between glass surfaces inside the lens and lands again as dimmer,
     //     defocused copies, all on the line from the source through the centre of the frame (mirrored, scaled), tinted by
     //     the coatings (anti-reflection coatings reflect a little green / magenta / amber). Each ghost = the image of the
@@ -336,11 +323,35 @@ const OPT = (() => {
           float lx=clamp(1.-vUv.x*2.2,0.,1.); float lk=lx*lx*clamp(1.2-(1.-vUv.y),0.,1.); f+=vec3(1.,.35,.05)*lk*uLeak;   // light leak at the film edge
           o=vec4(f,1.); }`, { uA: L, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
     }
-    // a hair or scratch on the film: lies on the emulsion itself, so it is sharp while everything else is optics-soft;
-    // printed as a thin bright line (no silver there), slowly wandering as the film moves in the gate
-    if (C.scratch > 0) y = E.run(`uniform float uS,uT; void main(){ vec2 p=vUv*vec2(uRes.x/uRes.y,1.); float cy=.86+.05*sin(p.x*1.7+1.3)+.02*sin(p.x*5.1+uT*.2);
-        float d=abs(p.y-cy)*uRes.y; float line=exp(-d*d/1.4)*smoothstep(.05,.3,p.x)*smoothstep(1.6,1.1,p.x);
-        vec3 c=texture(uA,vUv).rgb; o=vec4(c+vec3(.7,.95,1.)*line*uS*.8,1.); }`, { uA: y, uS: C.scratch * k, uT: t });
+    // dirt on the film, different on every shot: dust specks of all sizes (on the negative they print white, on the print or
+    // scanner glass dark), 0-3 hairs (curled or straight, any angle, a few pixels wide, slightly soft), and on some frames a
+    // long scratch running along the film's travel. In video the dust changes every frame (the film moves) and hairs stay
+    // a couple of seconds (caught in the gate) before the next ones.
+    if (C.scratch > 0) {
+      const fr = Math.floor(t * 24), hs = Math.floor(t / 2.3 + OPT.shot * 7.31) % 9973, ds = (fr + OPT.shot * 131) % 9973;
+      y = E.run(`uniform float uS,uHs,uDs;
+        float h1(float n){ return fract(sin(n*12.9898)*43758.5453); }
+        float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        void main(){ vec2 px=gl_FragCoord.xy; float sc=uRes.y/1080.; vec2 p=vUv*vec2(uRes.x/uRes.y,1.); vec3 c=texture(uA,vUv).rgb; float white=0., dark=0.;
+          // dust: on a coarse grid, a few cells hold a speck of random size, shape and polarity
+          for(int k=0;k<2;k++){ float cs=k==0?26.:80.; vec2 cell=floor(px/(cs*sc)); float r=h2(cell+uDs*.173+float(k)*7.);
+            if(r<(k==0?.012:.05)*uS){ vec2 ctr=(cell+vec2(h2(cell+1.3),h2(cell+2.7)))*cs*sc; vec2 d=px-ctr; float a=h2(cell+5.)*6.28;
+              d=mat2(cos(a),-sin(a),sin(a),cos(a))*d; float rad=(k==0?(.6+h2(cell+9.)*2.5):(2.+h2(cell+9.)*5.))*sc;
+              float sp=smoothstep(1.,.3,length(d/vec2(rad,rad*(.4+h2(cell+4.)*.6)))); if(h2(cell+11.)<.75) white=max(white,sp); else dark=max(dark,sp); } }
+          // hairs: 0-3 random curves, each a wandering line of random angle, length, curl and thickness
+          float n=floor(h1(uHs)*3.999*uS);
+          for(int i=0;i<3;i++){ if(float(i)>=n) break; float s=uHs*3.17+float(i)*19.3;
+            vec2 o=vec2(h1(s+1.)*1.6,h1(s+2.)); float ang=h1(s+3.)*6.28; vec2 dir=vec2(cos(ang),sin(ang)), nor=vec2(-dir.y,dir.x);
+            vec2 q=p-o; float u=dot(q,dir), len=.15+h1(s+4.)*.45; if(abs(u)>len) continue;
+            float curl=h1(s+5.)*.12, f=4.+h1(s+6.)*14.;
+            float off=dot(q,nor)-curl*sin(u*f+h1(s+7.)*6.)-curl*.6*sin(u*f*2.3);
+            float th=(.6+h1(s+8.)*1.6)*sc; float dd=abs(off)*uRes.y;
+            white=max(white,exp(-dd*dd/(th*th))*smoothstep(len,len*.8,abs(u))*(.5+.5*h1(s+9.))); }
+          // a long scratch along the film travel on some frames, jittering sideways
+          if(h1(uDs*.7)<.25*uS){ float x0=h1(uDs*1.3)*uRes.x; float dd=abs(px.x-x0-sin(px.y*.01+uDs)*3.*sc); white=max(white,exp(-dd*dd/(.8*sc*sc))*.6*smoothstep(0.,.3,h1(floor(px.y/(40.*sc))+uDs))); }
+          c=c+(vec3(.95,.97,1.)-c)*white*.85*uS; c*=1.-dark*.75*uS;
+          o=vec4(c,1.); }`, { uA: y, uS: Math.min(1, C.scratch * k), uHs: hs + 1, uDs: ds + 1 });
+    }
     if (C.photons > 0) {
       y = E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         void main(){ vec3 c=clamp(texture(uA,vUv).rgb,0.,1.); if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0);
@@ -375,5 +386,5 @@ const OPT = (() => {
     frameN++;
     return y;
   }
-  return { CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; }, get peaks() { return peaks; } };
+  return { shot: 0, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; }, get peaks() { return peaks; } };
 })();
