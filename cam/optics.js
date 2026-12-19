@@ -30,10 +30,6 @@ const OPT = (() => {
     "Night flash": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, flashPow: 1.6, ambient: -2.5, hdr: 10, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 14, share: .8 },
     // the blossom / forest refs: a lens with a real focal plane, the background melting by distance (AI depth)
     "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 120, share: .8 },
-    // the pink flowers (#34): shot through hammered glass
-    "Through glass": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, glass: 1.1, glassScale: 1, hdr: 20, glare: .2, halo: .3, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: .8 },
-    // the hands under water (#24): sunlight focused by the surface, water taking the red out
-    "Underwater": { lens: { ca: .6, dist: .8, soft: .6, vig: .6 }, caustic: 1.2, causScale: 1, defocus: .05, hdr: 20, glare: .3, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1, 0], photons: 80, share: .8 },
     // the forest (#47): sun through the trees, the lens's own reflections strung across the frame
     "Lens ghosts": { lens: { ca: .5, dist: .4, soft: .4, vig: .5 }, ghosts: 1.4, hdr: 40, glare: .3, halo: .25, star: ["cross4", .9, 150], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 110, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.8 },
@@ -107,15 +103,16 @@ const OPT = (() => {
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
     screen: { pitch: ["screen pixel size", 1.5, 8], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", ["film_vivid", "film_warm", "film_faded", "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
-    medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3], caustic: ["water caustics", 0, 2], causScale: ["wave size", .3, 3] },
+    water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
+    medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ glass: C.glass || 0, glassScale: C.glassScale || 1, caustic: C.caustic || 0, causScale: C.causScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ glass: f.glass, glassScale: f.glassScale, caustic: f.caustic, causScale: f.causScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -155,8 +152,6 @@ const OPT = (() => {
     //  - textured glass (hammered / reeded / frosted): each point of the picture is seen through a bump of the glass, so the
     //    ray is bent by the local slope of the surface (refraction, n~1.5). Done as a displacement by the slope of a smooth
     //    random height field, a little more for blue than red (dispersion), plus the scatter of the frosted part.
-    //  - water caustics: sunlight through a wavy surface is focused into bright nets on whatever is under/behind it. The light
-    //    reaching each point = 1 / (how much the refracted rays spread there) = 1/det of the ray map's Jacobian; the waves move.
     if (C.glass > 0) L = E.run(`uniform float uG,uS; float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
         float hf(vec2 p){ return vn(p)*.6+vn(p*2.3+7.)*.3+vn(p*5.1+3.)*.1; }
@@ -164,17 +159,22 @@ const OPT = (() => {
           vec2 d=g*uG*.011; vec3 c; c.r=texture(uA,vUv+d*.94).r; c.g=texture(uA,vUv+d).g; c.b=texture(uA,vUv+d*1.08).b;
           vec3 f=vec3(0); for(int i=0;i<6;i++){ float a=float(i)*1.047; f+=texture(uA,vUv+d+vec2(cos(a),sin(a))*uG*.004).rgb; }   // frosting
           o=vec4(mix(c,f/6.,clamp(uG*.35,0.,.6)),1.); }`, { uA: L, uG: C.glass * k, uS: C.glassScale || 1 });
-    if (C.caustic > 0) L = E.run(`uniform float uCa,uS,uT;
-        // a real water surface: many wave trains from different directions, irrational frequencies (never a grid)
-        float wave(vec2 p,float t){ float h=0.; for(int i=0;i<7;i++){ float fi=float(i); float a=fi*2.39996+.7; vec2 d=vec2(cos(a),sin(a));
-            float f=.9+fi*.37+fract(fi*.618)*.8; h+=sin(dot(p,d)*f+t*(.6+fi*.21)+fi*1.7)/f; } return h; }
-        vec2 ray(vec2 p,float t){ float e=.01; vec2 g=vec2(wave(p+vec2(e,0),t)-wave(p-vec2(e,0),t),wave(p+vec2(0,e),t)-wave(p-vec2(0,e),t))/(2.*e); return p+g*.85; }
-        void main(){ vec2 p=vUv*uRes/(uS*95.*uScale); float t=uT, e=.02;
-          vec2 a=ray(p,t), bx=ray(p+vec2(e,0),t), by=ray(p+vec2(0,e),t); float det=abs((bx.x-a.x)*(by.y-a.y)-(bx.y-a.y)*(by.x-a.x))/(e*e);
-          float I=clamp(1./max(det,.09),0.,5.);                       // focused light: thin bright nets where rays bunch up
-          vec3 e3=texture(uA,vUv).rgb; vec3 water=vec3(.5,.85,.8);       // water takes the red out first
-          e3=mix(e3,vec3(.07,.16,.15),clamp(uCa,0.,1.)*.3);            // light scattered back by the water itself (murky green haze)
-          o=vec4(e3*mix(vec3(1),water*(.45+I*.35),clamp(uCa,0.,1.))*(1.+max(uCa-1.,0.)*(I-1.)*.3),1.); }`, { uA: L, uCa: C.caustic * k, uS: C.causScale || 1, uT: t * 1.3 });
+    // 3d. the camera is in water (underwater image formation, Akkaynak & Treibitz 2018 / Jaffe-McGlamery): light from each
+    //     point loses red first, then green, exponentially with the distance it travels (Beer-Lambert, per colour); the water
+    //     between lens and subject scatters ambient light back at the lens (backscatter: the haze, growing with distance);
+    //     and light reaching the surface has already lost red on its way down. Distance comes from the live depth estimate.
+    //     Forward scatter: farther things also go softer.
+    if (C.water > 0) {
+      const D = typeof DEPTH !== "undefined" ? DEPTH.tex : null, fb = E.blur(L, 7 * sc, null, .5);
+      L = E.run(`uniform sampler2D uD,uFb; uniform float uW,uDown,uMurk,uHasD; void main(){
+          float v=uHasD>.5?texture(uD,vUv).r:.45; float d=.12+uW*1.6*(1./(v*.92+.08)-1.);   // metres of water: the nearest thing ~10 cm from the lens
+          vec3 beta=vec3(.42,.075,.11)*(.6+uMurk*.4);                                  // coastal water: red goes first, then blue, green carries
+          vec3 down=exp(-beta*uDown*2.);                                               // sunlight already filtered on its way down
+          vec3 e=mix(texture(uA,vUv).rgb,texture(uFb,vUv).rgb,1.-exp(-.12*d*uMurk));  // forward scatter: softer with distance
+          vec3 Binf=vec3(.012,.085,.08)*down*(.5+uMurk*.7);                            // the water's own glow (backscatter at infinity)
+          o=vec4(e*down*exp(-beta*d)+Binf*(1.-exp(-beta*1.6*d*uMurk)),1.); }`,
+        { uA: L, uD: D, uFb: fb, uHasD: D ? 1 : 0, uW: C.water * k, uDown: C.waterDown || 0, uMurk: C.waterMurk ?? 1 });
+    }
     // 3a'. depth (live estimate): an on-camera flash whose light falls off with the square of distance, and a real focal
     //      plane: every point is blurred by how far it sits from the distance you focused on (tap to choose)
     if ((C.flashPow > 0 || C.dof > 0) && typeof DEPTH !== "undefined") {

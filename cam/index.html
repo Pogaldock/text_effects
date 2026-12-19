@@ -134,7 +134,7 @@ function filter(src, w, h, t, k = 1) {
   // exposure: measured on the raw frame, applied as a gain on linear light inside the camera model (imports keep their own exposure)
   if (src === video && !importing) METER.sample(E, res);
   OPT.gain = importing ? 1 : METER.update();
-  const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0) && src === video) DEPTH.update(E, video, cr);
+  const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0) && src === video) DEPTH.update(E, video, cr);
   if (kit) res = OPT.render(E, res, kit, S.amount, t);   // real camera models (optics.js), from the toolkit settings
   else if (fin.on) res = F.finish(E, res, fin, t);
   E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.a>.004?c.rgb/c.a:vec3(0),1.); }`, { uA: res }, null);
@@ -173,7 +173,7 @@ function loop() {
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
     const now = performance.now();
-    if (now - fpsT > 1000) { FPSLOG.push([Math.round(now), Math.round(frames * 1000 / (now - fpsT)), w, h, !!rec, S.preset]); if (FPSLOG.length > 300) FPSLOG.shift(); $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps" + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0) ? " · " + DEPTH.status : ""); frames = 0; fpsT = now; }
+    if (now - fpsT > 1000) { FPSLOG.push([Math.round(now), Math.round(frames * 1000 / (now - fpsT)), w, h, !!rec, S.preset]); if (FPSLOG.length > 300) FPSLOG.shift(); $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps" + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0 || S.kit.water > 0) ? " · " + DEPTH.status : ""); frames = 0; fpsT = now; }
     if (rec) { const s = Math.floor((now - recStart) / 1000); $("recTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   }
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
