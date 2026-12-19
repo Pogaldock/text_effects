@@ -200,3 +200,8 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Diffraction spikes from streak passes must have contiguous coverage (x3 steps, 7 taps) or they bead into dots.
 - Manual shutter/ISO ARE honoured on the S25 Ultra via Chrome; exposure compensation too. Hardware zoom 1-8x, ~200 ms to apply.
 - Speed: camera models cost 28-53 ms/frame at 1080 output; recording renders the model at an adaptive scale (>=0.6).
+- Water caustics: light at a point = 1/det(Jacobian of the refracted ray map) of a wave height field. A few sines on a grid give
+  polka dots; it needs ~7 wave trains at irrational frequencies/directions and strong enough refraction to bunch rays into lines.
+- Lens ghosts: copies of the light image scaled about the frame centre (mirrored), tinted by coatings, heavily defocused, ~1% of
+  the energy, and only from compact very bright sources (area-suppressed like stars) or a bright window becomes giant rectangles.
+- Textured glass: displacement by the slope of a smooth random height field (+ slight dispersion and frosting blur).
