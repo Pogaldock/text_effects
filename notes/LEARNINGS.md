@@ -205,3 +205,6 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Lens ghosts: copies of the light image scaled about the frame centre (mirrored), tinted by coatings, heavily defocused, ~1% of
   the energy, and only from compact very bright sources (area-suppressed like stars) or a bright window becomes giant rectangles.
 - Textured glass: displacement by the slope of a smooth random height field (+ slight dispersion and frosting blur).
+- REJECTED (Rowan, 19 Dec): drawing a phenomenon onto the picture (caustic nets) reads as "corny"; a physical water model on a dry
+  scene only ever reads as a teal grade; hammered-glass camera looked "weird". What he wants from underwater refs is the camera's
+  rendering of them: the glints and the colour/light response (the "LUT" feeling), not a simulation of being underwater.
