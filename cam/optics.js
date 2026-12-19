@@ -7,7 +7,7 @@
 "use strict";
 const OPT = (() => {
   const CAMS = {
-    "Disposable": { lens: { ca: 1, dist: 1, soft: .7, vig: .6 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0.069], gmid: 1, gcol: .3, photons: 60, share: 0.75 },
+    "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0.069], gmid: 1, gcol: .3, photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
     "Analog goggles": { lut: "ref_c03", fish: .914, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 8, glare: .12, halo: .05, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
@@ -46,8 +46,6 @@ const OPT = (() => {
     "Double exposure": { multi: 1, lens: { ca: .5, dist: .6, soft: .5, vig: .7 }, hdr: 14, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_print", grain: [1.2, 0], photons: 70, share: .8 },
     // #28: teal and amber film with the dirt of a real negative (different on every shot)
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
-    "Instant 600": { lens: { ca: .5, dist: .4, soft: .9, vig: .5 }, defocus: .06, hdr: 6, glare: .2, halo: .12, star: null, sensor: "film", lut: "ref_instant_600", pol: 1, grain: [1, .03], gmid: 1, gcol: .2, photons: 120, share: .8 },
-    "Kodachrome 64": { lens: { ca: .3, dist: .2, soft: .15, vig: .35 }, hdr: 8, glare: .08, halo: .03, star: null, sensor: "film", lut: "ref_kodachrome_64", slide: 1, grain: [.8, .035], gmid: 1, gcol: .15, photons: 160, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
