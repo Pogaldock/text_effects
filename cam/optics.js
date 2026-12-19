@@ -26,6 +26,10 @@ const OPT = (() => {
     // the wet hair / lake refs: the sun's reflection on water is thousands of tiny, extremely bright points; with real
     // light energy each one blooms through the slightly defocused lens into a disc and throws short diffraction spikes
     "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 30, share: .8 },
+    // the night church: a direct flash in the dark, near things blown bright, the light dying off with distance (AI depth)
+    "Night flash": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, flashPow: 1.6, ambient: -2.5, hdr: 10, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 14, share: .8 },
+    // the blossom / forest refs: a lens with a real focal plane, the background melting by distance (AI depth)
+    "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 34, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 14, share: 0.8 },
   };
   const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
@@ -90,6 +94,7 @@ const OPT = (() => {
 
   // flat controls: one per physical stage, so any combination can be built and saved
   const CTRL = {
+    depth: { dof: ["depth of field (AI depth)", 0, 2], focusAt: ["focus distance (-1 auto, far..near)", -1, 1], flashPow: ["on-camera flash", 0, 3], ambient: ["ambient light (stops)", -5, 0] },
     lens: { defocus: ["defocus", 0, 2], ca: ["colour fringing", 0, 3], dist: ["barrel distortion", 0, 3], soft: ["edge softness", 0, 3], vig: ["vignette", 0, 2] },
     light: { hdr: ["light energy", 0, 60], glare: ["veiling glare", 0, 1], halo: ["soft-focus halo", 0, 1] },
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
@@ -101,10 +106,10 @@ const OPT = (() => {
   };
   const flat = C => ({ ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
-    sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
+    sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
   const unflat = f => ({ lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
-    lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
+    lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   function render(E, src, which, amount, t) {
     const C = typeof which === "string" ? CAMS[which] : unflat(which), sc = E.scale, k = amount;
     // 1. lens: each colour focuses at a slightly different size, barrel distortion, light falls off to the corners
@@ -122,6 +127,23 @@ const OPT = (() => {
     // brought back, so a lamp really carries more energy than a white wall. Whatever is still clipped gets the estimate.
     let L = E.run(`uniform float uHdr,uGain; void main(){ vec3 s=texture(uA,vUv).rgb; vec3 l=pow(s,vec3(2.2))*uGain; float y=dot(s,vec3(.3,.59,.11));
         float hi=pow(clamp((y-.82)/.18,0.,1.),2.); o=vec4(l*(1.+hi*uHdr),1.); }`, { uA: x, uHdr: C.hdr * k, uGain: OPT.gain || 1 });
+    // 3a'. depth (live estimate): an on-camera flash whose light falls off with the square of distance, and a real focal
+    //      plane: every point is blurred by how far it sits from the distance you focused on (tap to choose)
+    if ((C.flashPow > 0 || C.dof > 0) && typeof DEPTH !== "undefined") {
+      const D = DEPTH.tex;
+      if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e=texture(uA,vUv).rgb*uAmb; float v=texture(uD,vUv).r;
+          float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08);        // surface colour, from what the ambient light shows
+          o=vec4(e+alb*uFp/(dist*dist)*vec3(.95,.98,1.04),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
+      if (D && C.dof > 0) {
+        const rmax = C.dof * 34 * sc * k, fAt = C.focusAt >= 0 ? C.focusAt : (DEPTH.at(.5, .5) ?? .6);   // focus -1 = auto: whatever is in the centre
+        const bl = E.run(`uniform sampler2D uD; uniform float uR,uF; void main(){ float c=clamp(abs(texture(uD,vUv).r-uF)*2.2,0.,1.); vec3 acc=vec3(0); float ws=0.;
+            for(int i=0;i<36;i++){ float fi=float(i)+.5; float rr=sqrt(fi/36.); float a=fi*2.39996; vec2 o2=vec2(cos(a),sin(a))*rr*c*uR/uRes;
+              float cs=clamp(abs(texture(uD,vUv+o2).r-uF)*2.2,0.,1.); float w=cs>=c*rr*.8?1.:.25;     // samples sharper than this blur may not bleed in
+              acc+=texture(uA,vUv+o2).rgb*w; ws+=w; } o=vec4(acc/ws,1.); }`, { uA: L, uD: D, uR: rmax * .5, uF: fAt }, "tmp", .5);
+        L = E.run(`uniform sampler2D uBl,uD; uniform float uF; void main(){ float c=clamp(abs(texture(uD,vUv).r-uF)*2.2,0.,1.);
+            o=vec4(mix(texture(uA,vUv).rgb,texture(uBl,vUv).rgb,smoothstep(.02,.25,c)),1.); }`, { uA: L, uBl: bl, uD: D, uF: fAt });
+      }
+    }
     // 3a. defocus: the lens focused somewhere else; each point spreads into a disc (circle of confusion), bright points become bokeh balls
     if (C.defocus > 0) {
       const r = C.defocus * 40 * sc * k, sm = r > 8 ? .5 : 1;
