@@ -684,17 +684,24 @@ const BENCH = {
       const prof = await Promise.race([got, new Promise(r => setTimeout(() => r(null), 1500))]);
       const names = new Map([...E.progIds].map(([frag, id]) => [id, BENCH.label(frag)]));
       const top = prof ? prof.passes.map(q => ({ ms: q.ms, what: names.get(q.pass.split(" ")[0]) + " " + q.pass.split(" ")[1] })).sort((a, b) => b.ms - a.ms).slice(0, 3) : [];
-      res.push({ look: L[i], ms: ms[3], fps: NATIVE.stats.fps || 0, heat: NATIVE.stats.thermal || 0, steps: E.cmds.length, top, sum: prof ? prof.passes.reduce((a, q) => a + q.ms, 0) : 0 });
+      const fullPasses = prof ? prof.passes.filter(q => q.pass.endsWith(" " + E.w + "x" + E.h) || q.pass.split(" ")[1] === (E.cv.width + "x" + E.cv.height)).length : 0;
+      res.push({ look: L[i], ms: ms[3], fps: NATIVE.stats.fps || 0, heat: NATIVE.stats.thermal || 0, steps: E.cmds.length, full: fullPasses, top, sum: prof ? prof.passes.reduce((a, q) => a + q.ms, 0) : 0 });
     }
     S.preset = keep; KIT.load(keep); PREV.long = keepLong; PREV.nt = 0; save(); BENCH.on = false;
     res.sort((a, b) => b.ms - a.ms);
     try { localStorage.setItem("bench", JSON.stringify({ at: Date.now(), res })); } catch (e) {}
     box.innerHTML = `<b>Speed test</b> · preview 1080 long side · budget 6 ms · heat ${heat0} → ${NATIVE.stats.thermal || 0} · ${Math.round((performance.now() - t0) / 1000)} s<br><br>` +
-      res.map(r => `<div style="color:${r.ms > 6 ? "#f66" : "#8f8"};margin-top:6px">${r.ms.toFixed(1)} ms · ${r.fps} fps · ${r.steps} steps · heat ${r.heat} · ${r.look}</div>` +
+      res.map(r => `<div style="color:${r.ms > 6 ? "#f66" : "#8f8"};margin-top:6px">${r.ms.toFixed(1)} ms · ${r.steps} steps (${r.full} full-size) · ${r.look}</div>` +
         r.top.map(t => `<div style="opacity:.75;font-size:11px;padding-left:12px">${t.ms.toFixed(2)} ms · ${t.what}</div>`).join("")).join("") +
       `<div style="opacity:.6;font-size:11px;margin-top:8px">page ${document.lastModified}</div>` +
-      `<br><button style="padding:10px 18px;border-radius:18px;border:0">Close</button>`;
-    box.querySelector("button").onclick = () => box.remove();
+      `<br><button id="bCopy" style="padding:10px 18px;border-radius:18px;border:0;margin-right:8px">Copy results</button><button id="bClose" style="padding:10px 18px;border-radius:18px;border:0">Close</button>`;
+    // plain-text copy to paste into the chat
+    const txt = `speed test ${new Date().toISOString()} page ${document.lastModified} preview ${PREV.long} heat ${heat0}->${NATIVE.stats.thermal || 0}\n` +
+      res.map(r => `${r.ms.toFixed(1)} ms (passes ${r.sum.toFixed(1)}, full-size ${r.full}) ${r.fps} fps ${r.steps} steps ${r.look}\n` + r.top.map(t => `  ${t.ms.toFixed(2)} ${t.what}`).join("\n")).join("\n");
+    box.querySelector("#bCopy").onclick = async () => {
+      try { await navigator.clipboard.writeText(txt); } catch (e) { const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+      box.querySelector("#bCopy").textContent = "Copied"; };
+    box.querySelector("#bClose").onclick = () => box.remove();
   }
 };
 
