@@ -71,7 +71,7 @@ class MainActivity : Activity() {
     private fun v(x: Any?): Any = when (x) {
         null -> JSONObject.NULL
         is IntArray -> JSONArray(x.toList())
-        is FloatArray -> JSONArray(x.map { it.toDouble() })
+        is FloatArray -> JSONArray(x.map { if (it.isNaN() || it.isInfinite()) JSONObject.NULL else it.toDouble() })
         is LongArray -> JSONArray(x.toList())
         is BooleanArray -> JSONArray(x.toList())
         is ByteArray -> x.size
@@ -80,7 +80,13 @@ class MainActivity : Activity() {
         is Size -> "${x.width}x${x.height}"
         is SizeF -> "${x.width}x${x.height}mm"
         is Rect -> "${x.left},${x.top},${x.right},${x.bottom}"
-        is Number, is Boolean, is String -> x
+        // valid JSON only: fractions (Rational) as text, impossible numbers (NaN, Infinity) as null
+        is android.util.Rational -> x.toString()
+        is Float -> if (x.isNaN() || x.isInfinite()) JSONObject.NULL else x.toDouble()
+        is Double -> if (x.isNaN() || x.isInfinite()) JSONObject.NULL else x
+        is Int, is Long, is Short, is Byte -> x
+        is Number -> x.toString()
+        is Boolean, is String -> x
         else -> x.toString()
     }
 
@@ -211,7 +217,7 @@ class MainActivity : Activity() {
                     res2[r * N + c] = (crop[r * N + c].toInt() and 255) - m / 9
                 }
                 for (r in 1 until N - 1) for (c in 1 until N - 2) { val a = res2[r * N + c]; sum += a; sq += a * a; ac += a * res2[r * N + c + 1]; n++ }
-                o.put("residualStd", sqrt(sq / n - (sum / n) * (sum / n))).put("lag1", ac / sq)
+                o.put("residualStd", v(sqrt(sq / n - (sum / n) * (sum / n)))).put("lag1", v(ac / sq))
                 o.put("crop128", Base64.encodeToString(crop, Base64.NO_WRAP))
             }
             noise.put(name, o); say("$name: grain ${"%.2f".format(o.optDouble("residualStd"))}, NR applied ${o.opt("nrApplied")}, edge ${o.opt("edgeApplied")}")
