@@ -558,7 +558,7 @@ const OPT = (() => {
     }
     return E.run(`uniform float uPh,uN,uShare,uMono,uT,uEv,uGs,uSoft,uGsz,uGa,uT2,uFg,uRd,uBd,uGm,uGc,uGb,uGp; uniform sampler2D uL; uniform vec2 uLs;
         float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
-        float gh(vec2 p){ uvec2 v=uvec2(ivec2(floor(p))+32768); v=v*1664525u+1013904223u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; return float(v.x^v.y)*(1./4294967296.); }
+        float gh(vec2 p){ vec3 q=fract(vec3(mod(floor(p),4096.).xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }   // float-only: same on every phone GPU, no repeating grid
         float gn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y); }
         ${PHOT}
         void main(){ vec3 c=texture(uA,vUv).rgb;
@@ -566,7 +566,7 @@ const OPT = (() => {
           if(uPh>.5) c=photons(clamp(c,0.,1.));
           vec2 p=gl_FragCoord.xy/max(uGsz*uRes.y/1080.,.6);
           vec2 q1=mat2(.8,.6,-.6,.8)*p, q2=mat2(.28,.96,-.96,.28)*p*1.37;   // two rotated layers, integer-hashed: no repeating pattern
-          float n=(gn(q1+uT2*17.3)+gn(q2+uT2*7.9)-1.)*1.41; n+=(gh(gl_FragCoord.xy+uT2*31.)-.5)*.7;
+          float n=(gn(q1+mod(uT2*17.3,512.))+gn(q2+mod(uT2*7.9,512.))-1.)*1.41; n+=(gh(gl_FragCoord.xy+mod(uT2*31.,1024.))-.5)*.7;
           vec3 cn=vec3(gn(q1*.66+uT2*5.1),gn(q2*.5+uT2*5.1+19.),gn(q1*.5+q2*.3+uT2*5.1+41.))*2.-1.;
           float lum=clamp(dot(c,vec3(.3,.59,.11)),0.,1.);
           float m=mix(pow(1.-lum,.7)*.8+.2, uGb+2.6*pow(lum,uGp)*(1.-lum)*(1.-.9*lum)*pow(2.5,uGp-1.), uGm);   // where the grain sits: shadows (ordinary film) or the mids (pushed fast film; measured on the Photon references)

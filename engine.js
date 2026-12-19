@@ -7,6 +7,7 @@ FX.register = def => { FX.list.push(def); FX.byId[def.id] = def; };
 
 const HEADER = `#version 300 es
 precision highp float;
+precision highp int;
 precision highp sampler2DArray;
 uniform vec2 uRes; uniform float uTime, uP, uSeed, uTransparent, uWordCount, uScale;
 uniform vec3 uInk; uniform vec3 uBg;
