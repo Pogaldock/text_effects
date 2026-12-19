@@ -27,15 +27,28 @@ const OPT = (() => {
   };
   const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
   // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
+  // the sensor integrating light while the shutter is open: a real box shutter, the average of every frame that arrived
+  // during the open time (up to 12 kept frames), so movement smears evenly like a long exposure, not a fading comet trail
+  let ring = [], ringT = [];
   function integrate(E, L, shutter, flash, t) {
-    if (!acc || acc.w !== E.w || acc.h !== E.h) { if (acc) { E.gl.deleteTexture(acc.tex); E.gl.deleteFramebuffer(acc.fb); } acc = E.rt(E.w, E.h); accFresh = true; }
-    const dt = Math.min(Math.max(t - lastT, 1 / 120), .2); lastT = t;
-    const a = accFresh ? 1 : 1 - Math.exp(-dt / shutter); accFresh = false;
-    const nx = E.run(`uniform sampler2D uAcc; uniform float uK; void main(){ o=vec4(mix(texture(uAcc,vUv).rgb,texture(uA,vUv).rgb,uK),1.); }`, { uA: L, uAcc: acc, uK: a });
-    E.run(`void main(){ o=texture(uA,vUv); }`, { uA: nx }, acc);
-    if (!flash) return nx;   // rear-curtain flash: a short sharp exposure of the last instant on top of the smear
-    return E.run(`uniform sampler2D uS; uniform float uF; void main(){ o=vec4(texture(uS,vUv).rgb*(1.-uF*.5)+texture(uA,vUv).rgb*uF,1.); }`, { uA: L, uS: nx, uF: flash });
+    if (accFresh || !ring.length || ring[0].w !== E.w || ring[0].h !== E.h) {
+      ring.forEach(r => { E.gl.deleteTexture(r.tex); E.gl.deleteFramebuffer(r.fb); }); ring = []; ringT = []; accFresh = false;
+    }
+    let slot;
+    if (ring.length < 12) { slot = E.rt(E.w, E.h); ring.push(slot); ringT.push(t); }
+    else { let o = 0; for (let i = 1; i < ring.length; i++) if (ringT[i] < ringT[o]) o = i; slot = ring[o]; ringT[o] = t; }
+    E.run(`void main(){ o=texture(uA,vUv); }`, { uA: L }, slot);
+    const use = []; for (let i = 0; i < ring.length; i++) if (t - ringT[i] <= shutter + 1e-3) use.push(ring[i]);
+    const u = { uN: use.length }; for (let i = 0; i < 12; i++) u["uR" + i] = use[i] || use[0];
+    const mean = E.run(`uniform sampler2D uR0,uR1,uR2,uR3,uR4,uR5,uR6,uR7,uR8,uR9,uR10,uR11; uniform float uN;
+      void main(){ vec3 s=texture(uR0,vUv).rgb; if(uN>1.)s+=texture(uR1,vUv).rgb; if(uN>2.)s+=texture(uR2,vUv).rgb; if(uN>3.)s+=texture(uR3,vUv).rgb;
+        if(uN>4.)s+=texture(uR4,vUv).rgb; if(uN>5.)s+=texture(uR5,vUv).rgb; if(uN>6.)s+=texture(uR6,vUv).rgb; if(uN>7.)s+=texture(uR7,vUv).rgb;
+        if(uN>8.)s+=texture(uR8,vUv).rgb; if(uN>9.)s+=texture(uR9,vUv).rgb; if(uN>10.)s+=texture(uR10,vUv).rgb; if(uN>11.)s+=texture(uR11,vUv).rgb;
+        o=vec4(s/uN,1.); }`, u);
+    if (!flash) return mean;   // rear-curtain flash: a short sharp exposure of the last instant on top of the smear
+    return E.run(`uniform sampler2D uS; uniform float uF; void main(){ o=vec4(texture(uS,vUv).rgb*(1.-uF*.5)+texture(uA,vUv).rgb*uF,1.); }`, { uA: L, uS: mean, uF: flash });
   }
+
   function load(E, name) {
     if (tex[name] !== undefined) return tex[name];
     tex[name] = null; const im = new Image(); im.src = "optics/" + name + ".png";
