@@ -36,6 +36,7 @@
   #prog { position: fixed; left: 0; top: 0; height: 4px; background: #0f0; width: 0; z-index: 5; }
   #pro .row, #kit .row { margin: 4px 0; } #kit h5 { margin: 8px 0 2px; color: #0f0; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; } #kit select { background: #000; color: #fff; border: 1px solid #fff4; flex: 1; padding: 5px; font: inherit; }
   #lenses button { min-width: 44px; } #presets button { padding: 6px 8px; font-size: 12px; }
+  #aeLock.on { background:#fc0; border-color:#fc0; color:#000 }
   #fps { font-size: 11px; opacity: .6; margin-left: auto; }
 </style>
 </head>
@@ -60,8 +61,8 @@
   <div class="row"><label>amount</label><input id="amount" type="range" min="0" max="1.5" step="0.01" value="1"></div>
   <div id="pro" style="display:none;max-height:38vh;overflow-y:auto"></div>
   <div id="kit" style="display:none;max-height:46vh;overflow-y:auto"></div>
-  <div class="row" id="zoomRow" style="display:none"><label>zoom</label><input id="zoom" type="range"></div>
-  <div class="row" id="expRow" style="display:none"><label>exposure</label><input id="exp" type="range"></div>
+  <div class="row" id="zoomRow"><label id="zoomLbl">zoom 1.0x</label><input id="zoom" type="range" min="0" max="1" step="0.001" value="0"></div>
+  <div class="row" id="expRow"><label id="expLbl">EV 0</label><input id="exp" type="range" min="-3" max="3" step="0.1" value="0"><button id="aeLock" style="padding:5px 8px;font-size:12px">AE lock</button></div>
   <div class="row scroll">
     <button id="mPhoto" class="on">Photo</button><button id="mVideo">Video</button>
     <span id="aspects" class="row" style="gap:6px"></span><button id="q720">720p</button><button id="q1080" class="on">1080p</button><button id="q4k">4K</button>
@@ -86,6 +87,8 @@
 <script src="../finish.js"></script>
 <script src="optics.js"></script>
 <script src="depth.js"></script>
+<script src="meter.js"></script>
+<script src="calib.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -123,6 +126,9 @@ function filter(src, w, h, t) {
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, cr = cropRect(sw, sh);
   let res = E.run(`uniform vec4 uCr; void main(){ vec4 c=texture(uA,uCr.xy+vUv*uCr.zw); o=vec4(c.rgb,1.); }`, { uA: tex, uCr: cr });
+  // exposure: measured on the raw frame, applied as a gain on linear light inside the camera model (imports keep their own exposure)
+  if (src === video && !importing) METER.sample(E, res);
+  OPT.gain = importing ? 1 : METER.update();
   const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0) && src === video) DEPTH.update(E, video, cr);
   if (kit) res = OPT.render(E, res, kit, S.amount, t);   // real camera models (optics.js), from the toolkit settings
   else if (fin.on) res = F.finish(E, res, fin, t);
@@ -132,15 +138,18 @@ function filter(src, w, h, t) {
 // format: centre crop of the sensor frame to the chosen aspect (as a uv rect)
 const ASPECTS = { "full": 0, "1:1": 1, "4:5": 4 / 5, "3:4": 3 / 4, "9:16": 9 / 16, "16:9": 16 / 9, "4:3": 4 / 3 };
 function cropRect(sw, sh) {
-  const want = ASPECTS[S.aspect || "full"]; if (!want) return [0, 0, 1, 1];
+  const want = ASPECTS[S.aspect || "full"], dz = Z.digital || 1;
   // portrait phone: the stream arrives landscape but is shown as is; the format applies to the picture as you see it
-  const a = sw / sh; let cw = 1, ch = 1; if (a > want) cw = want / a; else ch = a / want;
+  const a = sw / sh; let cw = 1, ch = 1; if (want) { if (a > want) cw = want / a; else ch = a / want; }
+  cw /= dz; ch /= dz;   // digital zoom: a smaller centre crop, same output size
   return [(1 - cw) / 2, (1 - ch) / 2, cw, ch];
 }
-function cropDims(sw, sh) { const r = cropRect(sw, sh); return [sw * r[2], sh * r[3]]; }
+function cropDimsNoZoom(sw, sh) { const d = Z.digital; Z.digital = 1; const r = cropRect(sw, sh); Z.digital = d; return [sw * r[2], sh * r[3]]; }
+function cropDims(sw, sh) { return cropDimsNoZoom(sw, sh); }   // output size never changes with zoom
 // output size: the camera's aspect, long side from the quality setting (preview and video use the same)
 // preview runs at ~1080 on the long side (smooth); recording renders at the chosen quality
 function outSize(full) {
+  if (REC.on) return [REC.w, REC.h];   // locked while recording: lens switches and zoom never change the video's size
   const [vw, vh] = cropDims(video.videoWidth || 1280, video.videoHeight || 720);
   const long = full || rec ? { 720: 1280, 1080: 1920, 2160: 3840 }[S.q] : Math.min(PREV.long, { 720: 1280, 1080: 1920, 2160: 3840 }[S.q]), k = Math.min(1, long / Math.max(vw, vh));
   return [Math.round(vw * k / 2) * 2, Math.round(vh * k / 2) * 2];
@@ -149,7 +158,9 @@ function outSize(full) {
 // adaptive preview: the preview resolution follows the phone's speed so it stays near 30 fps (photos/videos keep full quality)
 const PREV = { long: 900, ft: 33 };
 let frames = 0, fpsT = performance.now();
+window.FPSLOG = [];
 function loop() {
+  loop.t = performance.now(); zoomTick();
   if (video.readyState >= 2 && !importing) {
     const [w, h] = outSize(), t0 = performance.now();
     filter(video, w, h, t0 / 1000); if (REC.on) recFrame();
@@ -157,11 +168,13 @@ function loop() {
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
     const now = performance.now();
-    if (now - fpsT > 1000) { $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps" + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0) ? " · " + DEPTH.status : ""); frames = 0; fpsT = now; }
+    if (now - fpsT > 1000) { FPSLOG.push([Math.round(now), Math.round(frames * 1000 / (now - fpsT)), w, h, !!rec, S.preset]); if (FPSLOG.length > 300) FPSLOG.shift(); $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps" + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0) ? " · " + DEPTH.status : ""); frames = 0; fpsT = now; }
     if (rec) { const s = Math.floor((now - recStart) / 1000); $("recTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   }
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
 }
+// a new camera stream (lens switch) can drop the pending frame callback: restart the loop if it stops
+setInterval(() => { if (E && loop.t && performance.now() - loop.t > 700 && video.readyState >= 2) loop(); }, 400);
 
 async function startCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
@@ -169,13 +182,15 @@ async function startCamera() {
   if (S.deviceId) v.deviceId = { exact: S.deviceId }; else v.facingMode = S.facing;
   // camera only: the microphone is opened just while a video records, so other apps keep it the rest of the time
   v.width = { ideal: 1920 }; v.height = { ideal: 1080 };   // preview stream stays 1080p; 4K is asked for only while recording 4K
+  if (REC.on && S.q === 2160) { v.width = { ideal: 3840 }; v.height = { ideal: 2160 }; }
   try { stream = await navigator.mediaDevices.getUserMedia({ video: v }); }
   catch (e) { delete v.deviceId; v.facingMode = S.facing; S.deviceId = ""; stream = await navigator.mediaDevices.getUserMedia({ video: v }); }
   track = stream.getVideoTracks()[0];
   const set = track.getSettings(); if (set.facingMode) S.facing = set.facingMode;
   cv.classList.toggle("mirror", S.facing === "user");
   video.srcObject = stream; await video.play();
-  if (S.auto !== false) setAuto(true); setupControls(); listLenses(); save();
+  Z.hwPending = false; Z.hwSent = null; Z.target = Z.cur = 1;
+  if (S.auto !== false) setAuto(true); setupControls(); if (!REC.on) listLenses(); else markLens(); save();
 }
 
 // auto exposure / focus / white balance: the camera's own continuous modes; any manual slider switches it off
@@ -186,24 +201,21 @@ function setAuto(on) {
   for (const k of ["exposureMode", "focusMode", "whiteBalanceMode"]) if ((c[k] || []).includes("continuous")) a[k] = "continuous";
   // headroom: for camera models that use light energy (glow, stars, halation), the sensor exposes darker so lights keep their
   // real brightness; optics.js lifts the picture back by the same amount
-  const room = S.kit && S.kit.hdr > 0 && c.exposureCompensation ? Math.max(c.exposureCompensation.min, -1.7) : 0;
+  // the software meter (meter.js) sets the final exposure from what the picture really looks like, so this only matters
+  // for how much highlight the sensor keeps; if the phone ignores it, the meter still lands on the right brightness
+  const room = S.kit && S.kit.hdr > 0 && c.exposureCompensation ? Math.max(c.exposureCompensation.min, -1) : 0;
   if (c.exposureCompensation) a.exposureCompensation = room;
-  OPT.gain = Math.pow(2, -room);
+  METER.lock = false; $("aeLock").classList.remove("on");
   track.applyConstraints({ advanced: [a] }).then(() => setupControls()).catch(() => {});
 }
 $("aeaf").onclick = () => { setAuto(!S.auto); msg(S.auto ? "Auto exposure and focus on" : "Manual: use Pro for exposure and focus"); };
 function setupControls() {
   const c = track.getCapabilities ? track.getCapabilities() : {}, s = track.getSettings();
-  const z = $("zoom");
-  if (c.zoom) { $("zoomRow").style.display = ""; z.min = c.zoom.min; z.max = c.zoom.max; z.step = c.zoom.step || 0.1; z.value = s.zoom || c.zoom.min; }
-  else $("zoomRow").style.display = "none";
-  const x = $("exp");
-  if (c.exposureCompensation) { $("expRow").style.display = ""; x.min = c.exposureCompensation.min; x.max = c.exposureCompensation.max; x.step = c.exposureCompensation.step || 0.1; x.value = s.exposureCompensation || 0; }
-  else $("expRow").style.display = "none";
+  Z.hw = c.zoom ? { min: c.zoom.min, max: c.zoom.max } : null; Z.max = Math.min(40, (Z.hw ? Z.hw.max / Z.hw.min : 1) * 4); zoomUI();
   $("torch").style.display = c.torch ? "" : "none"; $("torch").classList.remove("on");
   renderPro(c, s);
 }
-const PRO = { exposureTime: "shutter", iso: "ISO", colorTemperature: "white bal K", focusDistance: "focus", brightness: "brightness", contrast: "contrast", saturation: "saturation", sharpness: "sharpness" };
+const PRO = { exposureCompensation: "sensor EV", exposureTime: "shutter", iso: "ISO", colorTemperature: "white bal K", focusDistance: "focus", brightness: "brightness", contrast: "contrast", saturation: "saturation", sharpness: "sharpness" };
 const MODES = { exposureMode: "exposure", whiteBalanceMode: "white bal", focusMode: "focus" };
 function renderPro(c, s) {
   let h = "";
@@ -211,6 +223,7 @@ function renderPro(c, s) {
     h += `<div class="row scroll"><label>${nm}</label>${c[k].map(m => `<button data-k="${k}" data-v="${m}" class="${s[k] === m ? "on" : ""}">${m}</button>`).join("")}</div>`;
   for (const [k, nm] of Object.entries(PRO)) if (c[k] && c[k].max > c[k].min)
     h += `<div class="row"><label>${nm}</label><input data-k="${k}" type="range" min="${c[k].min}" max="${c[k].max}" step="${c[k].step || (c[k].max - c[k].min) / 200}" value="${s[k] ?? c[k].min}"><span data-o="${k}" style="min-width:52px;font-size:11px">${fmt(k, s[k])}</span></div>`;
+  h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button></div>`;
   h += `<div class="row"><button id="rescan">Re-measure lenses</button><span style="font-size:11px;opacity:.6">${c.width ? "sensor stream max " + c.width.max + "x" + c.height.max + ", " + (c.frameRate ? Math.round(c.frameRate.max) + " fps max" : "") : ""}</span></div>`;
   $("pro").innerHTML = h;
   $("pro").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => track.applyConstraints({ advanced: [{ [b.dataset.k]: b.dataset.v }] }).then(() => setupControls()).catch(e => msg(e.message)));
@@ -218,14 +231,37 @@ function renderPro(c, s) {
     const k = r.dataset.k, v = +r.value, extra = { exposureTime: { exposureMode: "manual" }, iso: { exposureMode: "manual" }, colorTemperature: { whiteBalanceMode: "manual" }, focusDistance: { focusMode: "manual" } }[k] || {};
     track.applyConstraints({ advanced: [{ ...extra, [k]: v }] }).catch(() => {}); if (extra.exposureMode || extra.focusMode) { S.auto = false; save(); $("aeaf").classList.remove("on"); } $("pro").querySelector(`[data-o="${k}"]`).textContent = fmt(k, v);
   });
+  $("calib").onclick = () => CALIB.run(); $("snap").onclick = () => CALIB.snapshot();
   $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
 }
 // exposureTime is in units of 100 microseconds
 function fmt(k, v) { if (v == null) return ""; if (k === "exposureTime") { const s = v / 10000; return s >= .3 ? s.toFixed(1) + " s" : "1/" + Math.round(1 / s); } return Math.round(v * 100) / 100 + ""; }
 $("proBtn").onclick = () => { const p = $("pro"), on = p.style.display === "none"; p.style.display = on ? "" : "none"; $("proBtn").classList.toggle("on", on); };
 $("fps60").onclick = () => { if (rec) return; S.fps = S.fps === 60 ? 30 : 60; save(); $("fps60").classList.toggle("on", S.fps === 60); startCamera().catch(e => msg(e.message)); };
-$("zoom").oninput = e => track.applyConstraints({ advanced: [{ zoom: +e.target.value }] }).catch(() => {});
-$("exp").oninput = e => track.applyConstraints({ advanced: [{ exposureMode: "continuous", exposureCompensation: +e.target.value }] }).catch(() => {});
+// ---------- zoom: works while filming ----------
+// One zoom value (1 = this lens as it is). The sensor's own zoom is used up to its limit (it crops the full-resolution
+// sensor, so it stays sharp); past that, a digital crop. The value glides toward where the slider or pinch points, so
+// zooming in a video is smooth, and the video's size never changes.
+const Z = { target: 1, cur: 1, digital: 1, hw: null, max: 4, hwSent: null, hwPending: false };
+const zFromSlider = v => Math.pow(Z.max, v), zToSlider = z => Math.log(z) / Math.log(Z.max);
+function zoomUI() { $("zoom").value = zToSlider(Z.target); $("zoomLbl").textContent = "zoom " + Z.target.toFixed(1) + "x"; }
+function setZoom(z) { Z.target = Math.min(Z.max, Math.max(1, z)); zoomUI(); }
+function zoomTick() {
+  const now = performance.now(), dt = Math.min(.1, (now - (Z.t || now)) / 1000); Z.t = now;
+  const d = Math.log(Z.target) - Math.log(Z.cur); if (Math.abs(d) < 1e-3) { Z.cur = Z.target; } else Z.cur = Math.exp(Math.log(Z.cur) + d * (1 - Math.exp(-dt / .12)));
+  let hw = 1; if (Z.hw) hw = Math.min(Z.cur, Z.hw.max / Z.hw.min);
+  Z.digital = Z.cur / hw;
+  if (Z.hw && track) { const want = +(Z.hw.min * hw).toFixed(2);
+    if (want !== Z.hwSent && !Z.hwPending) { Z.hwPending = true; Z.hwSent = want; track.applyConstraints({ advanced: [{ zoom: want }] }).catch(() => {}).finally(() => Z.hwPending = false); } }
+}
+$("zoom").oninput = e => setZoom(zFromSlider(+e.target.value));
+// exposure dial: brightness target of the software meter, in stops
+$("exp").oninput = e => { METER.ev = +e.target.value; $("expLbl").textContent = "EV " + (METER.ev > 0 ? "+" : "") + METER.ev.toFixed(1); };
+$("exp").ondblclick = () => { $("exp").value = 0; $("exp").oninput({ target: $("exp") }); };
+function aeLock(on) { METER.lock = on; $("aeLock").classList.toggle("on", on);
+  if (track) track.applyConstraints({ advanced: [{ focusMode: on ? "manual" : "continuous" }] }).catch(() => {});
+  msg(on ? "Exposure and focus locked" : "Exposure and focus follow the scene"); }
+$("aeLock").onclick = () => aeLock(!METER.lock);
 $("torch").onclick = e => { const on = !e.target.classList.contains("on"); track.applyConstraints({ advanced: [{ torch: on }] }).then(() => e.target.classList.toggle("on", on)).catch(() => msg("Torch not available")); };
 
 // Lenses: Chrome lists each camera Samsung lets apps open. Each one is measured once (field of view against
@@ -294,12 +330,27 @@ async function listLenses() {
   $("lenses").innerHTML = mine.length > 1 ? mine.map(d => `<button data-id="${d.deviceId}" class="${d.deviceId === cur ? "on" : ""}">${S.lensInfo[d.deviceId].name}</button>`).join("") : "";
   $("lenses").querySelectorAll("button").forEach(b => b.onclick = () => { S.deviceId = b.dataset.id; startCamera().catch(e => msg(e.message)); });
 }
+function markLens() { const cur = track.getSettings().deviceId; $("lenses").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.id === cur)); }
 $("flip").onclick = () => { S.facing = S.facing === "user" ? "environment" : "user"; S.deviceId = ""; startCamera().catch(e => msg(e.message)); };
 
 // tap to focus (where the phone's browser supports it)
+// pinch to zoom (anywhere on the picture), long press to lock exposure and focus
+const PT = new Map(); let pinch = null, pressT = 0, pressTimer = 0, moved = false;
+cv.addEventListener("pointerdown", e => { PT.set(e.pointerId, [e.clientX, e.clientY]); moved = false;
+  if (PT.size === 2) { const [a, b] = [...PT.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: Z.target }; clearTimeout(pressTimer); }
+  else { pressT = performance.now(); clearTimeout(pressTimer); pressTimer = setTimeout(() => { if (!pinch && !moved) { aeLock(true); pressT = -1; } }, 600); } });
+cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; const p0 = PT.get(e.pointerId); if (Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) > 12) moved = true;
+  PT.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && PT.size === 2) { const [a, b] = [...PT.values()]; setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); } });
+const ptUp = e => { PT.delete(e.pointerId); clearTimeout(pressTimer); if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
+cv.addEventListener("pointerup", ptUp); cv.addEventListener("pointercancel", ptUp);
 cv.onclick = e => {
+  if (pinch || pressT < 0 || moved) { pressT = 0; return; }   // the end of a pinch or long press is not a tap
   const r = cv.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
   if (S.facing === "user") x = 1 - x;
+  // the meter weighs the tapped spot (as the picture is cropped and zoomed); double tap goes back to centre-weighted
+  if (performance.now() - (cv.lastTap || 0) < 300) { METER.spot = null; cv.lastTap = 0; msg("Metering: whole picture"); return; }
+  cv.lastTap = performance.now(); METER.spot = { x, y: 1 - y }; METER.lock = false; $("aeLock").classList.remove("on");
   if (S.kit && S.kit.dof > 0) { const d = DEPTH.at(x, y); if (d != null) { S.kit.focusAt = d; save(); renderKit(); } }
   const f = $("focus"); f.style.left = (e.clientX - 35) + "px"; f.style.top = (e.clientY - 35) + "px"; f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 900);
   track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }], focusMode: "single-shot", exposureMode: "continuous" }] })
@@ -407,7 +458,7 @@ async function startRec() {
     reader = new MediaStreamTrackProcessor({ track: mic }).readable.getReader();
     (async () => { for (;;) { const { value, done } = await reader.read(); if (done || !REC.on) { value && value.close(); break; } aenc.encode(value); value.close(); } })();
   }
-  Object.assign(REC, { on: true, muxer, venc, aenc, reader, mic, w, h, fps, t0: performance.now(), n: 0, dropped: 0, err: () => err });
+  Object.assign(REC, { on: true, codec, muxer, venc, aenc, reader, mic, w, h, fps, t0: performance.now(), n: 0, dropped: 0, err: () => err });
   rec = REC; recStart = REC.t0;
   $("shoot").classList.add("rec"); $("recTime").style.display = "";
 }
@@ -427,6 +478,8 @@ async function stopRec() {
     await REC.venc.flush(); if (REC.aenc) await REC.aenc.flush(); REC.muxer.finalize();
     const blob = new Blob([REC.muxer.target.buffer], { type: "video/mp4" }); REC.venc.close(); if (REC.aenc) REC.aenc.close();
     const secs = ((performance.now() - REC.t0) / 1000).toFixed(1);
+    try { const L = JSON.parse(localStorage.getItem("camlog") || "[]"); L.push({ when: new Date().toISOString(), secs: +secs, frames: REC.n, dropped: REC.dropped, fps: +(REC.n / secs).toFixed(1), size: [REC.w, REC.h], codec: REC.codec, preset: S.preset, mb: +(blob.size / 1e6).toFixed(1) });
+      localStorage.setItem("camlog", JSON.stringify(L.slice(-30))); } catch (e) {}
     keep(blob, `symbioze-${stamp()}.mp4`); msg((S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save") + ` (${secs} s, ${REC.n} frames)`, 4000);
   } catch (e) { msg("Video failed: " + (REC.err() || e).message, 6000); }
 }
