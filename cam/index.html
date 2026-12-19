@@ -115,7 +115,8 @@ let E;
 const video = document.createElement("video"); video.playsInline = true; video.muted = true;
 const st = (() => { try { return JSON.parse(localStorage.getItem("cam") || "{}"); } catch (e) { return {}; } })();
 const S = Object.assign({ preset: "Sunlit film", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {}, autosave: true }, st);
-const save = () => { try { localStorage.setItem("cam", JSON.stringify(S)); } catch (e) {} };
+const save = () => { if (typeof DIAG !== "undefined" && DIAG.on) return; try { localStorage.setItem("cam", JSON.stringify(S)); } catch (e) {} };   // a test run never writes its temporary settings
+if (!(S.amount > .05)) S.amount = 1;   // strength stuck at 0 (an interrupted test run used to leave it there): back to full
 let stream = null, track = null, audioTrack = null, rec = null, recStart = 0, last = null, tex = null;
 
 function msg(t, ms = 1800) { const m = $("msg"); m.textContent = t; m.style.opacity = 1; clearTimeout(msg.t); msg.t = setTimeout(() => m.style.opacity = 0, ms); }
@@ -696,11 +697,14 @@ const DIAG = {
       const r = await Promise.race([done, wait(5000).then(() => ({ ok: false, error: "timeout" }))]);
       shots.push({ file, look, label, ok: r.ok, error: r.error || "", w, h, zoom: Z.target, ev: METER.ev, fps: NATIVE.stats.fps, ms: NATIVE.stats.ms, heat: NATIVE.stats.thermal, at: Math.round(performance.now() - t0) });
     };
-    for (let i = 0; i < L.length; i++) {
-      box.textContent = `Test run ${i + 1}/${L.length}: ${L[i]}. Keep it pointed, move a little between shots.`;
-      await shoot(L[i], "plain", 0); await shoot(L[i], "a", 1); await shoot(L[i], "b", 1);
-    }
-    S.preset = keep; KIT.load(keep); S.amount = keepAmt; save();
+    const restore = () => { DIAG.on = false; S.preset = keep; KIT.load(keep); S.amount = keepAmt > .05 ? keepAmt : 1; save(); DIAG.on = true; };
+    addEventListener("pagehide", restore, { once: true });   // app closed or sent away mid-run: settings still come back
+    try {
+      for (let i = 0; i < L.length; i++) {
+        box.textContent = `Test run ${i + 1}/${L.length}: ${L[i]}. Keep it pointed, move a little between shots.`;
+        await shoot(L[i], "plain", 0); await shoot(L[i], "a", 1); await shoot(L[i], "b", 1);
+      }
+    } finally { restore(); removeEventListener("pagehide", restore); }
     box.textContent = "Writing the zip…";
     const fin = NATIVE.once("diagDone");
     NATIVE.send({ type: "diagEnd", summary: { at: new Date().toISOString(), page: document.lastModified, app: (NATIVE.caps || {}).version, aspect: S.aspect, quality: S.q, fps: S.fps, shots } });

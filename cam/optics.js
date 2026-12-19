@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { lens: { ca: 1.2, dist: 2.2, soft: .7, vig: .8 }, hdr: 30, glare: .35, halo: .3, star: null, sensor: "analog", range: .55, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { lens: { ca: 1.2, dist: 2.2, soft: .7, vig: .8 }, hdr: 30, glare: .35, halo: .3, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
@@ -133,12 +133,12 @@ const OPT = (() => {
     // fitted to six DVR recordings: clean most of the time; breakups 1-17 per minute (more at range), mostly 0.05-0.35 s,
     // now and then a long one (0.6-3 s), and the signal flickers frame to frame inside a breakup
     const frame = Math.floor(t * 30) % 997, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-    let cnr = 31 - 12 * range + 1.5 * Math.sin(t * .7) + Math.sin(t * 2.3 + 1);
-    const w = .25, i0 = Math.floor(t / w), pr = .01 + .06 * range * range;
+    let cnr = 34 - 14 * range + 1.5 * Math.sin(t * .7) + Math.sin(t * 2.3 + 1);   // mostly clean, a light noise floor
+    const w = .25, i0 = Math.floor(t / w), pr = .004 + .05 * range * range * range;   // a little breakup by default; range pushes it up
     for (let i = i0 - 14; i <= i0 + 1; i++) if (hh(i) < pr) {
       const long = hh(i + .11) < .15, d = long ? .6 + 2.4 * hh(i + .7) : .05 + .3 * Math.pow(hh(i + .7), 2), c = (i + hh(i + .3)) * w;
       const env = sm(c - .04, c, t) * (1 - sm(c + d, c + d + .06, t));
-      if (env > 0) cnr -= env * (10 + 18 * hh(i + .9)) * (.45 + .9 * hh(frame + i * 7.3));   // flicker frame to frame
+      if (env > 0) cnr -= env * (6 + 14 * Math.pow(hh(i + .9), 2)) * (.45 + .9 * hh(frame + i * 7.3));   // mostly shallow; deep ones are rare   // flicker frame to frame
     }
     return { cnr, frame, kill: sm(3, 6, cnr), jit: 3 * sm(8, 3, cnr), roll: 0, lost: sm(2, -2, cnr) };
   }
