@@ -667,6 +667,8 @@ let importing = false;
 // ---------- speed test (app): every look at a fixed preview size, the app's measured GPU time per frame ----------
 // Budget: 6 ms per frame of the 33 ms the camera allows. Over budget = the phone heats and slows down.
 const BENCH = {
+  // a readable name for a shader: its first comment, else the start of its main()
+  label(frag) { const c = frag.match(/\/\/\s*([^\n]{4,50})/); if (c) return c[1].trim(); const m = frag.split("void main()")[1] || frag; return m.replace(/\s+/g, " ").slice(0, 45); },
   async run() {
     if (BENCH.on) return; BENCH.on = true; const keep = S.preset, keepLong = PREV.long, L = Object.keys(OPT.CAMS), res = [];
     const box = document.createElement("div"); box.style.cssText = "position:fixed;inset:0;background:#000d;z-index:20;color:#fff;font:13px/1.5 system-ui;padding:60px 18px;overflow:auto";
@@ -676,13 +678,21 @@ const BENCH = {
       box.textContent = `Speed test ${i + 1}/${L.length}: ${L[i]}…`;
       await new Promise(r => setTimeout(r, 1500));   // let the new look settle
       const ms = []; for (let j = 0; j < 6; j++) { await new Promise(r => setTimeout(r, 500)); ms.push(NATIVE.stats.ms || 0); }
-      ms.sort((a, b) => a - b); res.push({ look: L[i], ms: ms[3], fps: NATIVE.stats.fps || 0, heat: NATIVE.stats.thermal || 0, steps: E.cmds.length });
+      ms.sort((a, b) => a - b);
+      // which steps cost the most: the app times every step of one frame on the graphics chip
+      const got = NATIVE.once("profile"); NATIVE.send({ type: "profile" });
+      const prof = await Promise.race([got, new Promise(r => setTimeout(() => r(null), 1500))]);
+      const names = new Map([...E.progIds].map(([frag, id]) => [id, BENCH.label(frag)]));
+      const top = prof ? prof.passes.map(q => ({ ms: q.ms, what: names.get(q.pass.split(" ")[0]) + " " + q.pass.split(" ")[1] })).sort((a, b) => b.ms - a.ms).slice(0, 3) : [];
+      res.push({ look: L[i], ms: ms[3], fps: NATIVE.stats.fps || 0, heat: NATIVE.stats.thermal || 0, steps: E.cmds.length, top, sum: prof ? prof.passes.reduce((a, q) => a + q.ms, 0) : 0 });
     }
     S.preset = keep; KIT.load(keep); PREV.long = keepLong; PREV.nt = 0; save(); BENCH.on = false;
     res.sort((a, b) => b.ms - a.ms);
     try { localStorage.setItem("bench", JSON.stringify({ at: Date.now(), res })); } catch (e) {}
     box.innerHTML = `<b>Speed test</b> · preview 1080 long side · budget 6 ms · heat ${heat0} → ${NATIVE.stats.thermal || 0} · ${Math.round((performance.now() - t0) / 1000)} s<br><br>` +
-      res.map(r => `<div style="color:${r.ms > 6 ? "#f66" : "#8f8"}">${r.ms.toFixed(1)} ms · ${r.fps} fps · ${r.steps} steps · heat ${r.heat} · ${r.look}</div>`).join("") +
+      res.map(r => `<div style="color:${r.ms > 6 ? "#f66" : "#8f8"};margin-top:6px">${r.ms.toFixed(1)} ms · ${r.fps} fps · ${r.steps} steps · heat ${r.heat} · ${r.look}</div>` +
+        r.top.map(t => `<div style="opacity:.75;font-size:11px;padding-left:12px">${t.ms.toFixed(2)} ms · ${t.what}</div>`).join("")).join("") +
+      `<div style="opacity:.6;font-size:11px;margin-top:8px">page ${document.lastModified}</div>` +
       `<br><button style="padding:10px 18px;border-radius:18px;border:0">Close</button>`;
     box.querySelector("button").onclick = () => box.remove();
   }
