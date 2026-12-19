@@ -18,7 +18,7 @@ const OPT = (() => {
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
     "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1.5, .03], shutter: .45, flash: .3 },
     // the blue hand: lens far out of focus, ~5 photons per pixel caught (fitted to the ref's noise), channels partly sharing photons
-    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .7, ev: -.6, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 5, share: .8 },
+    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, ev: -.6, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 5, share: .8 },
     // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
     "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .15, ev: -1.6, hdr: 4, glare: .2, halo: .1, star: null, sensor: "film", lut: null, grain: [1, 0], photons: 5, share: 1, mono: true, shutter: .3 },
     // the LOL / iris pictures: a photo of a screen, RGB subpixels beating against the camera's own pixel grid
