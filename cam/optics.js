@@ -348,27 +348,32 @@ const OPT = (() => {
           o=vec4(c,1.); }`, { uA: y, uS: Math.min(1, C.scratch * k), uDs: ds + 1, uH: H.data, uN: H.n });
     }
     if (C.photons > 0) {
-      y = E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+      const gsPx = Math.max(1, (C.grain ? C.grain[0] : 1) * 2.2 * sc), uN = Math.max(1, Math.round(C.photons)), share = C.share ?? .8, uT = Math.floor(t * 30) % 211;
+      // Random values live on a lattice of grain cells (film dye clouds, ~2.2 px at 1080), not per pixel: one small pass draws
+      // them per cell, the full-size pass reads them with one lookup, blended smoothly between neighbouring cells. Same
+      // statistics as drawing them per pixel, a fraction of the GPU work.
+      let lat = null;
+      if (uN > 12) lat = E.run(`uniform float uT,uShare; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+        void main(){ vec2 cc=floor(gl_FragCoord.xy);
+          vec2 u1=vec2(h3(vec3(cc,uT*7.1)),h3(vec3(cc,uT*7.1+.5))); float gs=sqrt(-2.*log(max(u1.x,1e-6)))*cos(6.2831*u1.y);
+          vec3 u2=vec3(h3(vec3(cc,uT*3.3+.2)),h3(vec3(cc,uT*3.3+.4)),h3(vec3(cc,uT*3.3+.6))), u3=vec3(h3(vec3(cc,uT*5.7+.1)),h3(vec3(cc,uT*5.7+.3)),h3(vec3(cc,uT*5.7+.7)));
+          vec3 go=sqrt(-2.*log(max(u2,1e-6)))*cos(6.2831*u3);
+          o=vec4(gs*sqrt(uShare)+go*sqrt(1.-uShare),1.); }`, { uT, uShare: share }, "tmp", 1 / gsPx);
+      y = E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs; uniform sampler2D uL; uniform vec2 uLs;
+        float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         void main(){ vec3 c=clamp(texture(uA,vUv).rgb,0.,1.); if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0);
           vec2 q=gl_FragCoord.xy;
           if(uN<=12.){ for(int i=0;i<12;i++){ if(float(i)>=uN) break; float fi=float(i);      // few photons: count every one
               float s=h3(vec3(q,fi+uT*64.)); vec3 own=vec3(h3(vec3(q,fi+uT*64.+.31)),h3(vec3(q,fi+uT*64.+.57)),h3(vec3(q,fi+uT*64.+.83)));
               vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); } }
-          else {   // many photons: the count follows the same binomial statistics, drawn in one go (mean n p, spread sqrt(n p (1-p)))
-            // film: the randomness lives in dye clouds about uGs pixels wide, not in single pixels. Random values are drawn on a
-            // lattice of cloud cells and blended between neighbours (clouds overlap), so grain clumps like film instead of
-            // single-pixel speckle; the blend lowers the spread, which is given back (x1.5) so the strength stays measured.
-            vec2 gq=q/uGs; vec2 cq=floor(gq), fq=fract(gq); fq=fq*fq*(3.-2.*fq); vec3 g=vec3(0);
-            for(int j=0;j<2;j++) for(int i=0;i<2;i++){ vec2 cc=cq+vec2(i,j); float w=(i==0?1.-fq.x:fq.x)*(j==0?1.-fq.y:fq.y);
-              vec2 u1=vec2(h3(vec3(cc,uT*7.1)),h3(vec3(cc,uT*7.1+.5))); float gs=sqrt(-2.*log(max(u1.x,1e-6)))*cos(6.2831*u1.y);
-              vec3 u2=vec3(h3(vec3(cc,uT*3.3+.2)),h3(vec3(cc,uT*3.3+.4)),h3(vec3(cc,uT*3.3+.6))), u3=vec3(h3(vec3(cc,uT*5.7+.1)),h3(vec3(cc,uT*5.7+.3)),h3(vec3(cc,uT*5.7+.7)));
-              vec3 go=sqrt(-2.*log(max(u2,1e-6)))*cos(6.2831*u3);
-              g+=(gs*sqrt(uShare)+go*sqrt(1.-uShare))*w; }
+          else {   // many photons: the count follows binomial statistics (mean n p, spread sqrt(n p (1-p))), drawn from the cell lattice
+            vec2 gq=gl_FragCoord.xy*uLs/uRes; vec2 cq=floor(gq), fq=fract(gq); fq=fq*fq*(3.-2.*fq);   // smooth blend between neighbouring clouds
+            vec3 g=texture(uL,(cq+fq+.5)/uLs).rgb;
             if(uGs>1.05) g*=1.2;
             if(uGs>1.05){ // film: grain lives in density, strongest in the midtones (shadows on the print stay clean)
               vec3 sd=pow(p,vec3(1./2.2)); o=vec4(clamp(sd+g*sqrt(sd*(1.-sd)/uN)*.65,0.,1.),1.); return; }
             hits=clamp(floor(uN*p+g*sqrt(uN*p*(1.-p))+.5),0.,uN); }   // sensor: whole photons only
-          o=vec4(pow(hits/uN,vec3(1./2.2)),1.); }`, { uA: y, uGs: Math.max(1, (C.grain ? C.grain[0] : 1) * 2.2 * sc)   /* grain size 1 = film dye clouds ~2.2 px at 1080 */, uN: Math.max(1, Math.round(C.photons)), uShare: C.share ?? .8, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT: Math.floor(t * 30) % 211 });
+          o=vec4(pow(hits/uN,vec3(1./2.2)),1.); }`, { uA: y, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT });
       const yb = E.blur(y, .55 * sc); y = yb;
     }
     // 7. grain: clumped dye clouds, strongest in shadows and mids, new every frame
