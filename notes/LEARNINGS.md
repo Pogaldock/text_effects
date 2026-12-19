@@ -250,3 +250,8 @@ Read this before every GIF. Add a line every time a check shows my first reading
 ## The bright disc (Dec 2026)
 - Cause: colour tables matched reference brightness levels point by point, giving tone-curve slopes up to ~5x and a cast that changed strongly with brightness (scene content in the refs, not film). A wall lit brighter in the middle turned into a white/neutral disc with yellow edges.
 - Fix in build.py: tone slope capped (1.8 in shadows, 1.3 in highlights, floor .25-.55), smoothed; cast pulled 70% to its overall mean and capped at 12 Lab units; saturation boost capped at 1.5. Test on a plain lit wall (cam/_m/yywall.jpg) whenever tables change.
+
+## Fitting grain to references (Dec 2026)
+- Measure our output shrunk to each reference's own frame size: grain per pixel depends on resolution. At native size almost every look read as half the refs' grain.
+- Film looks get film grain (final pass, gmid 1: strongest in the mids), not fewer photons: the photon model is digital sensor noise, softened after it lands and mostly in the shadows.
+- Detail-removal grain metrics count fine scene texture (blossoms, foliage, crowds) as grain: check by eye beside the refs before shipping, and trust the eye over the number for textured refs.
