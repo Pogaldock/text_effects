@@ -246,3 +246,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - The app downloads each look's colour table on first use; until it lands the colour stage outputs black. Shortening the test-run pauses exposed it (Photon looks came out black).
 - Fix: the app now uses its saved copy straight away, and the test run touches every look before shooting. Rule: any change to timing between switching a look and capturing must be checked on the phone, not only in the browser tests, which load tables synchronously.
 - Grain: never use the engine's shared `hash()` for grain; it repeats on integer pixel positions (~43 px grid). Use the integer hash `gh()` in the final pass.
+
+## The bright disc (Dec 2026)
+- Cause: colour tables matched reference brightness levels point by point, giving tone-curve slopes up to ~5x and a cast that changed strongly with brightness (scene content in the refs, not film). A wall lit brighter in the middle turned into a white/neutral disc with yellow edges.
+- Fix in build.py: tone slope capped (1.8 in shadows, 1.3 in highlights, floor .25-.55), smoothed; cast pulled 70% to its overall mean and capped at 12 Lab units; saturation boost capped at 1.5. Test on a plain lit wall (cam/_m/yywall.jpg) whenever tables change.
