@@ -66,16 +66,17 @@ const OPT = (() => {
     light: { hdr: ["light energy", 0, 60], glare: ["veiling glare", 0, 1], halo: ["soft-focus halo", 0, 1] },
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
+    screen: { pitch: ["screen pixel size", 1.5, 8], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", ["film_vivid", "film_warm", "film_faded", "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
   const flat = C => ({ ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
-    sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
+    sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
   const unflat = f => ({ lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
-    lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
+    lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   function render(E, src, which, amount, t) {
     const C = typeof which === "string" ? CAMS[which] : unflat(which), sc = E.scale, k = amount;
     // 1. lens: each colour focuses at a slightly different size, barrel distortion, light falls off to the corners
@@ -128,17 +129,37 @@ const OPT = (() => {
     // 6. sensor / film
     let y;
     if (C.sensor === "screen") {
-      // re-photographed screen: each screen pixel is three coloured stripes; the grid sits at a slight angle to the camera's
-      // pixels, so the two grids beat into moiré; the refresh band rolls through the frame
-      y = E.run(`uniform float uT; void main(){ float ps=max(3.2*uRes.y/1080.,2.2); float an=.035; mat2 R=mat2(cos(an),-sin(an),sin(an),cos(an));
-          vec2 q=R*(gl_FragCoord.xy-uRes*.5)/ps; vec2 cell=floor(q); vec2 f=fract(q);
-          vec2 cuv=(transpose(R)*((cell+.5)*ps)+uRes*.5)/uRes; vec3 e=texture(uA,clamp(cuv,0.,1.)).rgb;
-          vec3 c=pow(e/(1.+e*.3)*1.3,vec3(1./2.2));
-          float sx=f.x*3.; vec3 m=vec3(step(sx,1.),step(1.,sx)*step(sx,2.),step(2.,sx)); m=mix(m,vec3(1.),.22);
-          float gap=smoothstep(.0,.12,f.y)*smoothstep(1.,.88,f.y);
-          float band=1.-.18*smoothstep(.0,.08,fract(vUv.y*.6-uT*.35))*smoothstep(.2,.08,fract(vUv.y*.6-uT*.35));
-          vec3 col=c*m*gap*2.1*band; col=col*vec3(.9,1.,1.12); o=vec4(col,1.); }`, { uA: L, uT: t });
-      const yb = E.blur(y, 2.5 * sc); y = E.run(`uniform sampler2D uBl; void main(){ o=vec4(texture(uA,vUv).rgb*.55+texture(uBl,vUv).rgb*.75,1.); }`, { uA: y, uBl: yb });
+      // Re-photographing a screen, simulated as the actual setup:
+      // 1. the scene is shown on an LCD: each screen pixel = R, G, B vertical stripes with a black matrix between them,
+      //    the screen's own gamma and grey blacks;
+      // 2. the screen sits at a small angle and tilt to the phone (a perspective warp), slightly out of focus (lens blur of the stripes);
+      // 3. the phone sensor is a Bayer mosaic: each sensor pixel sees only red, green OR blue light, averaged over its area;
+      // 4. the phone demosaics. Moiré is not drawn: it appears where the screen grid and the Bayer grid beat against each other.
+      const pitch = (C.pitch || 5) * (E.h / 1080), rot = (C.rot ?? 1.2) * Math.PI / 180, tilt = C.tilt ?? .12;
+      const mos = E.run(`uniform float uPi,uRot,uTilt,uT,uFoc;
+        vec3 screenAt(vec2 px){                                   // light leaving the screen at screen-space position px (in screen pixels)
+          vec2 cell=floor(px), f=fract(px); vec2 uv=(cell+.5)*uPi/uRes;  // which screen pixel, and the image value it shows
+          vec3 e=texture(uA,clamp(uv,0.,1.)).rgb; vec3 v=pow(e/(1.+e*.3)*1.25,vec3(1./2.2))*.92+.05;   // screen tone, grey blacks
+          float sx=f.x*3.; vec3 stripe=vec3(smoothstep(.0,.15,sx)*smoothstep(1.,.85,sx), smoothstep(1.,1.15,sx)*smoothstep(2.,1.85,sx), smoothstep(2.,2.15,sx)*smoothstep(3.,2.85,sx));
+          float row=smoothstep(.0,.1,f.y)*smoothstep(1.,.9,f.y);
+          return v*stripe*row*3.; }
+        void main(){
+          vec2 c=gl_FragCoord.xy-uRes*.5; float w=1.+uTilt*c.y/uRes.y;           // perspective: the screen leans away from the phone
+          mat2 R=mat2(cos(uRot),-sin(uRot),sin(uRot),cos(uRot));
+          vec3 acc=vec3(0);                                                       // integrate light over this sensor pixel + defocus spread
+          for(int j=0;j<4;j++) for(int i=0;i<4;i++){ vec2 o2=(vec2(float(i),float(j))-1.5)/4.*(1.+uFoc*2.); vec2 q=R*((c+o2)*w)/uPi+uRes*.5/uPi; acc+=screenAt(q); }
+          acc/=16.;
+          float band=1.-.25*exp(-pow((fract(gl_FragCoord.y/uRes.y*.7-uT*.3)-.5)*9.,2.));   // rolling refresh band (shutter vs refresh)
+          acc*=band;
+          ivec2 b=ivec2(gl_FragCoord.xy)%2; float v= b.x==0&&b.y==0 ? acc.r : (b.x==1&&b.y==1 ? acc.b : acc.g);   // Bayer RGGB: one colour per sensor pixel
+          o=vec4(v,v,v,1.); }`, { uA: L, uPi: pitch, uRot: rot, uTilt: tilt, uT: t, uFoc: C.screenBlur ?? .3 });
+      // demosaic (bilinear, like a cheap phone pipeline), then the phone's tone curve and sharpening
+      y = E.run(`float m(ivec2 p){ return texelFetch(uA,clamp(p,ivec2(0),ivec2(uRes)-1),0).r; }
+        void main(){ ivec2 p=ivec2(gl_FragCoord.xy); ivec2 b=p%2; float c=m(p), n=(m(p+ivec2(0,1))+m(p-ivec2(0,1))+m(p+ivec2(1,0))+m(p-ivec2(1,0)))*.25,
+          d=(m(p+ivec2(1,1))+m(p-ivec2(1,1))+m(p+ivec2(1,-1))+m(p-ivec2(1,-1)))*.25, h=(m(p+ivec2(1,0))+m(p-ivec2(1,0)))*.5, v=(m(p+ivec2(0,1))+m(p-ivec2(0,1)))*.5;
+          vec3 rgb; if(b.x==0&&b.y==0) rgb=vec3(c,n,d); else if(b.x==1&&b.y==1) rgb=vec3(d,n,c); else if(b.y==0) rgb=vec3(h,c,v); else rgb=vec3(v,c,h);
+          rgb=rgb*vec3(.92,1.,1.12); o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: mos });
+      const yb = E.blur(y, 1.2 * sc); y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; o=vec4(a+(a-texture(uBl,vUv).rgb)*.7,1.); }`, { uA: y, uBl: yb });
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
       const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-.85,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
