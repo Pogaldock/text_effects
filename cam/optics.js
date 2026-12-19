@@ -442,18 +442,29 @@ const OPT = (() => {
       const NL = Math.round(320 * E.h / E.w), NS = 1204;            // lines per field over this frame; samples per line (28.6 MHz x 42 us)
       const lk = rf.kill, cnr = Math.pow(10, rf.cnr / 10);
       const c03 = C.lut ? load(E, C.lut) : null;   // the C03's own tone and colour (measured from clean DVR frames: bright flat WDR, warm, saturated)
-      // 1. the camera, one sample per video sample: sharpening, the C03's colour, white clip -> Y, U, V
-      const cam = E.run(ENC + `uniform float uFmHasLut; uniform vec2 uFmN; uniform sampler2D uLut;
+      // the camera's auto exposure: the C03 meters the whole frame and raises its gain in the dark (AGC). More gain = lifted,
+      // muddy blacks, flatter tones and much more noise, strongest in colour (the purple-green speckle of dusk DVR footage)
+      const avg = E.blur(L, 260 * sc, null, 1 / 16);
+      const cam = E.run(ENC + `uniform float uFmHasLut,uAnT,uAnG; uniform vec2 uFmN; uniform sampler2D uLut,uAvg;
+        float nh(vec2 p){ vec3 q=fract(vec3(mod(floor(p),4096.).xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
         vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
           return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
-        vec3 px(vec2 uv){ return enc(clamp(texture(uA,uv).rgb,0.,1.)); }
-        void main(){ vec2 uv=vUv; vec3 c=px(uv);
+        float uAg;
+        vec3 px(vec2 uv){ return enc(clamp(texture(uA,uv).rgb*uAg,0.,1.)); }
+        void main(){ float ym=0.; for(int i=0;i<3;i++) for(int j=0;j<3;j++){ vec3 a=texture(uAvg,vec2(.2+.3*float(i),.2+.3*float(j))).rgb; ym+=dot(a,vec3(.299,.587,.114)); } ym/=9.;
+          float gk=uAnG>=0.?uAnG:clamp((.16/(ym+.004)-1.)/4.,0.,1.); uAg=1.+gk*.3;                           // gain above unity, 0..1
+          vec2 uv=vUv; vec3 c=px(uv);
           vec2 d1=vec2(3./uFmN.x,0.), d2=vec2(0.,1./uFmN.y); vec3 nb=(px(uv+d1)+px(uv-d1)+px(uv+d2)+px(uv-d2))*.25;
           c=c+(c-nb)*1.7;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
           if(uFmHasLut>.5){ c=lut(clamp(c,0.,1.)); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
           c=min(c*1.06,1.);                                                               // white level: bright skies and lamps clip
-          float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,.493*(c.b-Y),.877*(c.r-Y),1.); }`,
-        { uA: L, uInv: curveInv(E), uCmax: CMAX, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
+          float Y=dot(c,vec3(.299,.587,.114)); vec2 uvc=vec2(.493*(c.b-Y),.877*(c.r-Y));
+          Y=mix(Y,.5+(Y-.5)*.72,gk)+.11*gk; uvc+=vec2(-.015,.012)*gk;   // the noise floor of a gained-up CCD-style sensor: brown-green blacks                                                // AGC: lifted blacks, flatter tones
+          vec2 cell=vec2(floor(gl_FragCoord.x/2.),gl_FragCoord.y)+uAnT*vec2(17.,29.);
+          Y+=(nh(gl_FragCoord.xy+uAnT*13.)-.5)*(.012+.07*gk);                              // sensor noise grows with the gain
+          uvc+=(vec2(nh(cell),nh(cell+71.))-.5)*.16*gk;                                    // colour noise: the camera's weak chroma at high gain
+          o=vec4(Y,uvc,1.); }`,
+        { uA: L, uAvg: avg, uAnT: Math.floor(t * 30) % 512, uAnG: OPT.sceneEV == null ? -1 : Math.min(1, Math.max(0, (8 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
       // 2. the camera's composite encoder (brightness notched at the colour carrier, so fine detail is not read as colour),
       //    the FM link, receiver noise, the demodulator
       const link = E.run(`uniform float uFmVar,uFmF,uFmJit; uniform vec2 uFmN;

@@ -13,6 +13,7 @@ const NATIVE = window.symbioze ? (() => {
   port.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.type === "caps") { N.caps = m; N.cw = m.camW; N.ch = m.camH; N.ready = true; }
     if (m.type === "stats") N.stats = m;
+    if (m.type === "expo") N.expo = m;   // the camera's ISO and shutter time: how bright the scene really is
     (N.handlers[m.type] || []).forEach(f => f(m)); };
   N.on = (t, f) => (N.handlers[t] = N.handlers[t] || []).push(f);
   N.once = t => new Promise(r => { const f = m => { N.handlers[t] = N.handlers[t].filter(x => x !== f); r(m); }; N.on(t, f); });
