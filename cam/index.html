@@ -188,26 +188,31 @@ function outSize(full) {
 }
 
 // adaptive preview: the preview resolution follows the phone's speed so it stays near 30 fps (photos/videos keep full quality)
-const PREV = { long: 900, ft: 33 };
+const PREV = { long: 720, ft: 33 };
 let frames = 0, fpsT = performance.now();
 window.FPSLOG = [];
 function loop() {
   loop.t = performance.now(); zoomTick();
   // settings panel open: the picture is half hidden, so it updates at half rate (keeps the panel smooth), never while recording
   const skip = !REC.on && $("sheet").classList.contains("open") && (loop.n = (loop.n || 0) + 1) % 2;
-  if (video.readyState >= 2 && !importing && !skip) {
+  // app: the camera runs at 30 fps, so the page only sends a new pass list at most ~30 times a second
+  const nskip = NATIVE && performance.now() - (loop.nt || 0) < 30; if (NATIVE && !nskip) loop.nt = performance.now();
+  if (video.readyState >= 2 && !importing && !skip && !nskip) {
     const [w, h] = outSize(), t0 = performance.now();
     if (NATIVE) { E.begin(); if (DX.pend) { E.snap(DX.pend); DX.pend = null; } }
     filter(video, w, h, t0 / 1000, REC.on && !NATIVE ? REC.k : 1);
     if (NATIVE) nativeCommit("frame");
     else if (REC.on) { recFrame(); recPace(t0); }
-    if (NATIVE) { const ms = NATIVE.stats.ms || 0;   // the app's GPU time per frame: keep the preview under ~22 ms
-      if (!rec && ms > 24 && PREV.long > 640) PREV.long -= 20; else if (!rec && ms && ms < 15 && PREV.long < 1440) PREV.long += 10; }
+    if (NATIVE) { const ms = NATIVE.stats.ms || 0, hot = NATIVE.stats.thermal || 0;   // the app's GPU time per frame: keep the preview light
+      // budget ~12 ms of the 33 ms frame: the rest of the phone (screen, interface) needs the graphics chip too. Hotter phone, smaller preview.
+      const cap = hot >= 3 ? 640 : hot >= 2 ? 900 : 1280;
+      if (PREV.long > cap) PREV.long = cap;
+      if (!rec && ms > 13 && PREV.long > 480) PREV.long -= 20; else if (!rec && ms && ms < 9 && PREV.long < cap) PREV.long += 10; }
     else if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
     const now = performance.now();
-    if (NATIVE && now - fpsT > 1000) { $("fps").textContent = (NATIVE.stats.fps || 0) + " fps · " + (NATIVE.stats.ms || 0).toFixed(1) + " ms" + (NATIVE.stats.diag ? " · " + NATIVE.stats.diag : "");
+    if (NATIVE && now - fpsT > 1000) { $("fps").textContent = (NATIVE.stats.fps || 0) + " fps · " + (NATIVE.stats.ms || 0).toFixed(1) + " ms" + (NATIVE.stats.diag ? " · " + NATIVE.stats.diag : "") + " · heat " + (NATIVE.stats.thermal || 0) + " · " + PREV.long;
       $("fps").style.whiteSpace = "normal"; $("fps").style.maxWidth = "60vw"; frames = 0; fpsT = now; }
     if (now - fpsT > 1000) { FPSLOG.push([Math.round(now), Math.round(frames * 1000 / (now - fpsT)), w, h, !!rec, S.preset]); if (FPSLOG.length > 300) FPSLOG.shift(); $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps" + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0 || S.kit.water > 0) ? " · " + DEPTH.status : ""); frames = 0; fpsT = now; }
     if (rec) { const s = Math.floor((now - recStart) / 1000); $("recTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
