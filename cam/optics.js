@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { lut: "ref_c03", fish: .914, lens: { ca: 1.2, dist: 0, soft: .7, vig: .2 }, hdr: 30, glare: .35, halo: .3, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { lut: "ref_c03", fish: .914, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 30, glare: .15, halo: .08, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
@@ -415,16 +415,29 @@ const OPT = (() => {
       const NL = Math.round(320 * E.h / E.w), NS = 1204;            // lines per field over this frame; samples per line (28.6 MHz x 42 us)
       const lk = rf.kill, cnr = Math.pow(10, rf.cnr / 10);
       const c03 = C.lut ? load(E, C.lut) : null;   // the C03's own tone and colour (measured from clean DVR frames: bright flat WDR, warm, saturated)
-      const link = E.run(ENC + `uniform float uFmVar,uFmF,uFmJit,uFmRoll,uFmHasLut; uniform vec2 uFmN; uniform sampler2D uLut;
+      // 1. the camera, one sample per video sample: sharpening, the C03's colour, white clip -> Y, U, V
+      const cam = E.run(ENC + `uniform float uFmHasLut; uniform vec2 uFmN; uniform sampler2D uLut;
         vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
           return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
+        vec3 px(vec2 uv){ return enc(clamp(texture(uA,uv).rgb,0.,1.)); }
+        void main(){ vec2 uv=vUv; vec3 c=px(uv);
+          vec2 d1=vec2(3./uFmN.x,0.), d2=vec2(0.,1./uFmN.y); vec3 nb=(px(uv+d1)+px(uv-d1)+px(uv+d2)+px(uv-d2))*.25;
+          c=c+(c-nb)*1.7;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
+          if(uFmHasLut>.5){ c=lut(clamp(c,0.,1.)); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
+          c=min(c*1.06,1.);                                                               // white level: bright skies and lamps clip
+          float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,.493*(c.b-Y),.877*(c.r-Y),1.); }`,
+        { uA: L, uInv: curveInv(E), uCmax: CMAX, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
+      // 2. the camera's composite encoder (brightness notched at the colour carrier, so fine detail is not read as colour),
+      //    the FM link, receiver noise, the demodulator
+      const link = E.run(`uniform float uFmVar,uFmF,uFmJit; uniform vec2 uFmN;
         float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
         vec2 g2(float n,float l){ float a=max(hs(vec3(n,l,uFmF)),1e-6), b=hs(vec3(n,l,uFmF+5.)); return sqrt(-2.*log(a))*vec2(cos(6.2832*b),sin(6.2832*b)); }
         vec2 vn(float n,float l){ return g2(n,l)*sqrt(uFmVar*.5); }     // receiver noise, flat across the IF band (matched to the footage)
-        float comp(float n,float l){ if(n<uFmN.x*.012||n>=uFmN.x||l<1.) return 0.; vec2 uv=vec2((n+.5)/uFmN.x,(l+.5)/uFmN.y); vec3 c=enc(clamp(texture(uA,uv).rgb,0.,1.));   // outside the line: blanking (black)
-          if(uFmHasLut>.5){ c=lut(c); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
-          float Y=dot(c,vec3(.299,.587,.114)); float w=6.2832*3.579545/28.6*n+3.14159*(l+uFmF);
-          return Y+.493*(c.b-Y)*sin(w)+.877*(c.r-Y)*cos(w); }
+        float comp(float n,float l){ if(n<uFmN.x*.012||n>=uFmN.x||l<1.) return 0.;   // outside the line: blanking (black)
+          float y=(l+.5)/uFmN.y, dx=1./uFmN.x; vec3 c=texture(uA,vec2((n+.5)*dx,y)).rgb; float bp=0.;
+          for(int k=-6;k<=6;k++){ float fk=float(k); bp+=texture(uA,vec2((n+fk+.5)*dx,y)).r*(cos(.786*fk)-.06184)*(.5+.5*cos(3.14159*fk/7.)); }   // the carrier band of the brightness (zero at DC)
+          float w=6.2832*3.579545/28.6*n+3.14159*(l+uFmF);
+          return c.r-bp/3.5006+c.g*sin(w)+c.b*cos(w); }                                    // notch (unit gain at the carrier) + colour on the carrier
         void main(){ float l=floor(vUv.y*uFmN.y), n=floor(vUv.x*uFmN.x);
           float sl=(hs(vec3(floor(l/5.),uFmF,3.))-.5)*uFmJit+step(.985,hs(vec3(l,uFmF,4.)))*(hs(vec3(l,uFmF,6.))-.5)*uFmJit*6.;   // line sync slips
           float nn=n+floor(sl); float k=6.2832*1./28.6;
@@ -432,19 +445,24 @@ const OPT = (() => {
           vec2 z1=vec2(1,0)+vn(n,l), z0=vec2(1,0)+vn(n-1.,l);
           vec2 pr=vec2(z1.x*z0.x+z1.y*z0.y, z1.y*z0.x-z1.x*z0.y);                      // z[n] * conj(z[n-1])
           float vid=((dphi+atan(pr.y,pr.x))/k+1.)*.5;
-          o=vec4(vid,0,0,1); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2, uFmRoll: 0, uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
+          o=vec4(vid,0,0,1); }`, { uA: cam, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2 }, "tmp", [NS, NL]);
       y = E.run(`uniform vec2 uFmN; uniform float uFmF,uFmKill,uFmCg,uFmYc;
         void main(){ float l=floor(vUv.y*uFmN.y), n0=floor(vUv.x*uFmN.x); float dx=1./uFmN.x;
           float Y=0., wy=0.; vec2 C=vec2(0); float wc=0.;
-          for(int i=-14;i<=14;i++){ float fi=float(i); float v=texture(uA,vec2((n0+fi+.5)*dx,vUv.y)).r;
-            if(abs(fi)<=14.){ float h=fi==0.?1.:sin(3.14159*fi*uFmYc)/(3.14159*fi*uFmYc); h*=.5+.5*cos(3.14159*fi/15.); Y+=v*h; wy+=h; }   // brightness: sharp cut near 5 MHz (FM noise piles up under it: the ripple in the footage)
-            float w=6.2832*3.579545/28.6*(n0+fi)+3.14159*(l+uFmF); float hc=.5+.5*cos(3.14159*fi/15.);                           // colour band (matched to the footage)
-            C+=v*vec2(sin(w),cos(w))*hc; wc+=hc; }
-          Y/=wy; C=C/wc*2.*uFmCg*uFmKill;
+          // comb decoder (as in goggle decoder chips): the colour carrier flips phase every line, so half the difference of two
+          // lines is the colour and half their sum is clean brightness. Picture detail is the same on neighbouring lines and
+          // separates cleanly (no rainbows on real detail); receiver noise is not, so it still leaks into brightness (the streaks).
+          float dy=1./uFmN.y, Dl=0., wl=0.;
+          for(int i=-14;i<=14;i++){ float fi=float(i); vec2 q=vec2((n0+fi+.5)*dx,vUv.y); float v=texture(uA,q).r, vp=texture(uA,q-vec2(0.,dy)).r, d=(v-vp)*.5;
+            float h=fi==0.?1.:sin(3.14159*fi*uFmYc)/(3.14159*fi*uFmYc); h*=.5+.5*cos(3.14159*fi/15.); Y+=(v-d)*h; wy+=h;          // brightness: sharp cut near 5 MHz
+            float hl=fi==0.?1.:sin(3.14159*fi*.17)/(3.14159*fi*.17); hl*=.5+.5*cos(3.14159*fi/15.); Dl+=d*hl; wl+=hl;               // the vertical-detail part of the difference (below the colour band) is brightness, give it back
+            float w=6.2832*3.579545/28.6*(n0+fi)+3.14159*(l+uFmF); float hc=.5+.5*cos(3.14159*fi/15.);
+            C+=d*vec2(sin(w),cos(w))*hc; wc+=hc; }
+          Y=Y/wy+Dl/wl; C=C/wc*2.*uFmCg*uFmKill;
           vec3 rgb=vec3(Y+C.y/.877, Y-.299/.587*C.y/.877-.114/.587*C.x/.493, Y+C.x/.493);
           o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: link, uFmN: [NS, NL], uFmF: rf.frame, uFmKill: lk, uFmCg: 1.5, uFmYc: C.yc ?? .46 }, "tmp", [NS, NL]);
       // the goggles' DVR stores one field and blends neighbouring lines when it stretches it to the frame (measured: noise holds over ~2 lines)
-      y = E.run(`void main(){ vec2 d=vec2(0,1./uRes.y); o=vec4(texture(uA,vUv-d).rgb*.25+texture(uA,vUv).rgb*.5+texture(uA,vUv+d).rgb*.25,1.); }`, { uA: y }, "tmp", [NS, NL]);
+      y = E.run(`void main(){ vec2 d=vec2(0,1./uRes.y); o=vec4(texture(uA,vUv-d).rgb*.12+texture(uA,vUv).rgb*.76+texture(uA,vUv+d).rgb*.12,1.); }`, { uA: y }, "tmp", [NS, NL]);
       if (rf.lost > 0) y = E.run(`uniform float uFmLost,uFmF; float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
           void main(){ vec3 c=texture(uA,vUv).rgb; float ln=floor(vUv.y*uRes.y); float L=2.+10.*hs(vec3(ln,uFmF,29.));
             float sn=smoothstep(.35,.65,hs(vec3(floor(vUv.x*uRes.x/L),ln,uFmF+23.))); o=vec4(mix(c,vec3(sn*.85)+dot(c,vec3(.3,.59,.11))*.3,uFmLost),1.); }`,
