@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SYMBIOZE cam dev</title>
+<body style="background:#000;color:#ddd;font:18px system-ui;padding:30px">
+<p id="v">SYMBIOZE cam, dev build</p>
+<p><a href="symbioze-cam.apk" style="display:inline-block;padding:18px 26px;background:#eee;color:#000;border-radius:12px;text-decoration:none;font-weight:600">Download the app</a></p>
+<script>fetch("version.json",{cache:"no-store"}).then(r=>r.json()).then(j=>v.textContent="SYMBIOZE cam, dev build "+j.versionCode+" ("+(j.size/1e6).toFixed(0)+" MB)")</script>
