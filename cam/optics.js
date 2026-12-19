@@ -205,13 +205,17 @@ const OPT = (() => {
     }
     // 3a'. depth (live estimate): an on-camera flash whose light falls off with the square of distance, and a real focal
     //      plane: every point is blurred by how far it sits from the distance you focused on (tap to choose)
-    if ((C.flashPow > 0 || C.dof > 0) && typeof DEPTH !== "undefined") {
-      const D = DEPTH.tex;
+    if (C.flashPow > 0 || C.dof > 0) {
+      // no live depth (the app does not run the depth estimator yet): a stand-in where the middle of the frame, where the
+      // subject usually is, is near and the edges fall away. Enough for the flash to light the subject and leave the
+      // background dark, and for the focus to hold the middle and let the rest go soft.
+      const real = typeof DEPTH !== "undefined" && DEPTH.tex;
+      const D = real || E.run(`void main(){ vec2 p=(vUv-.5)*vec2(1.,1.25); o=vec4(vec3(1.-.85*smoothstep(.2,.7,length(p))),1.); }`, {}, "tmp", .25);
       if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e=texture(uA,vUv).rgb*uAmb; float v=texture(uD,vUv).r;
           float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08);        // surface colour, from what the ambient light shows
           o=vec4(e+alb*uFp/(dist*dist)*vec3(.95,.98,1.04),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
       if (D && C.dof > 0) {
-        const rmax = C.dof * 34 * sc * k, fAt = C.focusAt >= 0 ? C.focusAt : (DEPTH.at(.5, .5) ?? .6);   // focus -1 = auto: whatever is in the centre
+        const rmax = C.dof * 34 * sc * k, fAt = !real ? 1 : C.focusAt >= 0 ? C.focusAt : (DEPTH.at(.5, .5) ?? .6);   // focus -1 = auto: whatever is in the centre
         const bl = E.run(`uniform sampler2D uD; uniform float uR,uF; void main(){ float c=clamp(abs(texture(uD,vUv).r-uF)*2.2,0.,1.); vec3 acc=vec3(0); float ws=0.;
             for(int i=0;i<36;i++){ float fi=float(i)+.5; float rr=sqrt(fi/36.); float a=fi*2.39996; vec2 o2=vec2(cos(a),sin(a))*rr*c*uR/uRes;
               float cs=clamp(abs(texture(uD,vUv+o2).r-uF)*2.2,0.,1.); float w=cs>=c*rr*.8?1.:.25;     // samples sharper than this blur may not bleed in
