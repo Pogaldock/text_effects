@@ -110,6 +110,20 @@ const OPT = (() => {
   // into the top ~30 codes, so the real light in lamps, sky and white petals is far brighter than a 2.2 gamma says.
   const CURVE = [0.0083722,0.0086509,0.0089388,0.0092364,0.0095438,0.0098615,0.01019,0.010529,0.010879,0.011241,0.011616,0.012002,0.012402,0.012814,0.013241,0.013682,0.014137,0.014608,0.015094,0.015596,0.016115,0.016652,0.017206,0.017779,0.01837,0.018982,0.019613,0.020265,0.020938,0.021632,0.022347,0.023082,0.023837,0.024612,0.025405,0.026217,0.027047,0.027895,0.028759,0.029641,0.030539,0.031453,0.032382,0.033327,0.034286,0.03526,0.036248,0.037253,0.038274,0.039311,0.040367,0.041441,0.042532,0.043641,0.044767,0.045912,0.047075,0.048259,0.049463,0.050688,0.051936,0.053205,0.054497,0.055812,0.057149,0.058508,0.059889,0.061291,0.062715,0.064161,0.065626,0.06711,0.068612,0.070132,0.071668,0.073221,0.074791,0.07638,0.077988,0.079618,0.081267,0.082936,0.084624,0.086331,0.088057,0.089804,0.091573,0.093364,0.095181,0.097025,0.0989,0.10081,0.10275,0.10473,0.10673,0.10877,0.11084,0.11293,0.11505,0.11718,0.11934,0.1215,0.12368,0.12587,0.12806,0.13025,0.13242,0.13459,0.13672,0.13884,0.14094,0.14302,0.14509,0.14715,0.14919,0.15123,0.15327,0.15532,0.15738,0.15947,0.16158,0.16372,0.1659,0.16813,0.1704,0.17272,0.17509,0.17752,0.18,0.18253,0.18512,0.18777,0.19047,0.19324,0.19606,0.19895,0.20189,0.2049,0.20798,0.21112,0.21432,0.21757,0.22089,0.22426,0.22769,0.23119,0.23476,0.23837,0.24205,0.24576,0.24952,0.25331,0.25713,0.26097,0.26483,0.2687,0.27258,0.27646,0.28034,0.28422,0.2881,0.29198,0.29585,0.29972,0.30359,0.30747,0.31137,0.31528,0.31922,0.32319,0.32721,0.33129,0.33545,0.33969,0.34404,0.3485,0.3531,0.35784,0.36275,0.36786,0.37318,0.3787,0.38445,0.39042,0.39664,0.4031,0.40982,0.4168,0.42405,0.43155,0.43927,0.44721,0.45538,0.4638,0.47247,0.48135,0.49045,0.49977,0.50933,0.51912,0.52917,0.53948,0.55008,0.56095,0.57205,0.58336,0.59483,0.60646,0.61825,0.63018,0.64223,0.6544,0.66663,0.67901,0.69157,0.70433,0.7173,0.73056,0.74422,0.75841,0.7732,0.78865,0.80493,0.82213,0.84036,0.85968,0.88031,0.90242,0.92599,0.95101,0.97747,1.0052,1.0338,1.0629,1.0923,1.122,1.1522,1.1831,1.2149,1.2478,1.282,1.3179,1.356,1.3965,1.4395,1.4863,1.538,1.5974,1.668,1.755,1.8657,2.0095,2.2007,2.4616,2.8269,3.3385];
   let curveTex = null;
+  // the way back: the inverse of the phone's own measured tone curve (linear light -> picture value). Converting in with
+  // the measured curve and out with a plain gamma lifted every shadow (code 20 came out at 40): the milky, foggy look.
+  // Table over u = sqrt(linear / max), 1024 steps, so the shadows get most of the resolution.
+  const CMAX = CURVE[255];
+  const INV = (() => { const n = 1024, t = new Float32Array(n); let j = 0;
+    for (let i = 0; i < n; i++) { const x = CMAX * (i / (n - 1)) ** 2; while (j < 254 && CURVE[j + 1] < x) j++;
+      const a = CURVE[j], b = CURVE[j + 1]; t[i] = x <= CURVE[0] ? 0 : Math.min(1, (j + Math.min(1, Math.max(0, (x - a) / (b - a)))) / 255); }
+    return t; })();
+  let invTex = null;
+  function curveInv(E) { if (invTex) return invTex; if (E.dataTex) return invTex = E.dataTex("curveInv", 1024, 1, INV); const gl = E.gl; invTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, invTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1024, 1, 0, gl.RED, gl.FLOAT, INV); E.params(gl.TEXTURE_2D, false); return invTex; }
+  const ENC = `uniform sampler2D uInv; uniform float uCmax;
+    float enc1(float x){ float f=sqrt(clamp(x/uCmax,0.,1.))*1023.; int i=int(f); return mix(texelFetch(uInv,ivec2(i,0),0).r,texelFetch(uInv,ivec2(min(i+1,1023),0),0).r,fract(f)); }
+    vec3 enc(vec3 c){ return vec3(enc1(c.r),enc1(c.g),enc1(c.b)); }`;
   function curve(E) { if (curveTex) return curveTex; if (E.dataTex) return curveTex = E.dataTex("curve", 256, 1, CURVE); const gl = E.gl; curveTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, curveTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 256, 1, 0, gl.RED, gl.FLOAT, new Float32Array(CURVE)); E.params(gl.TEXTURE_2D, false); return curveTex; }
   // Hairs / fibres as worm-like chains (the physics model of a semiflexible fibre): grown in small steps, the direction
@@ -232,12 +246,12 @@ const OPT = (() => {
       const T = (typeof window !== "undefined" && window.__ST) || {}, thr = T.thr ?? .6, pkf = T.pk ?? 1;
       // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
       // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
-      const H0 = E.run(`uniform float uPre,uThr,uR; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+      const H0 = E.run(`uniform sampler2D uArea; uniform float uPre,uThr,uR; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
           void main(){ vec3 e=texture(uA,vUv).rgb*uPre; float le=lum(e), ring=0.;
           for(int i=0;i<8;i++){ float a=float(i)*.785398; vec2 d=vec2(cos(a),sin(a))/uRes;
             ring=max(ring,lum(texture(uA,vUv+d*uR).rgb)); ring=max(ring,lum(texture(uA,vUv+d*uR*2.2).rgb)); }
-          ring*=uPre; float pk=max(le-ring*1.05,0.)*smoothstep(0.,.4,le-uThr);
-          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q }, "tmp", q);
+          ring*=uPre; float pk=max(le-ring*1.05,0.)*smoothstep(0.,.4,le-uThr)*(1.-smoothstep(.04,.15,texture(uArea,vUv).r));   // not inside big bright areas (a lit screen, a window)
+          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q }, "tmp", q);
       // crowding: a lone lamp or glint is one peak; a screen full of text is hundreds packed together. Where peaks crowd,
       // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
       const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);
@@ -328,25 +342,25 @@ const OPT = (() => {
       const yb = E.blur(y, 1.2 * sc); y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; o=vec4(a+(a-texture(uBl,vUv).rgb)*.7,1.); }`, { uA: y, uBl: yb });
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
-      const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-.85,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
+      const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-2.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
       const bl = E.blur(L, 3 * sc);
-      y = E.run(`uniform sampler2D uCol,uBl; uniform float uSm; void main(){ vec3 e=texture(uA,vUv).rgb*1.35;
-          float over=max(dot(texture(uBl,vUv).rgb,vec3(.3,.59,.11))-.85,0.);
+      y = E.run(ENC + `uniform sampler2D uCol,uBl; uniform float uSm; void main(){ vec3 e=texture(uA,vUv).rgb*1.35;
+          float over=max(dot(texture(uBl,vUv).rgb,vec3(.3,.59,.11))-1.5,0.);
           e+=texture(uCol,vec2(vUv.x,.5)).r*uSm*9.*vec3(1.,.9,.9)+over*1.2+over*vec3(.7,0.,1.)*.5;
-          e*=vec3(.93,1.,1.06); vec3 s=pow(clamp(e,0.,1.),vec3(1./2.2)); o=vec4(s,1.); }`, { uA: L, uCol: col, uBl: bl, uSm: (C.smear || 1) * k });
+          e*=vec3(.93,1.,1.06); vec3 s=enc(clamp(e,0.,1.)); o=vec4(s,1.); }`, { uA: L, uCol: col, uBl: bl, uSm: (C.smear || 1) * k, uInv: curveInv(E), uCmax: CMAX });
       const yb = E.blur(y, 1.5 * sc);   // in-camera sharpening (the white halos of early digicams) + chroma at half resolution
       y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; vec3 b=texture(uBl,vUv).rgb; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uBl: yb });
     } else {
       const lut = tex[C.lut];
-      y = E.run(LIGHT + `uniform sampler2D uLut; uniform float uHasLut,uLeak;
+      y = E.run(LIGHT + ENC + `uniform sampler2D uLut; uniform float uHasLut,uLeak;
         vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
           return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
-        void main(){ vec3 e=light(vUv); vec3 s=pow(e/(1.+e*.25)*1.25,vec3(1./2.2));     // film takes highlights softly, never a hard clip
+        void main(){ vec3 e=light(vUv); vec3 s=enc(e/(1.+e*.25)*1.25);     // film takes highlights softly, never a hard clip; back through the phone's own curve
           vec3 f=uHasLut>.5?lut(s):s;
           float lx=clamp(1.-vUv.x*2.2,0.,1.); float lk=lx*lx*clamp(1.2-(1.-vUv.y),0.,1.); f+=vec3(1.,.35,.05)*lk*uLeak;   // light leak at the film edge
-          o=vec4(f,1.); }`, { uA: L, ...lightU, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
+          o=vec4(f,1.); }`, { uA: L, ...lightU, uInv: curveInv(E), uCmax: CMAX, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
     }
     // dirt on the film, different on every shot: dust specks of all sizes (on the negative they print white, on the print or
     // scanner glass dark), 0-3 hairs (curled or straight, any angle, a few pixels wide, slightly soft), and on some frames a

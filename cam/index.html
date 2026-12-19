@@ -287,7 +287,7 @@ function renderPro(c, s) {
     h += `<div class="row scroll"><label>${nm}</label>${c[k].map(m => `<button data-k="${k}" data-v="${m}" class="${s[k] === m ? "on" : ""}">${m}</button>`).join("")}</div>`;
   for (const [k, nm] of Object.entries(PRO)) if (c[k] && c[k].max > c[k].min)
     h += `<div class="row"><label>${nm}</label><input data-k="${k}" type="range" min="${c[k].min}" max="${c[k].max}" step="${c[k].step || (c[k].max - c[k].min) / 200}" value="${s[k] ?? c[k].min}"><span data-o="${k}" style="min-width:52px;font-size:11px">${fmt(k, s[k])}</span></div>`;
-  if (NATIVE) h += `<div class="row"><button id="bench">Speed test (all looks, ~2 min)</button></div>`;
+  if (NATIVE) h += `<div class="row"><button id="diagRun">Test all looks (~1.5 min, makes a zip)</button></div><div class="row"><button id="bench">Speed test (all looks, ~2 min)</button></div>`;
   if (!NATIVE) h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button><button id="lenst">Lens test (1 min)</button></div>`;
   h += `<div class="row"><button id="rescan">Re-measure lenses</button><span style="font-size:11px;opacity:.6">${c.width ? "sensor stream max " + c.width.max + "x" + c.height.max + ", " + (c.frameRate ? Math.round(c.frameRate.max) + " fps max" : "") : ""}</span></div>`;
   $("pro").innerHTML = h;
@@ -298,6 +298,7 @@ function renderPro(c, s) {
   });
   if (!NATIVE) $("calib").onclick = () => CALIB.run(); if (!NATIVE) { $("snap").onclick = () => CALIB.snapshot(); $("lenst").onclick = () => CALIB.lensTest(); }
   if ($("bench")) $("bench").onclick = () => { sheet(false); BENCH.run(); };
+  if ($("diagRun")) $("diagRun").onclick = () => { sheet(false); DIAG.run(); };
   if ($("rescan")) $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
 }
 // exposureTime is in units of 100 microseconds
@@ -670,6 +671,41 @@ let importing = false;
 
 // ---------- speed test (app): every look at a fixed preview size, the app's measured GPU time per frame ----------
 // Budget: 6 ms per frame of the 33 ms the camera allows. Over budget = the phone heats and slows down.
+// ---------- test run (app): every look photographed on the same scene, all in one zip in Downloads ----------
+// Per look: one plain shot (no effect) then two with the look, so each look can be judged against exactly what it changed.
+const DIAG = {
+  async run() {
+    if (DIAG.on || BENCH.on) return; DIAG.on = true;
+    const L = Object.keys(OPT.CAMS), keep = S.preset, keepAmt = S.amount, t0 = performance.now(), name = `symbioze-test-${stamp()}.zip`, shots = [];
+    const box = document.createElement("div"); box.style.cssText = "position:fixed;left:12px;right:12px;bottom:250px;background:#000c;z-index:20;color:#fff;font:14px/1.4 system-ui;padding:12px 14px;border-radius:14px;pointer-events:none";
+    document.body.appendChild(box);
+    const ready = NATIVE.once("diagReady"); NATIVE.send({ type: "diagStart", name });
+    if (!(await Promise.race([ready, new Promise(r => setTimeout(() => r(null), 3000))]))) { box.textContent = "Test run could not start (app needs updating?)"; setTimeout(() => box.remove(), 4000); DIAG.on = false; return; }
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const shoot = async (look, label, amt) => {
+      S.preset = look; KIT.load(look); S.amount = amt; await wait(amt ? 900 : 500);   // let the look and exposure settle
+      const [cw, ch] = cropDims(NATIVE.cw, NATIVE.ch), k = Math.min(1, 1440 / Math.max(cw, ch)), w = Math.round(cw * k / 2) * 2, h = Math.round(ch * k / 2) * 2;
+      const file = `${String(shots.length).padStart(3, "0")}-${look.replace(/[^A-Za-z0-9]+/g, "-")}-${label}.jpg`;
+      const done = NATIVE.once("diagShot");
+      OPT.shot = Math.floor(Math.random() * 9973); E.begin(); filter(video, w, h, performance.now() / 1000); nativeCommit("photo", { name: file, diag: true });
+      const r = await Promise.race([done, wait(5000).then(() => ({ ok: false, error: "timeout" }))]);
+      shots.push({ file, look, label, ok: r.ok, error: r.error || "", w, h, zoom: Z.target, ev: METER.ev, fps: NATIVE.stats.fps, ms: NATIVE.stats.ms, heat: NATIVE.stats.thermal, at: Math.round(performance.now() - t0) });
+    };
+    for (let i = 0; i < L.length; i++) {
+      box.textContent = `Test run ${i + 1}/${L.length}: ${L[i]}. Keep it pointed, move a little between shots.`;
+      await shoot(L[i], "plain", 0); await shoot(L[i], "a", 1); await shoot(L[i], "b", 1);
+    }
+    S.preset = keep; KIT.load(keep); S.amount = keepAmt; save();
+    box.textContent = "Writing the zip…";
+    const fin = NATIVE.once("diagDone");
+    NATIVE.send({ type: "diagEnd", summary: { at: new Date().toISOString(), page: document.lastModified, app: (NATIVE.caps || {}).version, aspect: S.aspect, quality: S.q, fps: S.fps, shots } });
+    const f = await Promise.race([fin, wait(15000).then(() => null)]);
+    box.style.pointerEvents = "auto";
+    box.innerHTML = f ? `Done: <b>${f.name}</b> (${f.count} files) is in your <b>Downloads</b>. Upload it in the chat.` : "Zip did not finish, try again.";
+    setTimeout(() => box.remove(), 9000); DIAG.on = false;
+  }
+};
+
 const BENCH = {
   // a readable name for a shader: its first comment, else the start of its main()
   label(frag) { const c = frag.match(/\/\/\s*([^\n]{4,50})/); if (c) return c[1].trim(); const m = frag.split("void main()")[1] || frag; return m.replace(/\s+/g, " ").slice(0, 45); },
