@@ -156,7 +156,7 @@ const OPT = (() => {
           a=mix(a,texture(uB2,cc*.5+.5).rgb,clamp(r2*.9*uK,0.,1.));
           vec3 s=a*clamp(1.-.5*uVig*pow(r2,1.2),0.,1.);
           vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b))*uGain;
-          float cl=smoothstep(.97,.995,max(s.r,max(s.g,s.b))), small=1.-smoothstep(.05,.3,texture(uAr,vUv).r);
+          float cl=smoothstep(.97,.995,max(s.r,max(s.g,s.b))), small=1.-smoothstep(.02,.12,texture(uAr,vUv).r);   // isolated spots only: a screen full of white text is not a lamp
           o=vec4(l*(1.+cl*(uHdr*small*small*small+.3)),1.); }`,
       { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
         uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1 });
@@ -223,25 +223,44 @@ const OPT = (() => {
     //    lamp makes long bright spikes in its own colour, a dim glint short faint ones, a long bright edge a smear of streaks.
     let ST = null, GH = null; const pre = GL ? 1 - GL.gl - GL.ha : 1;   // light left at each point after glare took its share
     if (C.star && C.star[1] > 0) {
-      const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = E.w * E.h > 1.2e6 ? .5 : .35;
-      const clip = E.blur(E.run(`uniform float uPre; void main(){ o=vec4(vec3(step(1.3,dot(texture(uA,vUv).rgb*uPre,vec3(.3,.59,.11)))),1.); }`, { uA: L, uPre: pre }, "tmp", .25), 36 * sc, null, .25);
-      const H = E.run(`uniform sampler2D uClip; uniform float uThr,uPre; void main(){ float area=texture(uClip,vUv).r; vec3 e=texture(uA,vUv).rgb*uPre; float l=dot(e,vec3(.3,.59,.11)); float x=max(l-uThr,0.)*clamp(1.-(area-.12)*3.,0.,1.); o=vec4(e/max(l,1e-3)*x*x/(1.+x*.05),1.); }`, { uA: L, uClip: clip, uThr: 2.5, uPre: pre }, "tmp", q);   // only real light sources (recovered energy above white) radiate
-      const len = C.star[2] / 1080 * E.h * q;   // spike length in quarter-res texels
+      // A star filter is a finely etched glass: it diffracts a small, fixed share of ALL light into thin spikes. Only points
+      // far brighter than their surroundings show them (a glint, a lamp, a dew drop catching the sun); on ordinary areas the
+      // spikes of neighbouring points overlap into an even haze. So the source is each point's light ABOVE its local
+      // surroundings, and every glint gets spikes whose length and brightness follow its own energy: many small sparkles,
+      // a few big ones, none pasted. Built at half size so the spikes stay thin; colour only splits at the very tips.
+      const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = .5;
+      const T = (typeof window !== "undefined" && window.__ST) || {}, thr = T.thr ?? .6, pkf = T.pk ?? 1;
+      // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
+      // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
+      const H0 = E.run(`uniform float uPre,uThr,uR; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+          void main(){ vec3 e=texture(uA,vUv).rgb*uPre; float le=lum(e), ring=0.;
+          for(int i=0;i<8;i++){ float a=float(i)*.785398; vec2 d=vec2(cos(a),sin(a))/uRes;
+            ring=max(ring,lum(texture(uA,vUv+d*uR).rgb)); ring=max(ring,lum(texture(uA,vUv+d*uR*2.2).rgb)); }
+          ring*=uPre; float pk=max(le-ring*1.05,0.)*smoothstep(0.,.4,le-uThr);
+          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q }, "tmp", q);
+      // crowding: a lone lamp or glint is one peak; a screen full of text is hundreds packed together. Where peaks crowd,
+      // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
+      const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);
+      const H = E.run(`uniform sampler2D uDn; uniform float uCrowd; void main(){ o=vec4(texture(uA,vUv).rgb*(1.-smoothstep(uCrowd*.3,uCrowd,texture(uDn,vUv).r)),1.); }`, { uA: H0, uDn: dens, uCrowd: T.crowd ?? .06 }, "tmp", q);
+      const len = C.star[2] / 1080 * E.h * q;   // spike length in half-res texels
       let sum = null;
       for (let d = 0; d < dirs; d++) {
         const ang = d * Math.PI / dirs + .35, dir = [Math.cos(ang), Math.sin(ang)];
         let st = H, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
-        for (const step of [1, 3, 9, 27, 81]) {    // passes of 7 taps, each 3x longer than the last: one continuous streak, no gaps
+        for (const step of [1, 3, 9, 27, 81]) {
           if (step * 2 > len) break;
           st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
               for(int i=-3;i<=3;i++){ float fi=float(i); float w=1./(1.+abs(fi)*1.1);
-                vec2 o2=uD*fi*uS/uRes; acc.r+=texture(uA,vUv+o2*1.1).r*w; acc.g+=texture(uA,vUv+o2).g*w; acc.b+=texture(uA,vUv+o2*.88).b*w; ws+=w; }
+                vec2 o2=uD*fi*uS/uRes; acc.r+=texture(uA,vUv+o2*1.025).r*w; acc.g+=texture(uA,vUv+o2).g*w; acc.b+=texture(uA,vUv+o2*.975).b*w; ws+=w; }
               o=vec4(acc/ws,1.); }`, { uA: st, uD: dir, uS: step }, "tmp", q);
           line = line ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: line, uB: st }, "tmp", q) : st;
         }
         sum = sum ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: sum, uB: line }, "tmp", q) : line;
       }
-      ST = { t: sum, k: C.star[1] * k * .35 };
+      // the bright core of each glint blooms a little too (the filter's own scatter)
+      const core = E.blur(H, 4 * sc, null, .5);
+      sum = E.run(`uniform sampler2D uCo; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uCo,vUv).rgb*1.5,1.); }`, { uA: sum, uCo: core }, "tmp", q);
+      ST = { t: sum, k: C.star[1] * k * (T.k ?? 4) };
     }
     // 5b. lens ghosts: light from a bright source bounces between glass surfaces inside the lens and lands again as dimmer,
     //     defocused copies, all on the line from the source through the centre of the frame (mirrored, scaled), tinted by
