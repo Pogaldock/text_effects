@@ -685,7 +685,16 @@ async function stopRecNative() {
   const done = NATIVE.once("recDone"); NATIVE.send({ type: "rec", on: false }); const m = await done;
   msg(m.ok ? `Video saved to Gallery (${m.secs.toFixed(1)} s, ${m.frames} frames)` : "Video failed: " + (m.error || ""), 4000);
 }
-if (NATIVE) { $("start").style.display = "none"; NATIVE.on("caps", () => { if (!E) $("go").onclick(); }); NATIVE.send({ type: "hello" }); }
+if (NATIVE) { $("start").style.display = "none"; NATIVE.on("caps", m => { if (!E) $("go").onclick(); checkAppUpdate(m.version || 0); }); NATIVE.send({ type: "hello" }); }
+// a newer native build on the apk branch: point to the install page (the interface itself always loads fresh)
+async function checkAppUpdate(have) {
+  let tok, repo; try { tok = JSON.parse(localStorage.getItem("tok")); repo = JSON.parse(localStorage.getItem("repo")) || "Pogaldock/clip-fetch"; } catch (e) { return; }
+  if (!tok) return;
+  try { const r = await fetch(`https://api.github.com/repos/${repo}/contents/version.json?ref=apk`, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw" }, cache: "no-store" });
+    if (!r.ok) return; const v = await r.json();
+    if (v.versionCode > have) { msg(`App update ${v.versionCode} ready, tap here to install`, 8000); const t = $("msg"); t.style.pointerEvents = "auto"; t.onclick = () => { t.style.pointerEvents = ""; location.href = "app.html"; }; }
+  } catch (e) {}
+}
 $("shoot").onclick = () => { if (S.mode === "photo") takePhoto().catch(e => msg(e.message)); else if (rec) stopRec(); else startRec(); };
 document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.key === "AudioVolumeDown" || e.key === " ") { e.preventDefault(); $("shoot").click(); } });
 
