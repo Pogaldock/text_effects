@@ -245,9 +245,16 @@ const OPT = (() => {
     if (C.photons > 0) {
       y = E.run(`uniform float uN,uShare,uMono,uT,uEv; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         void main(){ vec3 c=clamp(texture(uA,vUv).rgb,0.,1.); if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0);
-          vec2 q=gl_FragCoord.xy; for(int i=0;i<64;i++){ if(float(i)>=uN) break; float fi=float(i);
-            float s=h3(vec3(q,fi+uT*64.)); vec3 own=vec3(h3(vec3(q,fi+uT*64.+.31)),h3(vec3(q,fi+uT*64.+.57)),h3(vec3(q,fi+uT*64.+.83)));
-            vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); }
+          vec2 q=gl_FragCoord.xy;
+          if(uN<=12.){ for(int i=0;i<12;i++){ if(float(i)>=uN) break; float fi=float(i);      // few photons: count every one
+              float s=h3(vec3(q,fi+uT*64.)); vec3 own=vec3(h3(vec3(q,fi+uT*64.+.31)),h3(vec3(q,fi+uT*64.+.57)),h3(vec3(q,fi+uT*64.+.83)));
+              vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); } }
+          else {   // many photons: the count follows the same binomial statistics, drawn in one go (mean n p, spread sqrt(n p (1-p)))
+            vec2 u1=vec2(h3(vec3(q,uT*7.1)),h3(vec3(q,uT*7.1+.5))); float gs=sqrt(-2.*log(max(u1.x,1e-6)))*cos(6.2831*u1.y);
+            vec3 u2=vec3(h3(vec3(q,uT*3.3+.2)),h3(vec3(q,uT*3.3+.4)),h3(vec3(q,uT*3.3+.6))), u3=vec3(h3(vec3(q,uT*5.7+.1)),h3(vec3(q,uT*5.7+.3)),h3(vec3(q,uT*5.7+.7)));
+            vec3 go=sqrt(-2.*log(max(u2,1e-6)))*cos(6.2831*u3);
+            vec3 g=gs*sqrt(uShare)+go*sqrt(1.-uShare);
+            hits=clamp(floor(uN*p+g*sqrt(uN*p*(1.-p))+.5),0.,uN); }   // whole photons only
           o=vec4(pow(hits/uN,vec3(1./2.2)),1.); }`, { uA: y, uN: Math.max(1, Math.round(C.photons)), uShare: C.share ?? .8, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT: Math.floor(t * 30) % 211 });
       const yb = E.blur(y, .55 * sc); y = yb;
     }
