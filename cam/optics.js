@@ -8,7 +8,7 @@
 const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
-    "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
+    "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
     "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "ref_soft_focus_dream", grain: [1, 0], photons: 140, share: 0.85 },
@@ -211,9 +211,10 @@ const OPT = (() => {
       // background dark, and for the focus to hold the middle and let the rest go soft.
       const real = typeof DEPTH !== "undefined" && DEPTH.tex;
       const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); o=vec4(vec3(1.-.85*smoothstep(.2,.7,length(p))),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
-      if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e=texture(uA,vUv).rgb*uAmb; float v=texture(uD,vUv).r;
+      if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,vUv).r;
           float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08);        // surface colour, from what the ambient light shows
-          o=vec4(e+alb*uFp/(dist*dist)*vec3(.95,.98,1.04),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
+          float surf=1.-smoothstep(.45,.9,dot(e0,vec3(.3,.59,.11)));   // sky, lamps and screens give off light: they bounce no flash back
+          o=vec4(e+alb*surf*uFp/(dist*dist)*vec3(.95,.98,1.04),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
       if (D && C.dof > 0) {
         const rmax = C.dof * 34 * sc * k, fAt = !real ? 1 : C.focusAt >= 0 ? C.focusAt : (DEPTH.at(.5, .5) ?? .6);   // focus -1 = auto: whatever is in the centre
         const bl = E.run(`uniform sampler2D uD; uniform float uR,uF; void main(){ float c=clamp(abs(texture(uD,vUv).r-uF)*2.2,0.,1.); vec3 acc=vec3(0); float ws=0.;
@@ -352,7 +353,7 @@ const OPT = (() => {
       const yb = E.blur(y, 1.2 * sc); y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; o=vec4(a+(a-texture(uBl,vUv).rgb)*.7,1.); }`, { uA: y, uBl: yb });
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
-      const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-2.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
+      const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-5.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
       const bl = E.blur(L, 3 * sc, null, .5);   // only used to find overexposed areas: half size is plenty
       y = E.run(ENC + `uniform sampler2D uCol,uBl; uniform float uSm; void main(){ vec3 e=texture(uA,vUv).rgb*1.35;
           float over=max(dot(texture(uBl,vUv).rgb,vec3(.3,.59,.11))-1.5,0.);

@@ -263,7 +263,11 @@ function setAuto(on) {
   // real brightness; optics.js lifts the picture back by the same amount
   // the software meter (meter.js) sets the final exposure from what the picture really looks like, so this only matters
   // for how much highlight the sensor keeps; if the phone ignores it, the meter still lands on the right brightness
-  const room = S.kit && S.kit.hdr > 0 && c.exposureCompensation ? Math.max(c.exposureCompensation.min, -1) : 0;
+  // headroom is OFF: it assumed the phone delivers linear light, but the phone's processing lifts the shadows of a darker
+  // exposure to keep them visible, so doubling the light back gave grey blacks and a milky picture (measured: every look's
+  // blacks 5-18 L* above the same look on a normally exposed frame). Lamps and glints still get their energy back from the
+  // isolated-clipped-spot recovery in optics.js, which needs no darker exposure.
+  const room = 0;
   METER.hw = !!(c.exposureCompensation && (c.exposureMode || []).includes("continuous")); METER.room = METER.hw ? room : 0; METER.cmp = c.exposureCompensation;
   if (c.exposureCompensation) a.exposureCompensation = Math.max(c.exposureCompensation.min, Math.min(c.exposureCompensation.max, room + METER.ev));
   METER.evSoft = c.exposureCompensation ? METER.ev - (a.exposureCompensation - room) : METER.ev;
