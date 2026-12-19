@@ -20,9 +20,9 @@ const OPT = (() => {
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
     "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, 0], photons: 110, share: 0.8, shutter: .45, flash: .3 },
     // the blue hand: lens far out of focus, ~5 photons per pixel caught (fitted to the ref's noise), channels partly sharing photons
-    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_photon_hand", ev: -.3, grain: [1.1, .2], gmid: 1, gcol: .3, photons: 0 },
+    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_photon_hand", ev: -.3, grain: [1.3, .2], gmid: 1, gcol: .3, photons: 0 },
     // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
-    "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .3, hdr: 4, glare: .35, halo: .2, star: null, sensor: "film", lut: "ref_photon_ghost", grain: [1.3, .44], gmid: 1, gblk: .05, gsteep: 1.8, photons: 0, mono: true, shutter: .3 },
+    "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .3, hdr: 4, glare: .35, halo: .2, star: null, sensor: "film", lut: "ref_photon_ghost", grain: [3.2, .4], gmid: 1, gblk: .05, gsteep: 1.8, photons: 0, mono: true, shutter: .3 },
     // the LOL / iris pictures: a photo of a screen, RGB subpixels beating against the camera's own pixel grid
     "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", pitch: 9, screenBlur: .9, screenSub: .3, grain: [.45, 0], photons: 48, share: 0.6 },
     // the wet hair / lake refs: the sun's reflection on water is thousands of tiny, extremely bright points; with real
