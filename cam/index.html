@@ -126,9 +126,10 @@ function filter(src, w, h, t) {
 }
 
 // output size: the camera's aspect, long side from the quality setting (preview and video use the same)
-function outSize() {
+// preview runs at ~1080 on the long side (smooth); recording renders at the chosen quality
+function outSize(full) {
   const vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
-  const long = { 720: 1280, 1080: 1920, 2160: 3840 }[S.q], k = Math.min(1, long / Math.max(vw, vh));
+  const long = full || rec ? { 720: 1280, 1080: 1920, 2160: 3840 }[S.q] : Math.min(1080, { 720: 1280, 1080: 1920, 2160: 3840 }[S.q]), k = Math.min(1, long / Math.max(vw, vh));
   return [Math.round(vw * k / 2) * 2, Math.round(vh * k / 2) * 2];
 }
 
@@ -149,9 +150,11 @@ async function startCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   const v = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: S.fps } };
   if (S.deviceId) v.deviceId = { exact: S.deviceId }; else v.facingMode = S.facing;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: true }); }
-  catch (e) { delete v.deviceId; v.facingMode = S.facing; S.deviceId = ""; stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: true }).catch(() => navigator.mediaDevices.getUserMedia({ video: v })); }
-  track = stream.getVideoTracks()[0]; audioTrack = stream.getAudioTracks()[0] || null;
+  // camera only: the microphone is opened just while a video records, so other apps keep it the rest of the time
+  if (S.q !== 2160) { v.width = { ideal: 1920 }; v.height = { ideal: 1080 }; }
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: v }); }
+  catch (e) { delete v.deviceId; v.facingMode = S.facing; S.deviceId = ""; stream = await navigator.mediaDevices.getUserMedia({ video: v }); }
+  track = stream.getVideoTracks()[0];
   const set = track.getSettings(); if (set.facingMode) S.facing = set.facingMode;
   cv.classList.toggle("mirror", S.facing === "user");
   video.srcObject = stream; await video.play();
@@ -317,7 +320,7 @@ $("amount").value = S.amount; $("amount").oninput = e => { S.amount = +e.target.
 function setMode(m) { S.mode = m; save(); $("mPhoto").classList.toggle("on", m === "photo"); $("mVideo").classList.toggle("on", m === "video"); $("shoot").classList.toggle("video", m === "video"); }
 $("mPhoto").onclick = () => !rec && setMode("photo"); $("mVideo").onclick = () => !rec && setMode("video");
 function setQ(q) { S.q = q; save(); [["q720", 720], ["q1080", 1080], ["q4k", 2160]].forEach(([id, v]) => $(id).classList.toggle("on", v === q)); }
-$("q720").onclick = () => !rec && setQ(720); $("q1080").onclick = () => !rec && setQ(1080); $("q4k").onclick = () => !rec && setQ(2160);
+$("q720").onclick = () => !rec && (setQ(720), startCamera()); $("q1080").onclick = () => !rec && (setQ(1080), startCamera()); $("q4k").onclick = () => !rec && (setQ(2160), startCamera());
 
 function keep(blob, name) {
   last = { blob, name }; autoSave(blob, name);
@@ -353,19 +356,20 @@ async function takePhoto() {
   keep(blob, `symbioze-${stamp()}.jpg`); msg(S.autosave ? `Saved ${w}x${h} to Gallery` : `Photo ${w}x${h}. Tap Save`);
 }
 
-function startRec() {
+async function startRec() {
+  try { const a = await navigator.mediaDevices.getUserMedia({ audio: true }); audioTrack = a.getAudioTracks()[0]; } catch (e) { audioTrack = null; }
   const types = ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
   const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!type) return msg("Recording not supported in this browser");
   const out = cv.captureStream(S.fps); if (audioTrack) out.addTrack(audioTrack);
-  const [w, h] = outSize(), bits = Math.round(w * h * S.fps * 0.25);
+  const [w, h] = outSize(true), bits = Math.round(w * h * S.fps * 0.25);
   const chunks = []; rec = new MediaRecorder(out, { mimeType: type, videoBitsPerSecond: bits, audioBitsPerSecond: 160000 });
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   rec.onstop = () => { const blob = new Blob(chunks, { type: type.split(";")[0] }); keep(blob, `symbioze-${stamp()}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`); msg(S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save"); };
   rec.start(1000); recStart = performance.now();
   $("shoot").classList.add("rec"); $("recTime").style.display = "";
 }
-function stopRec() { rec.stop(); rec = null; $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
+function stopRec() { rec.stop(); rec = null; if (audioTrack) { audioTrack.stop(); audioTrack = null; } $("shoot").classList.remove("rec"); $("recTime").style.display = "none"; }
 
 $("autoBtn").onclick = () => { S.autosave = !S.autosave; save(); $("autoBtn").classList.toggle("on", S.autosave); msg(S.autosave ? "Every shot saves to Gallery (Download album)" : "Auto-save off: use Save"); };
 $("importBtn").onclick = () => !rec && $("importFile").click();

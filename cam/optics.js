@@ -12,7 +12,7 @@ const OPT = (() => {
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1.3, .028] },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1.8, .03] },
     "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "film_warm", grain: [1.2, .018] },
-    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", 1.6, 170], sensor: "film", lut: "film_warm", grain: [1.3, .02] },
+    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], sensor: "film", lut: "film_warm", grain: [1.3, .02] },
     // from his refs: sunlit film scans (sprinklers, field, wet hair), saturated, warm highlights, teal shadows
     "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1.5, .03] },
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
@@ -46,18 +46,30 @@ const OPT = (() => {
   function preload(E) { for (const n of ["star6", "star8", "cross4", "film_warm", "film_faded", "film_vivid"]) load(E, n); }
 
   // find the brightest small point lights on a tiny copy (read back every few frames, so the GPU never waits each frame)
+  // point lights: on a small copy, a pixel is a light if it is a local maximum, clearly brighter than the ring around it
+  // (a lamp, a glint), and small (a few pixels): a bright wall or window is large and flat, so it never sparkles.
   function findPeaks(E, small) {
     const gl = E.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, small.fb);
     const w = small.w, h = small.h, buf = new Float32Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, buf);
     const L = new Float32Array(w * h); for (let i = 0; i < w * h; i++) L[i] = buf[i * 4];
     const out = [];
-    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
-      const v = L[y * w + x]; if (v < .86) continue;
-      let isMax = true, patch = 0;
-      for (let j = -2; j <= 2 && isMax; j++) for (let i = -2; i <= 2; i++) { const u = L[(y + j) * w + x + i]; if (u > v) { isMax = false; break; } patch += Math.max(0, (u - .86) / .14); }
-      if (isMax && patch < 14) out.push([(x + .5) / w, (y + .5) / h, patch]);   // big bright areas (walls, windows) don't sparkle
+    for (let y = 5; y < h - 5; y++) for (let x = 5; x < w - 5; x++) {
+      const v = L[y * w + x]; if (v < .8) continue;
+      let isMax = true, patch = 0, ring = 0, rn = 0;
+      for (let j = -5; j <= 5 && isMax; j++) for (let i = -5; i <= 5; i++) {
+        const u = L[(y + j) * w + x + i], r = Math.max(Math.abs(i), Math.abs(j));
+        if (r <= 1 && u > v) { isMax = false; break; }
+        if (r <= 2 && u > .8) patch++;
+        if (r >= 4) { ring += u; rn++; }
+      }
+      if (!isMax) continue;
+      const lin = u => Math.pow(Math.max(u, 0), 2.2), ratio = lin(v) / (lin(ring / rn) + .02), contrast = Math.min(1, (ratio - 2.6) / 6);
+      if (ratio > 2.6 && patch <= 10) out.push([(x + .5) / w, (y + .5) / h, contrast * contrast * (.4 + .6 * Math.min(1, patch / 4))]);
     }
-    out.sort((a, b) => b[2] - a[2]); return out.slice(0, 14);
+    out.sort((a, b) => b[2] - a[2]);
+    const keep = [];   // one star per light: drop peaks right next to a stronger one
+    for (const p of out) { if (keep.every(q => Math.hypot((p[0] - q[0]) * w, (p[1] - q[1]) * h) > 6)) keep.push(p); if (keep.length >= 8) break; }
+    return keep;
   }
 
   // flat controls: one per physical stage, so any combination can be built and saved
@@ -109,22 +121,29 @@ const OPT = (() => {
           vec3 ha=texture(uH1,vUv).rgb*.6+texture(uH2,vUv).rgb*.4; e=mix(e,ha*1.05,uHa); o=vec4(e,1.); }`,
         { uA: L, uG1: g1, uG2: g2, uG3: g3, uH1: h1, uH2: h2, uGl: C.glare * k, uHa: C.halo * k });
     }
-    // 5. aperture diffraction: the blade shape's star, placed on the brightest small lights only
-    if (C.star && tex[C.star[0]] && C.star[1] > 0) {
-      if (!pk || frameN % 3 === 0) {
-        const small = E.run(`void main(){ vec3 s=texture(uA,vUv).rgb; o=vec4(dot(s,vec3(.3,.59,.11)),0,0,1); }`, { uA: x }, "tmp", 96 / E.w);
-        peaks = findPeaks(E, small); pk = true;
+    // 5. aperture diffraction, as a real convolution: every pixel's light energy spreads along the spike directions set by the
+    //    blade count, falling off like the real pattern (~1/distance) and spreading wider for red than blue. No sprites: a
+    //    lamp makes long bright spikes in its own colour, a dim glint short faint ones, a long bright edge a smear of streaks.
+    if (C.star && C.star[1] > 0) {
+      const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = .5;
+      const clip = E.blur(E.run(`void main(){ o=vec4(vec3(step(1.3,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: L }, "tmp", .25), 36 * sc, null, .25);
+      const H = E.run(`uniform sampler2D uClip; uniform float uThr; void main(){ float area=texture(uClip,vUv).r; vec3 e=texture(uA,vUv).rgb; float l=dot(e,vec3(.3,.59,.11)); float x=max(l-uThr,0.)*clamp(1.-(area-.12)*3.,0.,1.); o=vec4(e/max(l,1e-3)*x*x/(1.+x*.05),1.); }`, { uA: L, uClip: clip, uThr: 1.4 }, "tmp", q);   // only real light sources (recovered energy above white) radiate
+      const len = C.star[2] / 1080 * E.h * q;   // spike length in quarter-res texels
+      let sum = null;
+      for (let d = 0; d < dirs; d++) {
+        const ang = d * Math.PI / dirs + .35, dir = [Math.cos(ang), Math.sin(ang)];
+        let st = H, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
+        for (const step of [1, 3, 9, 27, 81]) {    // 4 passes of 7 taps: one streak of ~±80 texels, falloff built up pass by pass
+          if (step * 3 > len * 1.5) break;
+          st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
+              for(int i=-3;i<=3;i++){ float fi=float(i); float w=1./(1.+abs(fi)*1.6);
+                vec2 o2=uD*fi*uS/uRes; acc.r+=texture(uA,vUv+o2*1.1).r*w; acc.g+=texture(uA,vUv+o2).g*w; acc.b+=texture(uA,vUv+o2*.88).b*w; ws+=w; }
+              o=vec4(acc/ws,1.); }`, { uA: st, uD: dir, uS: step }, "tmp", q);
+          line = line ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: line, uB: st }, "tmp", q) : st;
+        }
+        sum = sum ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: sum, uB: line }, "tmp", q) : line;
       }
-      if (peaks.length) {
-        const P = new Float32Array(14 * 3); const area = (E.w / 96) ** 2;   // the peak finder runs on a 96 px copy: scale each light's patch back to full-size pixels
-        peaks.forEach((p, i) => { P[i * 3] = p[0]; P[i * 3 + 1] = p[1]; P[i * 3 + 2] = Math.pow(p[2] * area, 1.3); });
-        L = E.run(`uniform sampler2D uStar; uniform float uPk[42]; uniform float uN,uSz,uStr,uCore; void main(){ vec3 e=texture(uA,vUv).rgb;
-            vec2 a=vec2(uRes.x/uRes.y,1.); vec3 s=vec3(0);
-            for(int i=0;i<14;i++){ if(float(i)>=uN) break; vec2 p=vec2(uPk[i*3],uPk[i*3+1]); vec2 d=(vUv-p)*a*uRes.y/uSz;
-              if(abs(d.x)<1.&&abs(d.y)<1.){ vec3 k=texture(uStar,d*.5+.5).rgb; s+=k*k*uPk[i*3+2]*uStr; }
-              float r=length((vUv-p)*a*uRes.y)*1080./uRes.y; s+=exp(-r*r/(2.*2.2*2.2))*uPk[i*3+2]*uCore; }   // the saturated white centre
-            o=vec4(e+s,1.); }`, { uA: L, uStar: tex[C.star[0]].t, uPk: P, uN: peaks.length, uSz: C.star[2] * sc * 1.6, uStr: C.star[1] * k * .03, uCore: C.star[1] * k * .46 });
-      }
+      L = E.run(`uniform sampler2D uSt; uniform float uStr; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uSt,vUv).rgb*uStr,1.); }`, { uA: L, uSt: sum, uStr: C.star[1] * k * .35 });
     }
     // 6. sensor / film
     let y;
@@ -136,6 +155,7 @@ const OPT = (() => {
       // 3. the phone sensor is a Bayer mosaic: each sensor pixel sees only red, green OR blue light, averaged over its area;
       // 4. the phone demosaics. Moiré is not drawn: it appears where the screen grid and the Bayer grid beat against each other.
       const pitch = (C.pitch || 5) * (E.h / 1080), rot = (C.rot ?? 1.2) * Math.PI / 180, tilt = C.tilt ?? .12;
+      const ss = Math.min(1, 1100 / Math.max(E.w, E.h)), pitchS = (C.pitch || 5) * 1.0;
       const mos = E.run(`uniform float uPi,uRot,uTilt,uT,uFoc;
         vec3 screenAt(vec2 px){                                   // light leaving the screen at screen-space position px (in screen pixels)
           vec2 cell=floor(px), f=fract(px); vec2 uv=(cell+.5)*uPi/uRes;  // which screen pixel, and the image value it shows
@@ -152,13 +172,13 @@ const OPT = (() => {
           float band=1.-.25*exp(-pow((fract(gl_FragCoord.y/uRes.y*.7-uT*.3)-.5)*9.,2.));   // rolling refresh band (shutter vs refresh)
           acc*=band;
           ivec2 b=ivec2(gl_FragCoord.xy)%2; float v= b.x==0&&b.y==0 ? acc.r : (b.x==1&&b.y==1 ? acc.b : acc.g);   // Bayer RGGB: one colour per sensor pixel
-          o=vec4(v,v,v,1.); }`, { uA: L, uPi: pitch, uRot: rot, uTilt: tilt, uT: t, uFoc: C.screenBlur ?? .3 });
+          o=vec4(v,v,v,1.); }`, { uA: L, uPi: pitchS, uRot: rot, uTilt: tilt, uT: t, uFoc: C.screenBlur ?? .3 }, "tmp", ss);
       // demosaic (bilinear, like a cheap phone pipeline), then the phone's tone curve and sharpening
       y = E.run(`float m(ivec2 p){ return texelFetch(uA,clamp(p,ivec2(0),ivec2(uRes)-1),0).r; }
         void main(){ ivec2 p=ivec2(gl_FragCoord.xy); ivec2 b=p%2; float c=m(p), n=(m(p+ivec2(0,1))+m(p-ivec2(0,1))+m(p+ivec2(1,0))+m(p-ivec2(1,0)))*.25,
           d=(m(p+ivec2(1,1))+m(p-ivec2(1,1))+m(p+ivec2(1,-1))+m(p-ivec2(1,-1)))*.25, h=(m(p+ivec2(1,0))+m(p-ivec2(1,0)))*.5, v=(m(p+ivec2(0,1))+m(p-ivec2(0,1)))*.5;
           vec3 rgb; if(b.x==0&&b.y==0) rgb=vec3(c,n,d); else if(b.x==1&&b.y==1) rgb=vec3(d,n,c); else if(b.y==0) rgb=vec3(h,c,v); else rgb=vec3(v,c,h);
-          rgb=rgb*vec3(.92,1.,1.12); o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: mos });
+          rgb=rgb*vec3(.92,1.,1.12); o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: mos }, "tmp", ss);
       const yb = E.blur(y, 1.2 * sc); y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; o=vec4(a+(a-texture(uBl,vUv).rgb)*.7,1.); }`, { uA: y, uBl: yb });
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
