@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { lut: "ref_c03", fish: .914, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 30, glare: .15, halo: .08, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { lut: "ref_c03", fish: .914, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 8, glare: .12, halo: .05, star: null, sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
@@ -203,7 +203,9 @@ const OPT = (() => {
           a=mix(a,texture(uB2,cc*.5+.5).rgb,clamp(r2*.9*uK,0.,1.));
           vec3 s=a*clamp(1.-.5*uVig*pow(r2,1.2),0.,1.);
           if(uFish>0.) s*=smoothstep(1.02,.99,max(abs(cc.x),abs(cc.y)));   // past the phone's own field of view: nothing (dark, like the lens edge)
-          vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b))*uGain;
+          vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b));
+          float mxl=max(l.r,max(l.g,l.b)); if(mxl>1.){ float lm=dot(l,vec3(.3,.59,.11)); l=lm+(l-lm)/mxl; }   // a channel past white: its true value is unknown, so it may not invent hue (bright skin went red when darkened)
+          l*=uGain;
           float cl=smoothstep(.97,.995,max(s.r,max(s.g,s.b))), small=1.-smoothstep(.02,.12,texture(uAr,vUv).r);   // isolated spots only: a screen full of white text is not a lamp
           o=vec4(l*(1.+cl*(uHdr*small*small*small+.3)),1.); }`,
       { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
@@ -246,9 +248,10 @@ const OPT = (() => {
       const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); float sub=1.-.6*smoothstep(.15,.75,length(p)); float ground=clamp(1.08-vUv.y*1.15,0.,1.);   // subject bump + ground plane: bottom near, top far (sky)
           o=vec4(vec3(max(sub*mix(.55,1.,ground),ground)),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
       if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,vUv).r;
-          float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08); alb=mix(vec3(dot(alb,vec3(.3,.59,.11))),alb,.6);   // surface colour, from what the ambient light shows (dark colours are uncertain: held back)
+          float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08); alb=mix(vec3(dot(alb,vec3(.3,.59,.11))),alb,.6); alb=alb/max(1.,max(alb.r,max(alb.g,alb.b)));   // a surface reflects at most all the light in each colour   // surface colour, from what the ambient light shows (dark colours are uncertain: held back)
           float surf=1.-smoothstep(.45,.9,dot(e0,vec3(.3,.59,.11)));   // sky, lamps and screens give off light: they bounce no flash back
-          o=vec4(e+alb*surf*uFp/(dist*dist)*vec3(.95,.98,1.04),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
+          vec3 f=e+alb*surf*uFp/(dist*dist)*vec3(.95,.98,1.04); float lf=dot(f,vec3(.3,.59,.11));   // flash-blown skin goes toward white, as on film
+          float mx=max(f.r,max(f.g,f.b)); o=vec4(mix(f,vec3(lf*1.15),smoothstep(.55,1.5,mx)),1.); }`, { uA: L, uD: D, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
       if (D && C.dof > 0) {
         const rmax = C.dof * 34 * sc * k, fAt = !real ? 1 : C.focusAt >= 0 ? C.focusAt : (DEPTH.at(.5, .5) ?? .6);   // focus -1 = auto: whatever is in the centre
         const bl = E.run(`uniform sampler2D uD; uniform float uR,uF; void main(){ float c=clamp(abs(texture(uD,vUv).r-uF)*2.2,0.,1.); vec3 acc=vec3(0); float ws=0.;
