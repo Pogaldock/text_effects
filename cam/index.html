@@ -207,7 +207,9 @@ function loop() {
       // budget ~12 ms of the 33 ms frame: the rest of the phone (screen, interface) needs the graphics chip too. Hotter phone, smaller preview.
       const cap = hot >= 3 ? 640 : hot >= 2 ? 900 : 1280;
       if (PREV.long > cap) PREV.long = cap;
-      if (!rec && ms > 13 && PREV.long > 480) PREV.long -= 20; else if (!rec && ms && ms < 9 && PREV.long < cap) PREV.long += 10; }
+      // change size rarely and in big steps: every new size means new GPU buffers in the app
+      const nt = performance.now(); if (!rec && nt - (PREV.nt || 0) > 2000) {
+        if (ms > 13 && PREV.long > 480) { PREV.long -= 160; PREV.nt = nt; } else if (ms && ms < 8 && PREV.long < cap) { PREV.long += 80; PREV.nt = nt; } } }
     else if (!rec) { E.gl.finish && 0; const dt = performance.now() - (PREV.last || t0); PREV.last = performance.now(); PREV.ft = PREV.ft * .9 + dt * .1;
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;

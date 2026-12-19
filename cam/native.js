@@ -52,7 +52,7 @@ class RecEngine {
   dataTex(name, w, h, arr) { this.datas[name] = { w, h, v: Array.from(arr), sent: false }; return { k: "d:" + name }; }
   snap(r) { this.cmds.push({ snap: r.k }); }      // copy the camera frame into a persistent target (double exposure)
   freeAll() { this.pool.forEach(r => r.busy = false); }
-  dropPool() { this.freeAll(); }                 // sizes are part of the ids' table: nothing to delete here
+  dropPool() { this.pool = []; }                 // new size: ids restart at t0, the app resizes or frees its copies
   params() {}
   blur(src, radius, dir = null, scale = 1) {     // identical to Engine.blur
     if (radius <= 0.01) return src;
