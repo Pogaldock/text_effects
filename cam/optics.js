@@ -7,23 +7,26 @@
 "use strict";
 const OPT = (() => {
   const CAMS = {
-    "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1.6, .035], leak: .25 },
-    "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [1, .018], smear: 1 },
-    "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1.3, .028] },
-    "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1.8, .03] },
-    "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "film_warm", grain: [1.2, .018] },
-    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], sensor: "film", lut: "film_warm", grain: [1.3, .02] },
+    "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 22, share: 0.75, leak: .25 },
+    "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [1, 0], photons: 36, share: 0.25, smear: 1 },
+    "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 30, share: 0.8 },
+    "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1, 0], photons: 20, share: 0.8 },
+    "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.85 },
+    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.85 },
     // from his refs: sunlit film scans (sprinklers, field, wet hair), saturated, warm highlights, teal shadows
-    "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1.5, .03] },
+    "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 28, share: 0.8 },
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
-    "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1.5, .03], shutter: .45, flash: .3 },
+    "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 28, share: 0.8, shutter: .45, flash: .3 },
     // the blue hand: lens far out of focus, ~5 photons per pixel caught (fitted to the ref's noise), channels partly sharing photons
     "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, ev: -.6, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 5, share: .8 },
     // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
     "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .15, ev: -1.6, hdr: 4, glare: .2, halo: .1, star: null, sensor: "film", lut: null, grain: [1, 0], photons: 5, share: 1, mono: true, shutter: .3 },
     // the LOL / iris pictures: a photo of a screen, RGB subpixels beating against the camera's own pixel grid
-    "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [1, .02] },
-    "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1.4, .02] },
+    "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [1, 0], photons: 48, share: 0.6 },
+    // the wet hair / lake refs: the sun's reflection on water is thousands of tiny, extremely bright points; with real
+    // light energy each one blooms through the slightly defocused lens into a disc and throws short diffraction spikes
+    "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 30, share: .8 },
+    "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 14, share: 0.8 },
   };
   const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
   // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
