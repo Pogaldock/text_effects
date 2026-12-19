@@ -349,15 +349,16 @@ const OPT = (() => {
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
       const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-2.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
-      const bl = E.blur(L, 3 * sc);
+      const bl = E.blur(L, 3 * sc, null, .5);   // only used to find overexposed areas: half size is plenty
       y = E.run(ENC + `uniform sampler2D uCol,uBl; uniform float uSm; void main(){ vec3 e=texture(uA,vUv).rgb*1.35;
           float over=max(dot(texture(uBl,vUv).rgb,vec3(.3,.59,.11))-1.5,0.);
           e+=texture(uCol,vec2(vUv.x,.5)).r*uSm*9.*vec3(1.,.9,.9)+over*1.2+over*vec3(.7,0.,1.)*.5;
           e*=vec3(.93,1.,1.06); vec3 s=enc(clamp(e,0.,1.)); o=vec4(s,1.); }`, { uA: L, uCol: col, uBl: bl, uSm: (C.smear || 1) * k, uInv: curveInv(E), uCmax: CMAX });
-      const yb = E.blur(y, 1.5 * sc);   // in-camera sharpening (the white halos of early digicams) + chroma at half resolution
-      y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; vec3 b=texture(uBl,vUv).rgb; vec3 s=a+(a-b)*.9;
+      // in-camera sharpening (the white halos of early digicams), the blur read directly from 4 neighbours, + chroma at half resolution
+      y = E.run(`uniform float uR; void main(){ vec3 a=texture(uA,vUv).rgb; vec2 d=vec2(uR)/uRes;
+          vec3 b=(texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
-          o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uBl: yb });
+          o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
     } else {
       const lut = tex[C.lut];
       y = E.run(LIGHT + ENC + `uniform sampler2D uLut; uniform float uHasLut,uLeak;
