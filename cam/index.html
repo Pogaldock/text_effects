@@ -150,6 +150,10 @@ function filter(src, w, h, t, k = 1) {
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, cr = cropRect(sw, sh);
   let res = E.run(`uniform vec4 uCr; void main(){ vec4 c=texture(uA,uCr.xy+vUv*uCr.zw); o=vec4(c.rgb,1.); }`, { uA: tex, uCr: cr });
+  // double exposure: the stored first frame and this one add up as light on the same "film" (each a bit under, like
+  // shooting two exposures on one frame without winding on)
+  if (DX.tex && !importing) res = E.run(`uniform sampler2D uD; uniform vec4 uCr; uniform float uW; void main(){ vec3 a=texture(uA,vUv).rgb, b=texture(uD,uCr.xy+vUv*uCr.zw).rgb;
+      o=vec4(pow(pow(a,vec3(2.2))*uW+pow(b,vec3(2.2))*uW,vec3(1./2.2)),1.); }`, { uA: res, uD: DX.tex, uCr: cr, uW: .62 });
   // exposure: measured on the raw frame, applied as a gain on linear light inside the camera model (imports keep their own exposure)
   if (src === video && !importing) METER.sample(E, res);
   OPT.gain = importing ? 1 : METER.update();
@@ -405,7 +409,7 @@ cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; if (
     clearTimeout(ind.t); ind.t = setTimeout(() => ind.style.opacity = 0, 1200); } });
 // swipe left / right: the next / previous look (like changing filters in a phone camera)
 function stepLook(dir) { const L = [...Object.keys(S.mine || {}), ...Object.keys(OPT.CAMS)], i = L.indexOf(S.preset), n = L[(i + dir + L.length) % L.length];
-  S.preset = n; KIT.load(n); if (S.auto !== false) setAuto(true); save(); renderPresets(); msg(n, 1200); }
+  S.preset = n; clearDX(); KIT.load(n); if (S.auto !== false) setAuto(true); save(); renderPresets(); msg(n, 1200); }
 const ptUp = e => { if (axis === "x" && !pinch && PT.size === 1 && Math.abs(e.clientX - x0) > 50) stepLook(e.clientX < x0 ? 1 : -1); clearTimeout(pressTimer); if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
 cv.addEventListener("pointerup", ptUp); cv.addEventListener("pointercancel", ptUp);
 cv.onclick = e => {
@@ -452,7 +456,7 @@ function renderKit() {
 $("kitBtn").onclick = () => { const p = $("kit"), on = p.style.display === "none"; p.style.display = on ? "" : "none"; $("kitBtn").classList.toggle("on", on); renderKit(); };
 function renderPresets() {
   $("presets").innerHTML = [...Object.keys(S.mine || {}), ...(Object.keys(S.mine || {}).length ? ["|"] : []), ...Object.keys(OPT.CAMS)].map(k => k === "|" ? `<span style="flex:none;width:1px;background:#fff4;margin:0 4px"></span>` : `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
-  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; KIT.load(S.preset); if (S.auto !== false) setAuto(true); save(); renderPresets(); });
+  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; clearDX(); KIT.load(S.preset); if (S.auto !== false) setAuto(true); save(); renderPresets(); });
   $("lookName").textContent = S.preset;
   const on = $("presets").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
@@ -485,7 +489,16 @@ function toCanvas(src, w, h) { const c = document.createElement("canvas"); c.wid
 function autoSave(blob, name) { if (!S.autosave) return; const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
 
+const DX = { tex: null };
+function clearDX() { if (DX.tex) E.gl.deleteTexture(DX.tex); DX.tex = null; }
 async function takePhoto() {
+  const kit = KIT.current();
+  if (kit && kit.multi && !DX.tex) {   // first exposure: keep this frame (upright, via a canvas) and keep shooting over it
+    const bm = await createImageBitmap(video), c = toCanvas(bm, bm.width, bm.height), gl = E.gl;
+    DX.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, DX.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
+    msg("First exposure on the film. Frame the second and shoot", 3500); return;
+  }
   // the photo is exactly the frame on screen (same lens, zoom and format), rendered at the full stream resolution:
   // the sensor's own photo mode uses a different, wider crop and ignores the zoom, so it never matched the preview
   const src = await createImageBitmap(video);
@@ -494,6 +507,7 @@ async function takePhoto() {
   filter(src, w, h, performance.now() / 1000);
   const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .95));
   const [pw, ph] = outSize(); filter(video, pw, ph, performance.now() / 1000);
+  clearDX();
   keep(blob, `symbioze-${stamp()}.jpg`); msg(S.autosave ? `Saved ${w}x${h} to Gallery` : `Photo ${w}x${h}. Tap Save`);
 }
 
