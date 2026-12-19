@@ -206,6 +206,7 @@ function loop() {
     if (NATIVE) { const ms = NATIVE.stats.ms || 0, hot = NATIVE.stats.thermal || 0;   // the app's GPU time per frame: keep the preview light
       // budget ~12 ms of the 33 ms frame: the rest of the phone (screen, interface) needs the graphics chip too. Hotter phone, smaller preview.
       const cap = hot >= 3 ? 640 : hot >= 2 ? 900 : 1280;
+      if (hot >= 4 && !loop.hotMsg) { loop.hotMsg = 1; msg("Phone too hot: effects paused until it cools", 6000); } else if (hot < 4 && loop.hotMsg) { loop.hotMsg = 0; msg("Effects back on", 2000); }
       if (PREV.long > cap) PREV.long = cap;
       // change size rarely and in big steps: every new size means new GPU buffers in the app
       const nt = performance.now(); if (!rec && nt - (PREV.nt || 0) > 2000) {

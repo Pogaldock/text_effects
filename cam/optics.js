@@ -119,10 +119,12 @@ const OPT = (() => {
   function hairs(seed, amt) {
     if (hairCache.seed === seed && hairCache.amt === amt) return hairCache;
     let st = seed * 9301 + 49297; const rnd = () => (st = (st * 9301 + 49297) % 233280) / 233280, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());
-    const data = new Float32Array(72 * 4).fill(-1); let n = 0; const count = Math.floor(rnd() * 3.99 * amt);
+    const data = new Float32Array(72 * 4).fill(-1); let n = 0;
+    // most of the time the gate is clean; now and then one hair, rarely two (real projected film, not a hairball)
+    const u = rnd(), count = u < 1 - .4 * amt ? 0 : u < 1 - .08 * amt ? 1 : 2;
     for (let h = 0; h < count && n < 70; h++) {
       const steps = Math.min(70 - n - 1, 20 + Math.floor(rnd() * 6)), ds = (.15 + rnd() * .5) / steps, lp = .05 + rnd() * rnd() * 2.5;   // length, persistence
-      let x = rnd() * 1.6, y = rnd(), a = rnd() * 6.2832, kap = gauss() * 2, th = .7 + rnd() * 1.4, op = .55 + rnd() * .45;
+      let x = rnd() * 1.6, y = rnd(), a = rnd() * 6.2832, kap = gauss() * 2, th = .7 + rnd() * 1.4, op = .35 + rnd() * .35;
       for (let i = 0; i <= steps; i++) {
         const ends = Math.min(1, Math.min(i, steps - i) / 2 + .3);
         data.set([x, y, th, i === steps ? -1 : op * ends], n * 4); n++;
@@ -341,7 +343,7 @@ const OPT = (() => {
           for(int i=0;i<72;i++){ if(float(i)>=uN) break; vec4 sg=uH[i]; if(sg.w<0.) continue;
             vec2 a=sg.xy, b2=uH[i+1].xy; float th=sg.z*sc; float dd=seg(p,a,b2)*uRes.y; white=max(white,exp(-dd*dd/(th*th))*sg.w); }
           // a long scratch along the film travel on some frames, jittering sideways, broken where the emulsion held
-          if(h1(uDs*.7)<.2*uS){ float x0=h1(uDs*1.3)*uRes.x; float dd=abs(px.x-x0-sin(px.y*.01+uDs)*3.*sc); white=max(white,exp(-dd*dd/(.8*sc*sc))*.6*smoothstep(.2,.6,h2(vec2(floor(px.y/(37.*sc)),uDs)))); }
+          if(h1(uDs*.7)<.04*uS){ float x0=h1(uDs*1.3)*uRes.x; float dd=abs(px.x-x0-sin(px.y*.01+uDs)*3.*sc); white=max(white,exp(-dd*dd/(.8*sc*sc))*.35*smoothstep(.2,.6,h2(vec2(floor(px.y/(37.*sc)),uDs)))); }
           c=c+(vec3(.95,.97,1.)-c)*white*.85*uS; c*=1.-dark*.75*uS;
           o=vec4(c,1.); }`, { uA: y, uS: Math.min(1, C.scratch * k), uDs: ds + 1, uH: H.data, uN: H.n });
     }
