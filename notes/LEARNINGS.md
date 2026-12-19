@@ -241,3 +241,8 @@ Read this before every GIF. Add a line every time a check shows my first reading
   demod = dphi[n] + arg(z[n] * conj(z[n-1])) needs only neighbouring samples (no running phase sum) -> parallel.
 - Breakup timing from 6 recordings: 0-17 bursts/min, mostly 0.05-0.35 s, some 0.6-3.6 s, flicker frame to frame, 0-11% of time.
 - Test tools: /tmp/nm.py-style metrics; cnrFix / yc kit keys exist for tests only.
+
+## Colour tables load late on the phone (Dec 2026)
+- The app downloads each look's colour table on first use; until it lands the colour stage outputs black. Shortening the test-run pauses exposed it (Photon looks came out black).
+- Fix: the app now uses its saved copy straight away, and the test run touches every look before shooting. Rule: any change to timing between switching a look and capturing must be checked on the phone, not only in the browser tests, which load tables synchronously.
+- Grain: never use the engine's shared `hash()` for grain; it repeats on integer pixel positions (~43 px grid). Use the integer hash `gh()` in the final pass.
