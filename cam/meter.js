@@ -66,7 +66,15 @@ const METER = (() => {
   // the gain for this frame (smoothed). Target: the metered average lands on mid grey (0.16 linear) shifted by the EV dial.
   function update() {
     const now = performance.now(), dt = Math.min(.1, (now - (lastT || now)) / 1000); lastT = now;
-    if (!M.stats || M.lock) return M.gain;
+    if (M.lock) return M.gain;
+    // phone mode: the phone's own auto exposure decides (as in the Samsung camera). The picture arrives darker by the headroom
+    // (M.room stops, for highlight energy) and by nothing else; the gain undoes exactly that, plus any EV past the sensor's range.
+    if (M.hw) {
+      const want = Math.pow(2, -M.room + (M.evSoft || 0)), cur = Math.log2(M.gain), d = Math.log2(want) - cur;
+      M.gain = Math.pow(2, cur + d * (1 - Math.exp(-dt / .22)));   // ~ the time the sensor takes to apply a change
+      return M.gain;
+    }
+    if (!M.stats) return M.gain;
     let want = .16 * Math.pow(2, M.ev) / M.stats.geo;
     // highlight protection: when much of the picture would land far past white, hold back half of the excess
     const hi = M.stats.p97 * want; if (hi > 3) want *= Math.sqrt(3 / hi);

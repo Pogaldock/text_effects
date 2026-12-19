@@ -32,6 +32,14 @@ const OPT = (() => {
     "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 120, share: .8 },
     // the forest (#47): sun through the trees, the lens's own reflections strung across the frame
     "Lens ghosts": { lens: { ca: .5, dist: .4, soft: .4, vig: .5 }, ghosts: 1.4, hdr: 40, glare: .3, halo: .25, star: ["cross4", .9, 150], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 110, share: .8 },
+    // ---- looks measured from Rowan's references (tone + colour per brightness level, cam/optics/ref_*.png) + their optics ----
+    "Water glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .08, hdr: 60, glare: .2, halo: .25, star: ["star6", .7, 60], sensor: "film", lut: "ref_water", grain: [1, 0], photons: 100, share: .8 },
+    "Sprinkler sun": { lens: { ca: .6, dist: .5, soft: .5, vig: .5 }, hdr: 50, glare: .45, halo: .3, star: null, sensor: "film", lut: "ref_sprinkler", grain: [1, 0], photons: 90, share: .8, leak: .12 },
+    "Match light": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, hdr: 30, glare: .15, halo: .25, star: null, sensor: "film", lut: "ref_match", grain: [1, 0], photons: 80, share: .8 },
+    "2004 snapshot": { lens: { ca: .8, dist: .8, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: .05, star: null, sensor: "film", lut: "ref_2004", grain: [1.2, 0], photons: 70, share: .75 },
+    "Blossom haze": { lens: { ca: .5, dist: .6, soft: .5, vig: .5 }, hdr: 40, glare: .3, halo: .6, star: null, sensor: "film", lut: "ref_blossom", grain: [1, 0], photons: 120, share: .85 },
+    "Blue run": { lens: { ca: .6, dist: .5, soft: .5, vig: .5 }, hdr: 20, glare: .15, halo: .15, star: null, sensor: "film", lut: "ref_bluerun", grain: [1, 0], photons: 90, share: .8, shutter: .3 },
+    "Old print": { lens: { ca: .6, dist: .8, soft: .9, vig: .9 }, hdr: 10, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_print", grain: [1.3, 0], photons: 60, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.8 },
   };
   const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
@@ -65,7 +73,7 @@ const OPT = (() => {
       const d = x.getImageData(0, 0, c.width, c.height).data; tex[name] = { t: E.texFrom(d, c.width, c.height), w: c.width, h: c.height }; };
     return null;
   }
-  function preload(E) { for (const n of ["star6", "star8", "cross4", "film_warm", "film_faded", "film_vivid"]) load(E, n); }
+  function preload(E) { for (const n of ["star6", "star8", "cross4", "film_warm", "film_faded", "film_vivid", "ref_water", "ref_sprinkler", "ref_match", "ref_2004", "ref_blossom", "ref_bluerun", "ref_print"]) load(E, n); }
 
   // find the brightest small point lights on a tiny copy (read back every few frames, so the GPU never waits each frame)
   // point lights: on a small copy, a pixel is a light if it is a local maximum, clearly brighter than the ring around it
@@ -102,7 +110,7 @@ const OPT = (() => {
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
     screen: { pitch: ["screen pixel size", 1.5, 8], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", ["film_vivid", "film_warm", "film_faded", "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", ["film_vivid", "film_warm", "film_faded", "ref_water", "ref_sprinkler", "ref_match", "ref_2004", "ref_blossom", "ref_bluerun", "ref_print", "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },

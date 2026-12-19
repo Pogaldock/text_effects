@@ -13,7 +13,7 @@
   #stage { position: fixed; left: 0; right: 0; top: max(64px, calc(env(safe-area-inset-top) + 56px)); bottom: 236px; display: flex; align-items: center; justify-content: center; }
   #cv { max-width: 100%; max-height: 100%; }
   #cv.mirror { transform: scaleX(-1); }
-  #focus { position: fixed; width: 74px; height: 74px; border: 1.5px solid #fff; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .4s; }
+  #focus { position: fixed; width: 74px; height: 74px; border: 1.5px solid #fff; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .4s, transform .18s; }
   #evInd { position: fixed; pointer-events: none; opacity: 0; transition: opacity .4s; font: 600 13px system-ui; color: #fc0; text-shadow: 0 0 4px #000; }
   #top { position: fixed; top: 0; left: 0; right: 0; padding: max(12px, env(safe-area-inset-top)) 16px 8px; display: flex; gap: 18px; align-items: center; }
   .ic { background: none; border: 0; color: #fff; padding: 6px; font: 600 14px system-ui; display: flex; align-items: center; }
@@ -76,7 +76,7 @@
 <div id="sheet">
   <h4>Look</h4>
   <div id="presets" class="row"></div>
-  <div class="row"><label>strength</label><input id="amount" type="range" min="0" max="1.5" step="0.01" value="1"></div>
+  <div class="row"><label id="amtLbl">strength</label><input id="amount" type="range" min="0" max="1.5" step="0.01" value="1"></div>
   <h4>Camera</h4>
   <div class="row"><div id="lenses" class="row"></div></div>
   <div class="row" id="zoomRow"><label id="zoomLbl">zoom 1.0x</label><input id="zoom" type="range" min="0" max="1" step="0.001" value="0"></div>
@@ -153,7 +153,9 @@ function filter(src, w, h, t, k = 1) {
   if (src === video && !importing) METER.sample(E, res);
   OPT.gain = importing ? 1 : METER.update();
   const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0) && src === video) DEPTH.update(E, video, cr);
-  if (kit) res = OPT.render(E, res, kit, S.amount, t);   // real camera models (optics.js), from the toolkit settings
+  // strength: 0 = the plain phone picture, 1 = the full camera model, above 1 = every stage pushed further
+  if (kit) { const raw = res; res = OPT.render(E, res, kit, Math.max(1, S.amount), t);
+    if (S.amount < .999) res = E.run(`uniform sampler2D uR; uniform float uK,uG; void main(){ vec3 r=pow(min(pow(texture(uR,vUv).rgb,vec3(2.2))*uG,1.),vec3(1./2.2)); o=vec4(mix(r,texture(uA,vUv).rgb,uK),1.); }`, { uA: res, uR: raw, uK: S.amount, uG: OPT.gain || 1 }); }
   else if (fin.on) res = F.finish(E, res, fin, t);
   E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.a>.004?c.rgb/c.a:vec3(0),1.); }`, { uA: res }, null);
 }
@@ -227,7 +229,9 @@ function setAuto(on) {
   // the software meter (meter.js) sets the final exposure from what the picture really looks like, so this only matters
   // for how much highlight the sensor keeps; if the phone ignores it, the meter still lands on the right brightness
   const room = S.kit && S.kit.hdr > 0 && c.exposureCompensation ? Math.max(c.exposureCompensation.min, -1) : 0;
-  if (c.exposureCompensation) a.exposureCompensation = room;
+  METER.hw = !!(c.exposureCompensation && (c.exposureMode || []).includes("continuous")); METER.room = METER.hw ? room : 0; METER.cmp = c.exposureCompensation;
+  if (c.exposureCompensation) a.exposureCompensation = Math.max(c.exposureCompensation.min, Math.min(c.exposureCompensation.max, room + METER.ev));
+  METER.evSoft = c.exposureCompensation ? METER.ev - (a.exposureCompensation - room) : METER.ev;
   METER.lock = false; $("aeLock").classList.remove("on");
   track.applyConstraints({ advanced: [a] }).then(() => setupControls()).catch(() => {});
 }
@@ -297,10 +301,15 @@ function zoomTick() {
 }
 $("zoom").oninput = e => setZoom(zFromSlider(+e.target.value));
 // exposure dial: brightness target of the software meter, in stops
-$("exp").oninput = e => { METER.ev = +e.target.value; $("expLbl").textContent = "EV " + (METER.ev > 0 ? "+" : "") + METER.ev.toFixed(1); };
+// EV: moves the phone's own exposure (exposure compensation, honoured on the S25 Ultra); past its +-2 range the rest is gain
+function setEV(v) { METER.ev = Math.max(-3, Math.min(3, Math.round(v * 10) / 10)); $("exp").value = METER.ev; $("expLbl").textContent = "EV " + (METER.ev > 0 ? "+" : "") + METER.ev.toFixed(1);
+  if (METER.hw && METER.cmp && track) { const comp = Math.max(METER.cmp.min, Math.min(METER.cmp.max, METER.room + METER.ev)); METER.evSoft = METER.ev - (comp - METER.room);
+    if (!setEV.busy) { setEV.busy = true; track.applyConstraints({ advanced: [{ exposureMode: "continuous", exposureCompensation: comp }] }).catch(() => {}).finally(() => { setEV.busy = false; if (setEV.want !== undefined && setEV.want !== comp) { const w = setEV.want; setEV.want = undefined; setEV(METER.ev); } }); } else setEV.want = comp; }
+  else METER.evSoft = 0; }
+$("exp").oninput = e => setEV(+e.target.value);
 $("exp").ondblclick = () => { $("exp").value = 0; $("exp").oninput({ target: $("exp") }); };
 function aeLock(on) { METER.lock = on; $("aeLock").classList.toggle("on", on);
-  if (track) track.applyConstraints({ advanced: [{ focusMode: on ? "manual" : "continuous" }] }).catch(() => {});
+  if (track) track.applyConstraints({ advanced: [{ focusMode: on ? "manual" : "continuous", exposureMode: on ? "manual" : "continuous" }] }).catch(() => {});
   msg(on ? "Exposure and focus locked" : "Exposure and focus follow the scene"); }
 $("aeLock").onclick = () => aeLock(!METER.lock);
 $("torch").onclick = e => { const on = !e.target.classList.contains("on"); track.applyConstraints({ advanced: [{ torch: on }] }).then(() => e.target.classList.toggle("on", on)).catch(() => msg("Torch not available")); };
@@ -378,32 +387,38 @@ $("flip").onclick = () => { S.facing = S.facing === "user" ? "environment" : "us
 // tap to focus (where the phone's browser supports it)
 // pinch to zoom (anywhere on the picture), long press to lock exposure and focus
 const PT = new Map(); let pinch = null, pressT = 0, pressTimer = 0, moved = false;
-let ev0 = 0, y0 = 0;
+let ev0 = 0, y0 = 0, x0 = 0, axis = null;
 cv.addEventListener("pointerdown", e => { if ($("sheet").classList.contains("open")) { sheet(false); pressT = -1; return; }
-  PT.set(e.pointerId, [e.clientX, e.clientY]); moved = false; ev0 = METER.ev; y0 = e.clientY;
+  PT.set(e.pointerId, [e.clientX, e.clientY]); moved = false; ev0 = METER.ev; y0 = e.clientY; x0 = e.clientX; axis = null;
   if (PT.size === 2) { const [a, b] = [...PT.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: Z.target }; clearTimeout(pressTimer); }
   else { pressT = performance.now(); clearTimeout(pressTimer); pressTimer = setTimeout(() => { if (!pinch && !moved) { aeLock(true); pressT = -1; } }, 600); } });
 cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; const p0 = PT.get(e.pointerId); if (Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) > 12) moved = true;
   PT.set(e.pointerId, [e.clientX, e.clientY]);
   if (pinch && PT.size === 2) { const [a, b] = [...PT.values()]; setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); }
   // one finger sliding up / down: brighter / darker (like the Galaxy's exposure sun), on top of the automatic exposure
-  else if (!pinch && PT.size === 1 && moved) { const v = Math.max(-3, Math.min(3, ev0 - (e.clientY - y0) / 160)); METER.ev = Math.round(v * 10) / 10;
-    $("exp").value = METER.ev; $("expLbl").textContent = "EV " + (METER.ev > 0 ? "+" : "") + METER.ev.toFixed(1);
+  else if (!pinch && PT.size === 1 && moved) { if (!axis) axis = Math.abs(e.clientX - x0) > Math.abs(e.clientY - y0) ? "x" : "y"; if (axis === "x") return;
+    setEV(ev0 - (e.clientY - y0) / 160);
     const ind = $("evInd"); ind.textContent = (METER.ev > 0 ? "+" : "") + METER.ev.toFixed(1); ind.style.left = (e.clientX + 46) + "px"; ind.style.top = (e.clientY - 8) + "px"; ind.style.opacity = 1;
     clearTimeout(ind.t); ind.t = setTimeout(() => ind.style.opacity = 0, 1200); } });
-const ptUp = e => { PT.delete(e.pointerId); clearTimeout(pressTimer); if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
+// swipe left / right: the next / previous look (like changing filters in a phone camera)
+function stepLook(dir) { const L = [...Object.keys(S.mine || {}), ...Object.keys(OPT.CAMS)], i = L.indexOf(S.preset), n = L[(i + dir + L.length) % L.length];
+  S.preset = n; KIT.load(n); if (S.auto !== false) setAuto(true); save(); renderPresets(); msg(n, 1200); }
+const ptUp = e => { if (axis === "x" && !pinch && PT.size === 1 && Math.abs(e.clientX - x0) > 50) stepLook(e.clientX < x0 ? 1 : -1); clearTimeout(pressTimer); if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
 cv.addEventListener("pointerup", ptUp); cv.addEventListener("pointercancel", ptUp);
 cv.onclick = e => {
   if (pinch || pressT < 0 || moved) { pressT = 0; return; }   // the end of a pinch or long press is not a tap
   const r = cv.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
   if (S.facing === "user") x = 1 - x;
   // the meter weighs the tapped spot (as the picture is cropped and zoomed); double tap goes back to centre-weighted
-  if (performance.now() - (cv.lastTap || 0) < 300) { METER.spot = null; cv.lastTap = 0; msg("Metering: whole picture"); return; }
+  if (performance.now() - (cv.lastTap || 0) < 300) { METER.spot = null; cv.lastTap = 0; msg("Auto focus and exposure: whole picture");
+    track.applyConstraints({ advanced: [{ focusMode: "continuous", exposureMode: "continuous" }] }).catch(() => {}); return; }
   cv.lastTap = performance.now(); METER.spot = { x, y: 1 - y }; METER.lock = false; $("aeLock").classList.remove("on");
   if (S.kit && S.kit.dof > 0) { const d = DEPTH.at(x, y); if (d != null) { S.kit.focusAt = d; save(); renderKit(); } }
-  const f = $("focus"); f.style.left = (e.clientX - 35) + "px"; f.style.top = (e.clientY - 35) + "px"; f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 900);
-  track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }], focusMode: "single-shot", exposureMode: "continuous" }] })
-    .catch(() => {}).finally(() => S.auto !== false && setTimeout(() => setAuto(true), 2500));
+  const f = $("focus"); f.style.left = (e.clientX - 35) + "px"; f.style.top = (e.clientY - 35) + "px"; f.style.opacity = 1; f.style.transform = "scale(1.25)"; setTimeout(() => f.style.transform = "scale(1)", 180);
+  // the screen shows a crop of the sensor (format + zoom): convert the tap to sensor coordinates, then focus there and hold it
+  const cr = cropRect(video.videoWidth || 1, video.videoHeight || 1), sx = cr[0] + x * cr[2], sy = cr[1] + y * cr[3];
+  track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x: sx, y: sy }], focusMode: "single-shot", exposureMode: "continuous" }] }).catch(() => {});
+  setTimeout(() => { f.style.opacity = 0; }, 1600);
 };
 
 // ---------- toolkit: every physical stage is a control; presets are saved combinations ----------
@@ -438,7 +453,8 @@ function renderPresets() {
   $("lookName").textContent = S.preset;
   const on = $("presets").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
-$("amount").value = S.amount; $("amount").oninput = e => { S.amount = +e.target.value; save(); };
+$("amount").value = S.amount; const amtLbl = () => $("amtLbl").textContent = "strength " + Math.round(S.amount * 100) + "%";
+$("amount").oninput = e => { S.amount = +e.target.value; save(); amtLbl(); }; amtLbl();
 
 function setMode(m) { S.mode = m; save(); $("mPhoto").classList.toggle("on", m === "photo"); $("mVideo").classList.toggle("on", m === "video"); $("shoot").classList.toggle("video", m === "video"); }
 $("mPhoto").onclick = () => !rec && setMode("photo"); $("mVideo").onclick = () => !rec && setMode("video");
