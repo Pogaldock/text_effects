@@ -23,9 +23,9 @@ def stats(ims):
 
 # Which references each look is measured from (refs-cam numbers). Rerun: python3 measure.py groups
 GROUPS = {
-    "Disposable": [5, 8, 12], "35mm point & shoot": [13, 20, 50], "Faded print": [10, 26, 43], "Sunlit film": [21, 28, 41],
-    "Night flash": [5, 7, 8], "Shallow focus": [16, 41], "Slow shutter": [29, 30, 20], "Dusty film": [15, 16, 49],
-    "Night haze": [27, 47], "Soft focus dream": [32, 34, 4], "Star filter": [31, 44, 47], "Lens ghosts": [47, 35], "Sun glints": [2, 18, 24], "Photon hand": [38], "Photon ghost": [17, 39],
+    "Disposable": [5, 8, 12, 64, 66, 67], "35mm point & shoot": [13, 20, 50, 58, 59, 60, 61, 62], "Faded print": [10, 26, 43], "Sunlit film": [21, 28, 41],
+    "Night flash": [52, 53, 54, 55, 56, 57], "Shallow focus": [16, 41], "Slow shutter": [29, 30, 20], "Dusty film": [15, 16, 49],
+    "Night haze": [27, 47], "Soft focus dream": [32, 34, 4], "Star filter": [31, 44, 47], "Lens ghosts": [47, 35], "Sun glints": [2, 18, 24], "Photon hand": [38], "Photon ghost": [17, 39, 70],
 }
 if __name__ == "__main__" and sys.argv[1:] == ["groups"]:
     S = json.load(open("stats.json"))
