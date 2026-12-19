@@ -47,6 +47,7 @@ const OPT = (() => {
     // #28: teal and amber film with the dirt of a real negative (different on every shot)
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     "Instant 600": { lens: { ca: .5, dist: .4, soft: .9, vig: .5 }, defocus: .06, hdr: 6, glare: .2, halo: .12, star: null, sensor: "film", lut: "ref_instant_600", pol: 1, grain: [1, .03], gmid: 1, gcol: .2, photons: 120, share: .8 },
+    "Kodachrome 64": { lens: { ca: .3, dist: .2, soft: .15, vig: .35 }, hdr: 8, glare: .08, halo: .03, star: null, sensor: "film", lut: "ref_kodachrome_64", slide: 1, grain: [.8, .035], gmid: 1, gcol: .15, photons: 160, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
@@ -104,13 +105,13 @@ const OPT = (() => {
     dirt: { scratch: ["dust, hairs and scratches on the film", 0, 1], border: ["white print border", 0, .08] },
     mist: { mist: ["diffusion glow (mist filter)", 0, 2] },
     multi: { multi: ["double exposure (2 shots, one frame)", 0, 1] },
-    grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2] },
+    grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -509,13 +510,14 @@ const OPT = (() => {
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
     } else {
       const lut = tex[C.lut];
-      y = E.run(LIGHT + ENC + `uniform sampler2D uLut; uniform float uHasLut,uLeak;
+      y = E.run(LIGHT + ENC + `uniform sampler2D uLut; uniform float uHasLut,uLeak,uSl;
         vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
           return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
         void main(){ vec3 e=light(vUv); vec3 s=enc(e/(1.+e*.25)*1.25);     // film takes highlights softly, never a hard clip; back through the phone's own curve
           vec3 f=uHasLut>.5?lut(s):s;
+          if(uSl>0.){ f=max(f-.05*uSl,0.)/(1.-.05*uSl); f=mix(f,f*f*(3.-2.*f),.55*uSl); }   // slide film: dense blacks (high Dmax) and steep mids
           float lx=clamp(1.-vUv.x*2.2,0.,1.); float lk=lx*lx*clamp(1.2-(1.-vUv.y),0.,1.); f+=vec3(1.,.35,.05)*lk*uLeak;   // light leak at the film edge
-          o=vec4(f,1.); }`, { uA: L, ...lightU, uInv: curveInv(E), uCmax: CMAX, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
+          o=vec4(f,1.); }`, { uA: L, ...lightU, uInv: curveInv(E), uCmax: CMAX, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k, uSl: (C.slide || 0) * k });
     }
     // dirt on the film, different on every shot: dust specks of all sizes (on the negative they print white, on the print or
     // scanner glass dark), 0-3 hairs (curled or straight, any angle, a few pixels wide, slightly soft), and on some frames a
