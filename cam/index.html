@@ -283,6 +283,7 @@ function renderPro(c, s) {
     h += `<div class="row scroll"><label>${nm}</label>${c[k].map(m => `<button data-k="${k}" data-v="${m}" class="${s[k] === m ? "on" : ""}">${m}</button>`).join("")}</div>`;
   for (const [k, nm] of Object.entries(PRO)) if (c[k] && c[k].max > c[k].min)
     h += `<div class="row"><label>${nm}</label><input data-k="${k}" type="range" min="${c[k].min}" max="${c[k].max}" step="${c[k].step || (c[k].max - c[k].min) / 200}" value="${s[k] ?? c[k].min}"><span data-o="${k}" style="min-width:52px;font-size:11px">${fmt(k, s[k])}</span></div>`;
+  if (NATIVE) h += `<div class="row"><button id="bench">Speed test (all looks, ~2 min)</button></div>`;
   if (!NATIVE) h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button><button id="lenst">Lens test (1 min)</button></div>`;
   h += `<div class="row"><button id="rescan">Re-measure lenses</button><span style="font-size:11px;opacity:.6">${c.width ? "sensor stream max " + c.width.max + "x" + c.height.max + ", " + (c.frameRate ? Math.round(c.frameRate.max) + " fps max" : "") : ""}</span></div>`;
   $("pro").innerHTML = h;
@@ -292,6 +293,7 @@ function renderPro(c, s) {
     track.applyConstraints({ advanced: [{ ...extra, [k]: v }] }).catch(() => {}); if (extra.exposureMode || extra.focusMode) { S.auto = false; save(); $("aeaf").classList.remove("on"); } $("pro").querySelector(`[data-o="${k}"]`).textContent = fmt(k, v);
   });
   if (!NATIVE) $("calib").onclick = () => CALIB.run(); if (!NATIVE) { $("snap").onclick = () => CALIB.snapshot(); $("lenst").onclick = () => CALIB.lensTest(); }
+  if ($("bench")) $("bench").onclick = () => { sheet(false); BENCH.run(); };
   if ($("rescan")) $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
 }
 // exposureTime is in units of 100 microseconds
@@ -661,6 +663,30 @@ async function importVideo(f) {
   keep(new Blob(chunks, { type: type.split(";")[0] }), f.name.replace(/\.[^.]+$/, "") + "-symbioze." + (type.startsWith("video/mp4") ? "mp4" : "webm")); msg(S.autosave ? "Video saved to Gallery" : "Video ready. Tap Save");
 }
 let importing = false;
+
+// ---------- speed test (app): every look at a fixed preview size, the app's measured GPU time per frame ----------
+// Budget: 6 ms per frame of the 33 ms the camera allows. Over budget = the phone heats and slows down.
+const BENCH = {
+  async run() {
+    if (BENCH.on) return; BENCH.on = true; const keep = S.preset, keepLong = PREV.long, L = Object.keys(OPT.CAMS), res = [];
+    const box = document.createElement("div"); box.style.cssText = "position:fixed;inset:0;background:#000d;z-index:20;color:#fff;font:13px/1.5 system-ui;padding:60px 18px;overflow:auto";
+    document.body.appendChild(box); const t0 = performance.now(), heat0 = NATIVE.stats.thermal || 0;
+    for (let i = 0; i < L.length; i++) {
+      S.preset = L[i]; KIT.load(L[i]); PREV.long = 1080; PREV.nt = performance.now() + 1e9;   // hold the size steady
+      box.textContent = `Speed test ${i + 1}/${L.length}: ${L[i]}…`;
+      await new Promise(r => setTimeout(r, 1500));   // let the new look settle
+      const ms = []; for (let j = 0; j < 6; j++) { await new Promise(r => setTimeout(r, 500)); ms.push(NATIVE.stats.ms || 0); }
+      ms.sort((a, b) => a - b); res.push({ look: L[i], ms: ms[3], fps: NATIVE.stats.fps || 0, heat: NATIVE.stats.thermal || 0, steps: E.cmds.length });
+    }
+    S.preset = keep; KIT.load(keep); PREV.long = keepLong; PREV.nt = 0; save(); BENCH.on = false;
+    res.sort((a, b) => b.ms - a.ms);
+    try { localStorage.setItem("bench", JSON.stringify({ at: Date.now(), res })); } catch (e) {}
+    box.innerHTML = `<b>Speed test</b> · preview 1080 long side · budget 6 ms · heat ${heat0} → ${NATIVE.stats.thermal || 0} · ${Math.round((performance.now() - t0) / 1000)} s<br><br>` +
+      res.map(r => `<div style="color:${r.ms > 6 ? "#f66" : "#8f8"}">${r.ms.toFixed(1)} ms · ${r.fps} fps · ${r.steps} steps · heat ${r.heat} · ${r.look}</div>`).join("") +
+      `<br><button style="padding:10px 18px;border-radius:18px;border:0">Close</button>`;
+    box.querySelector("button").onclick = () => box.remove();
+  }
+};
 
 // ---------- app mode (the Android app's native core does the pixels) ----------
 function startNative() {
