@@ -459,10 +459,10 @@ const OPT = (() => {
           if(uFmHasLut>.5){ c=lut(clamp(c,0.,1.)); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
           c=min(c*1.06,1.);                                                               // white level: bright skies and lamps clip
           float Y=dot(c,vec3(.299,.587,.114)); vec2 uvc=vec2(.493*(c.b-Y),.877*(c.r-Y));
-          Y=mix(Y,.5+(Y-.5)*.72,gk)+.11*gk; uvc+=vec2(-.015,.012)*gk;   // the noise floor of a gained-up CCD-style sensor: brown-green blacks                                                // AGC: lifted blacks, flatter tones
+          Y=mix(Y,.3+(Y-.4)*.42,gk); uvc*=mix(1.,.52,gk); uvc+=vec2(-.012,.01)*gk;   // fitted to the C03's night DVR: WDR squeezes the whole frame into a narrow, lifted band (5-95% of pixels: 44-121 of 255), washed olive colour   // the noise floor of a gained-up CCD-style sensor: brown-green blacks                                                // AGC: lifted blacks, flatter tones
           vec2 cell=vec2(floor(gl_FragCoord.x/2.),gl_FragCoord.y)+uAnT*vec2(17.,29.);
-          Y+=(nh(gl_FragCoord.xy+uAnT*13.)-.5)*(.012+.07*gk);                              // sensor noise grows with the gain
-          uvc+=(vec2(nh(cell),nh(cell+71.))-.5)*.16*gk;                                    // colour noise: the camera's weak chroma at high gain
+          Y+=(nh(gl_FragCoord.xy+uAnT*13.)-.5)*(.012+.035*gk);                              // sensor noise grows with the gain
+          uvc+=(vec2(nh(cell),nh(cell+71.))-.5)*.07*gk;                                    // colour noise: the camera's weak chroma at high gain
           o=vec4(Y,uvc,1.); }`,
         { uA: L, uAvg: avg, uAnT: Math.floor(t * 30) % 512, uAnG: OPT.sceneEV == null ? -1 : Math.min(1, Math.max(0, (8 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
       // 2. the camera's composite encoder (brightness notched at the colour carrier, so fine detail is not read as colour),
