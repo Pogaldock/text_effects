@@ -34,7 +34,7 @@
   #start { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; background: #000; z-index: 9; text-align: center; padding: 30px; }
   #start button { font-size: 18px; padding: 14px 22px; background: #0f0; color: #000; border: 0; }
   #prog { position: fixed; left: 0; top: 0; height: 4px; background: #0f0; width: 0; z-index: 5; }
-  #pro .row { margin: 4px 0; }
+  #pro .row, #kit .row { margin: 4px 0; } #kit h5 { margin: 8px 0 2px; color: #0f0; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; } #kit select { background: #000; color: #fff; border: 1px solid #fff4; flex: 1; padding: 5px; font: inherit; }
   #lenses button { min-width: 44px; }
   #fps { font-size: 11px; opacity: .6; margin-left: auto; }
 </style>
@@ -47,6 +47,7 @@
   <div id="lenses" class="row"></div>
   <button id="torch" style="display:none">Torch</button>
   <button id="proBtn">Pro</button>
+  <button id="kitBtn">Build</button>
   <button id="fps60">60fps</button>
   <button id="autoBtn">Auto-save</button>
   <button id="aeaf" class="on">Auto AE/AF</button>
@@ -58,6 +59,7 @@
   <div id="presets" class="row scroll"></div>
   <div class="row"><label>amount</label><input id="amount" type="range" min="0" max="1.5" step="0.01" value="1"></div>
   <div id="pro" style="display:none;max-height:38vh;overflow-y:auto"></div>
+  <div id="kit" style="display:none;max-height:46vh;overflow-y:auto"></div>
   <div class="row" id="zoomRow" style="display:none"><label>zoom</label><input id="zoom" type="range"></div>
   <div class="row" id="expRow" style="display:none"><label>exposure</label><input id="exp" type="range"></div>
   <div class="row scroll">
@@ -89,7 +91,7 @@ const cv = $("cv");
 let E;
 const video = document.createElement("video"); video.playsInline = true; video.muted = true;
 const st = (() => { try { return JSON.parse(localStorage.getItem("cam") || "{}"); } catch (e) { return {}; } })();
-const S = Object.assign({ preset: "Soft focus dream", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {}, autosave: true }, st);
+const S = Object.assign({ preset: "Sunlit film", amount: 1, facing: "environment", mode: "photo", q: 1080, deviceId: "", fps: 30, lensInfo: {}, autosave: true }, st);
 const save = () => { try { localStorage.setItem("cam", JSON.stringify(S)); } catch (e) {} };
 let stream = null, track = null, audioTrack = null, rec = null, recStart = 0, last = null, tex = null;
 
@@ -118,7 +120,7 @@ function filter(src, w, h, t) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
   let res = E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.rgb,1.); }`, { uA: tex });
-  if (OPT.CAMS[S.preset]) res = OPT.render(E, res, S.preset, S.amount, t);   // real camera models (optics.js)
+  const kit = KIT.current(); if (kit) res = OPT.render(E, res, kit, S.amount, t);   // real camera models (optics.js), from the toolkit settings
   else if (fin.on) res = F.finish(E, res, fin, t);
   E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.a>.004?c.rgb/c.a:vec3(0),1.); }`, { uA: res }, null);
 }
@@ -279,9 +281,35 @@ cv.onclick = e => {
     .catch(() => {}).finally(() => S.auto !== false && setTimeout(() => setAuto(true), 2500));
 };
 
+// ---------- toolkit: every physical stage is a control; presets are saved combinations ----------
+// S.kit holds the live settings; built-in cameras and your own saved mixes (S.mine) both load into it.
+const KIT = {
+  current() { if (S.kit && (OPT.CAMS[S.preset] || (S.mine || {})[S.preset])) return S.kit; return null; },
+  load(name) { S.kit = (S.mine || {})[name] ? { ...S.mine[name] } : OPT.CAMS[name] ? OPT.flat(OPT.CAMS[name]) : null; OPT.reset(); save(); renderKit(); },
+};
+function renderKit() {
+  const k = S.kit; if (!k) { $("kit").innerHTML = `<p style="font-size:12px;opacity:.7">Pick a camera preset first, then shape it here.</p>`; return; }
+  let h = "";
+  for (const [group, ctl] of Object.entries(OPT.CTRL)) {
+    h += `<h5>${group}</h5>`;
+    for (const [key, [label, a, b]] of Object.entries(ctl)) {
+      if (Array.isArray(a)) h += `<div class="row"><label>${label}</label><select data-k="${key}">${a.map(o => `<option${k[key] === o ? " selected" : ""}>${o}</option>`).join("")}</select></div>`;
+      else h += `<div class="row"><label>${label}</label><input data-k="${key}" type="range" min="${a}" max="${b}" step="${(b - a) / 200}" value="${k[key] ?? a}"><span data-o="${key}" style="min-width:40px;font-size:11px">${(+k[key] || 0).toFixed(2)}</span></div>`;
+    }
+  }
+  h += `<div class="row"><button id="kitSave">Save as my preset</button>${(S.mine || {})[S.preset] ? `<button id="kitDel">Delete "${S.preset}"</button>` : ""}<button id="kitReset">Reset</button></div>`;
+  $("kit").innerHTML = h;
+  $("kit").querySelectorAll("[data-k]").forEach(el => el.oninput = () => { const key = el.dataset.k; S.kit[key] = el.tagName === "SELECT" ? el.value : +el.value;
+    const o = $("kit").querySelector(`[data-o="${key}"]`); if (o) o.textContent = (+S.kit[key]).toFixed(2); if (key === "shutter") OPT.reset(); save(); });
+  $("kitSave").onclick = () => { const n = prompt("Name for this mix", (S.mine || {})[S.preset] ? S.preset : S.preset + " mine"); if (!n) return;
+    S.mine = { ...(S.mine || {}), [n]: { ...S.kit } }; S.preset = n; save(); renderPresets(); renderKit(); msg("Saved " + n); };
+  if ($("kitDel")) $("kitDel").onclick = () => { delete S.mine[S.preset]; S.preset = Object.keys(OPT.CAMS)[0]; KIT.load(S.preset); renderPresets(); };
+  $("kitReset").onclick = () => { KIT.load(S.preset); };
+}
+$("kitBtn").onclick = () => { const p = $("kit"), on = p.style.display === "none"; p.style.display = on ? "" : "none"; $("kitBtn").classList.toggle("on", on); renderKit(); };
 function renderPresets() {
-  $("presets").innerHTML = [...Object.keys(OPT.CAMS), "|", ...Object.keys(FINISH_PRESETS)].map(k => k === "|" ? `<span style="flex:none;width:1px;background:#fff4;margin:0 4px"></span>` : `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
-  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; save(); renderPresets(); });
+  $("presets").innerHTML = [...Object.keys(S.mine || {}), ...(Object.keys(S.mine || {}).length ? ["|"] : []), ...Object.keys(OPT.CAMS), "|", ...Object.keys(FINISH_PRESETS)].map(k => k === "|" ? `<span style="flex:none;width:1px;background:#fff4;margin:0 4px"></span>` : `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
+  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; if (OPT.CAMS[S.preset] || (S.mine || {})[S.preset]) KIT.load(S.preset); else { S.kit = null; renderKit(); } save(); renderPresets(); });
   const on = $("presets").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
 $("amount").value = S.amount; $("amount").oninput = e => { S.amount = +e.target.value; save(); };
@@ -376,7 +404,7 @@ document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.k
 
 $("go").onclick = async () => {
   try {
-    E = new Engine(cv); OPT.preload(E);
+    E = new Engine(cv); OPT.preload(E); if (!S.kit && (OPT.CAMS[S.preset] || (S.mine || {})[S.preset])) KIT.load(S.preset);
     renderPresets(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";

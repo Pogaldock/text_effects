@@ -13,9 +13,29 @@ const OPT = (() => {
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1.8, .03] },
     "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "film_warm", grain: [1.2, .018] },
     "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", 1.6, 170], sensor: "film", lut: "film_warm", grain: [1.3, .02] },
+    // from his refs: sunlit film scans (sprinklers, field, wet hair), saturated, warm highlights, teal shadows
+    "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1.5, .03] },
+    // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
+    "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1.5, .03], shutter: .45, flash: .3 },
+    // the blue hand: lens far out of focus, ~5 photons per pixel caught (fitted to the ref's noise), channels partly sharing photons
+    "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .7, ev: -.6, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 5, share: .8 },
+    // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
+    "Photon ghost": { lens: { ca: 0, dist: 0, soft: .6, vig: .5 }, defocus: .15, ev: -1.6, hdr: 4, glare: .2, halo: .1, star: null, sensor: "film", lut: null, grain: [1, 0], photons: 5, share: 1, mono: true, shutter: .3 },
+    // the LOL / iris pictures: a photo of a screen, RGB subpixels beating against the camera's own pixel grid
+    "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [1, .02] },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1.4, .02] },
   };
-  const tex = {}; let peaks = [], frameN = 0, pk = null;
+  const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
+  // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
+  function integrate(E, L, shutter, flash, t) {
+    if (!acc || acc.w !== E.w || acc.h !== E.h) { if (acc) { E.gl.deleteTexture(acc.tex); E.gl.deleteFramebuffer(acc.fb); } acc = E.rt(E.w, E.h); accFresh = true; }
+    const dt = Math.min(Math.max(t - lastT, 1 / 120), .2); lastT = t;
+    const a = accFresh ? 1 : 1 - Math.exp(-dt / shutter); accFresh = false;
+    const nx = E.run(`uniform sampler2D uAcc; uniform float uK; void main(){ o=vec4(mix(texture(uAcc,vUv).rgb,texture(uA,vUv).rgb,uK),1.); }`, { uA: L, uAcc: acc, uK: a });
+    E.run(`void main(){ o=texture(uA,vUv); }`, { uA: nx }, acc);
+    if (!flash) return nx;   // rear-curtain flash: a short sharp exposure of the last instant on top of the smear
+    return E.run(`uniform sampler2D uS; uniform float uF; void main(){ o=vec4(texture(uS,vUv).rgb*(1.-uF*.5)+texture(uA,vUv).rgb*uF,1.); }`, { uA: L, uS: nx, uF: flash });
+  }
   function load(E, name) {
     if (tex[name] !== undefined) return tex[name];
     tex[name] = null; const im = new Image(); im.src = "optics/" + name + ".png";
@@ -23,7 +43,7 @@ const OPT = (() => {
       const d = x.getImageData(0, 0, c.width, c.height).data; tex[name] = { t: E.texFrom(d, c.width, c.height), w: c.width, h: c.height }; };
     return null;
   }
-  function preload(E) { for (const n of ["star6", "star8", "cross4", "film_warm", "film_faded"]) load(E, n); }
+  function preload(E) { for (const n of ["star6", "star8", "cross4", "film_warm", "film_faded", "film_vivid"]) load(E, n); }
 
   // find the brightest small point lights on a tiny copy (read back every few frames, so the GPU never waits each frame)
   function findPeaks(E, small) {
@@ -40,8 +60,24 @@ const OPT = (() => {
     out.sort((a, b) => b[2] - a[2]); return out.slice(0, 14);
   }
 
-  function render(E, src, name, amount, t) {
-    const C = CAMS[name], sc = E.scale, k = amount;
+  // flat controls: one per physical stage, so any combination can be built and saved
+  const CTRL = {
+    lens: { defocus: ["defocus", 0, 2], ca: ["colour fringing", 0, 3], dist: ["barrel distortion", 0, 3], soft: ["edge softness", 0, 3], vig: ["vignette", 0, 2] },
+    light: { hdr: ["light energy", 0, 60], glare: ["veiling glare", 0, 1], halo: ["soft-focus halo", 0, 1] },
+    stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
+    time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", ["film_vivid", "film_warm", "film_faded", "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
+    photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
+  };
+  const flat = C => ({ ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+    star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
+    sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
+  const unflat = f => ({ lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+    star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
+    lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
+  function render(E, src, which, amount, t) {
+    const C = typeof which === "string" ? CAMS[which] : unflat(which), sc = E.scale, k = amount;
     // 1. lens: each colour focuses at a slightly different size, barrel distortion, light falls off to the corners
     let x = E.run(`uniform float uCA,uDist,uVig;
       void main(){ vec2 c=(vUv-.5)*2.; float r2=dot(c,c)*.5;
@@ -55,6 +91,15 @@ const OPT = (() => {
     // 3. scene light: back to linear, clipped lights get back the energy the phone threw away
     let L = E.run(`uniform float uHdr; void main(){ vec3 s=texture(uA,vUv).rgb; vec3 l=pow(s,vec3(2.2)); float y=dot(s,vec3(.3,.59,.11));
         float hi=pow(clamp((y-.82)/.18,0.,1.),2.); o=vec4(l*(1.+hi*uHdr),1.); }`, { uA: x, uHdr: C.hdr * k });
+    // 3a. defocus: the lens focused somewhere else; each point spreads into a disc (circle of confusion), bright points become bokeh balls
+    if (C.defocus > 0) {
+      const r = C.defocus * 40 * sc * k, sm = r > 18 ? .5 : 1;
+      L = E.run(`uniform float uR; void main(){ vec3 acc=vec3(0); float ws=0.; for(int i=0;i<64;i++){ float fi=float(i)+.5; float rr=sqrt(fi/64.); float a=fi*2.39996;
+          vec2 o2=vec2(cos(a),sin(a))*rr*uR/uRes; vec3 c=texture(uA,vUv+o2).rgb; acc+=c; ws+=1.; } o=vec4(acc/ws,1.); }`, { uA: L, uR: r * sm }, "tmp", sm);
+    }
+    // 3b. shutter: light integrated over time (real motion blur from real movement)
+    const shutter = C.shutter || 0;
+    if (shutter > 0) L = integrate(E, L, shutter, C.flash || 0, t); else accFresh = true;
     // 4. glass scatter: veiling glare (long tails) and the soft-focus halo around a sharp core
     if (C.glare > 0 || C.halo > 0) {
       const g1 = E.blur(L, 6 * sc), g2 = E.blur(L, 24 * sc), g3 = E.blur(L, 70 * sc), h1 = E.blur(L, 9 * sc), h2 = E.blur(L, 26 * sc);
@@ -64,7 +109,7 @@ const OPT = (() => {
         { uA: L, uG1: g1, uG2: g2, uG3: g3, uH1: h1, uH2: h2, uGl: C.glare * k, uHa: C.halo * k });
     }
     // 5. aperture diffraction: the blade shape's star, placed on the brightest small lights only
-    if (C.star && tex[C.star[0]]) {
+    if (C.star && tex[C.star[0]] && C.star[1] > 0) {
       if (!pk || frameN % 3 === 0) {
         const small = E.run(`void main(){ vec3 s=texture(uA,vUv).rgb; o=vec4(dot(s,vec3(.3,.59,.11)),0,0,1); }`, { uA: x }, "tmp", 96 / E.w);
         peaks = findPeaks(E, small); pk = true;
@@ -82,7 +127,19 @@ const OPT = (() => {
     }
     // 6. sensor / film
     let y;
-    if (C.sensor === "ccd") {
+    if (C.sensor === "screen") {
+      // re-photographed screen: each screen pixel is three coloured stripes; the grid sits at a slight angle to the camera's
+      // pixels, so the two grids beat into moiré; the refresh band rolls through the frame
+      y = E.run(`uniform float uT; void main(){ float ps=max(3.2*uRes.y/1080.,2.2); float an=.035; mat2 R=mat2(cos(an),-sin(an),sin(an),cos(an));
+          vec2 q=R*(gl_FragCoord.xy-uRes*.5)/ps; vec2 cell=floor(q); vec2 f=fract(q);
+          vec2 cuv=(transpose(R)*((cell+.5)*ps)+uRes*.5)/uRes; vec3 e=texture(uA,clamp(cuv,0.,1.)).rgb;
+          vec3 c=pow(e/(1.+e*.3)*1.3,vec3(1./2.2));
+          float sx=f.x*3.; vec3 m=vec3(step(sx,1.),step(1.,sx)*step(sx,2.),step(2.,sx)); m=mix(m,vec3(1.),.22);
+          float gap=smoothstep(.0,.12,f.y)*smoothstep(1.,.88,f.y);
+          float band=1.-.18*smoothstep(.0,.08,fract(vUv.y*.6-uT*.35))*smoothstep(.2,.08,fract(vUv.y*.6-uT*.35));
+          vec3 col=c*m*gap*2.1*band; col=col*vec3(.9,1.,1.12); o=vec4(col,1.); }`, { uA: L, uT: t });
+      const yb = E.blur(y, 2.5 * sc); y = E.run(`uniform sampler2D uBl; void main(){ o=vec4(texture(uA,vUv).rgb*.55+texture(uBl,vUv).rgb*.75,1.); }`, { uA: y, uBl: yb });
+    } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
       const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-.85,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
       const bl = E.blur(L, 3 * sc);
@@ -104,6 +161,15 @@ const OPT = (() => {
           float lx=clamp(1.-vUv.x*2.2,0.,1.); float lk=lx*lx*clamp(1.2-(1.-vUv.y),0.,1.); f+=vec3(1.,.35,.05)*lk*uLeak;   // light leak at the film edge
           o=vec4(f,1.); }`, { uA: L, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
     }
+    if (C.photons > 0) {
+      y = E.run(`uniform float uN,uShare,uMono,uT,uEv; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+        void main(){ vec3 c=clamp(texture(uA,vUv).rgb,0.,1.); if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0);
+          vec2 q=gl_FragCoord.xy; for(int i=0;i<64;i++){ if(float(i)>=uN) break; float fi=float(i);
+            float s=h3(vec3(q,fi+uT*64.)); vec3 own=vec3(h3(vec3(q,fi+uT*64.+.31)),h3(vec3(q,fi+uT*64.+.57)),h3(vec3(q,fi+uT*64.+.83)));
+            vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); }
+          o=vec4(pow(hits/uN,vec3(1./2.2)),1.); }`, { uA: y, uN: Math.max(1, Math.round(C.photons)), uShare: C.share ?? .8, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT: Math.floor(t * 30) % 211 });
+      const yb = E.blur(y, .55 * sc); y = yb;
+    }
     // 7. grain: clumped dye clouds, strongest in shadows and mids, new every frame
     const [gs, ga] = C.grain;
     y = E.run(`uniform float uGs,uGa,uT; void main(){ vec3 c=texture(uA,vUv).rgb; vec2 p=gl_FragCoord.xy/max(uGs*uRes.y/1080.,.6);
@@ -114,5 +180,5 @@ const OPT = (() => {
     frameN++;
     return y;
   }
-  return { CAMS, render, preload, get peaks() { return peaks; } };
+  return { CAMS, CTRL, flat, render, preload, reset() { accFresh = true; }, get peaks() { return peaks; } };
 })();
