@@ -230,3 +230,14 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Stars: source = isolated peaks (brighter than the brightest point on two rings around), crowded peaks dropped, built at half size. Clipped JPEG test frames cannot separate screen text from lamps; real separation needs exposure headroom on the device.
 - Light recovery treats only isolated clipped spots as lamps (area fraction .02-.12), so screens full of white text no longer glow like lamps.
 - Photon looks: starved-sensor model = a few photons per grain cell + read noise (lifts and fizzes the blacks), matched against refs 17/38/39.
+
+## Analog goggles: fitted to real DVR footage (Dec 2026)
+- Imitating "noise" by eye failed repeatedly. What worked: measure real DVR frames (noise sd in Y/Cb/Cr after removing the
+  scene with a 5 px blur, plus the 2-D autocorrelation of the brightness noise) and fit a real signal-chain simulation to them.
+- Findings from the footage: the camera ran NTSC (noise ripple at the 3.58 MHz carrier; 29.8 fps DVR); FM deviation ~1 MHz,
+  no pre/de-emphasis; decoder keeps carrier-band noise in luma, cuts luma sharply near 5 MHz (gives the regular ripple);
+  colour band ~1.6 MHz with ~1.5x colour gain; DVR stores one 240-line field and blends ~2 lines; 640 px cover ~42 us.
+- FM demod on the GPU: write receiver noise relative to the carrier, z[n] = 1 + v[n]; then
+  demod = dphi[n] + arg(z[n] * conj(z[n-1])) needs only neighbouring samples (no running phase sum) -> parallel.
+- Breakup timing from 6 recordings: 0-17 bursts/min, mostly 0.05-0.35 s, some 0.6-3.6 s, flicker frame to frame, 0-11% of time.
+- Test tools: /tmp/nm.py-style metrics; cnrFix / yc kit keys exist for tests only.
