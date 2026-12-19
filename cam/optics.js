@@ -401,7 +401,8 @@ const OPT = (() => {
           float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.)*smoothstep(-.02,.05,(c.g-c.b*.9)/lum);   // chlorophyll signature
           float veg=smoothstep(.02,.2,chl), sky=smoothstep(.08,.35,(c.b-c.r)/(c.b+c.r+.01));
           float warm=smoothstep(.1,.5,(c.r-c.g)/(c.r+c.g+.01));            // iron-oxide reds (brick, earth, rust) reflect strongly in infrared
-          float nir=c.r*(1.+.35*warm)*mix(1.,.3,sky)+veg*c.g*uVeg;           // a grey stays grey (infrared ~ red for neutral surfaces)
+          float skin=smoothstep(.03,.12,(c.r-c.g)/(c.r+c.g+.01))*smoothstep(-.01,.08,(c.g-c.b)/(c.g+c.b+.01))*(1.-veg);   // skin reflects ~1.3x its red in near-infrared: on the film it goes pale, never olive
+          float nir=c.r*(1.+.35*warm+.35*skin)*mix(1.,.3,sky)+veg*c.g*uVeg;           // a grey stays grey (infrared ~ red for neutral surfaces)
           vec3 f=vec3(nir,c.r,c.g);                                              // IR -> red, red -> green, green -> blue
           f=f/(1.+f*.2)*1.2; vec3 s=enc(clamp(f,0.,1.));
           s=s*s*(3.-2.*s)*.35+s*.65;                                            // slide film: steep, saturated
