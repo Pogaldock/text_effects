@@ -46,14 +46,14 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_sprinkler", grain: [1.1, 0], photons: 80, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.8 },
   };
-  const tex = {}; let peaks = [], frameN = 0, pk = null, acc = null, accFresh = true, lastT = 0;
+  const tex = {}; let accFresh = true;
   // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
   // the sensor integrating light while the shutter is open: a real box shutter, the average of every frame that arrived
   // during the open time (up to 12 kept frames), so movement smears evenly like a long exposure, not a fading comet trail
   let ring = [], ringT = [];
   function integrate(E, L, shutter, flash, t) {
     if (accFresh || !ring.length || ring[0].w !== E.w || ring[0].h !== E.h) {
-      ring.forEach(r => { E.gl.deleteTexture(r.tex); E.gl.deleteFramebuffer(r.fb); }); ring = []; ringT = []; accFresh = false;
+      ring.forEach(r => E.freeRT ? E.freeRT(r) : (E.gl.deleteTexture(r.tex), E.gl.deleteFramebuffer(r.fb))); ring = []; ringT = []; accFresh = false;
     }
     let slot;
     if (ring.length < 12) { slot = E.rt(E.w, E.h); ring.push(slot); ringT.push(t); }
@@ -72,39 +72,15 @@ const OPT = (() => {
 
   function load(E, name) {
     if (tex[name] !== undefined) return tex[name];
+    if (E.imageTex) return tex[name] = { t: E.imageTex("optics/" + name + ".png"), w: 1024, h: 32 };   // the app loads it natively
     tex[name] = null; const im = new Image(); im.src = "optics/" + name + ".png";
     im.onload = () => { const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const x = c.getContext("2d"); x.drawImage(im, 0, 0);
       const d = x.getImageData(0, 0, c.width, c.height).data; tex[name] = { t: E.texFrom(d, c.width, c.height), w: c.width, h: c.height }; };
     return null;
   }
-  function preload(E) { for (const n of ["star6", "star8", "cross4", "film_warm", "film_faded", "film_vivid", "ref_water", "ref_sprinkler", "ref_match", "ref_2004", "ref_blossom", "ref_bluerun", "ref_print"]) load(E, n); }
+  function preload(E) { for (const n of ["film_warm", "film_faded", "film_vivid", "ref_water", "ref_sprinkler", "ref_match", "ref_2004", "ref_blossom", "ref_bluerun", "ref_print"]) load(E, n); }
 
-  // find the brightest small point lights on a tiny copy (read back every few frames, so the GPU never waits each frame)
-  // point lights: on a small copy, a pixel is a light if it is a local maximum, clearly brighter than the ring around it
-  // (a lamp, a glint), and small (a few pixels): a bright wall or window is large and flat, so it never sparkles.
-  function findPeaks(E, small) {
-    const gl = E.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, small.fb);
-    const w = small.w, h = small.h, buf = new Float32Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, buf);
-    const L = new Float32Array(w * h); for (let i = 0; i < w * h; i++) L[i] = buf[i * 4];
-    const out = [];
-    for (let y = 5; y < h - 5; y++) for (let x = 5; x < w - 5; x++) {
-      const v = L[y * w + x]; if (v < .8) continue;
-      let isMax = true, patch = 0, ring = 0, rn = 0;
-      for (let j = -5; j <= 5 && isMax; j++) for (let i = -5; i <= 5; i++) {
-        const u = L[(y + j) * w + x + i], r = Math.max(Math.abs(i), Math.abs(j));
-        if (r <= 1 && u > v) { isMax = false; break; }
-        if (r <= 2 && u > .8) patch++;
-        if (r >= 4) { ring += u; rn++; }
-      }
-      if (!isMax) continue;
-      const lin = u => Math.pow(Math.max(u, 0), 2.2), ratio = lin(v) / (lin(ring / rn) + .02), contrast = Math.min(1, (ratio - 2.6) / 6);
-      if (ratio > 2.6 && patch <= 10) out.push([(x + .5) / w, (y + .5) / h, contrast * contrast * (.4 + .6 * Math.min(1, patch / 4))]);
-    }
-    out.sort((a, b) => b[2] - a[2]);
-    const keep = [];   // one star per light: drop peaks right next to a stronger one
-    for (const p of out) { if (keep.every(q => Math.hypot((p[0] - q[0]) * w, (p[1] - q[1]) * h) > 6)) keep.push(p); if (keep.length >= 8) break; }
-    return keep;
-  }
+
 
   // flat controls: one per physical stage, so any combination can be built and saved
   const CTRL = {
@@ -134,7 +110,7 @@ const OPT = (() => {
   // into the top ~30 codes, so the real light in lamps, sky and white petals is far brighter than a 2.2 gamma says.
   const CURVE = [0.0083722,0.0086509,0.0089388,0.0092364,0.0095438,0.0098615,0.01019,0.010529,0.010879,0.011241,0.011616,0.012002,0.012402,0.012814,0.013241,0.013682,0.014137,0.014608,0.015094,0.015596,0.016115,0.016652,0.017206,0.017779,0.01837,0.018982,0.019613,0.020265,0.020938,0.021632,0.022347,0.023082,0.023837,0.024612,0.025405,0.026217,0.027047,0.027895,0.028759,0.029641,0.030539,0.031453,0.032382,0.033327,0.034286,0.03526,0.036248,0.037253,0.038274,0.039311,0.040367,0.041441,0.042532,0.043641,0.044767,0.045912,0.047075,0.048259,0.049463,0.050688,0.051936,0.053205,0.054497,0.055812,0.057149,0.058508,0.059889,0.061291,0.062715,0.064161,0.065626,0.06711,0.068612,0.070132,0.071668,0.073221,0.074791,0.07638,0.077988,0.079618,0.081267,0.082936,0.084624,0.086331,0.088057,0.089804,0.091573,0.093364,0.095181,0.097025,0.0989,0.10081,0.10275,0.10473,0.10673,0.10877,0.11084,0.11293,0.11505,0.11718,0.11934,0.1215,0.12368,0.12587,0.12806,0.13025,0.13242,0.13459,0.13672,0.13884,0.14094,0.14302,0.14509,0.14715,0.14919,0.15123,0.15327,0.15532,0.15738,0.15947,0.16158,0.16372,0.1659,0.16813,0.1704,0.17272,0.17509,0.17752,0.18,0.18253,0.18512,0.18777,0.19047,0.19324,0.19606,0.19895,0.20189,0.2049,0.20798,0.21112,0.21432,0.21757,0.22089,0.22426,0.22769,0.23119,0.23476,0.23837,0.24205,0.24576,0.24952,0.25331,0.25713,0.26097,0.26483,0.2687,0.27258,0.27646,0.28034,0.28422,0.2881,0.29198,0.29585,0.29972,0.30359,0.30747,0.31137,0.31528,0.31922,0.32319,0.32721,0.33129,0.33545,0.33969,0.34404,0.3485,0.3531,0.35784,0.36275,0.36786,0.37318,0.3787,0.38445,0.39042,0.39664,0.4031,0.40982,0.4168,0.42405,0.43155,0.43927,0.44721,0.45538,0.4638,0.47247,0.48135,0.49045,0.49977,0.50933,0.51912,0.52917,0.53948,0.55008,0.56095,0.57205,0.58336,0.59483,0.60646,0.61825,0.63018,0.64223,0.6544,0.66663,0.67901,0.69157,0.70433,0.7173,0.73056,0.74422,0.75841,0.7732,0.78865,0.80493,0.82213,0.84036,0.85968,0.88031,0.90242,0.92599,0.95101,0.97747,1.0052,1.0338,1.0629,1.0923,1.122,1.1522,1.1831,1.2149,1.2478,1.282,1.3179,1.356,1.3965,1.4395,1.4863,1.538,1.5974,1.668,1.755,1.8657,2.0095,2.2007,2.4616,2.8269,3.3385];
   let curveTex = null;
-  function curve(E) { if (curveTex) return curveTex; const gl = E.gl; curveTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, curveTex);
+  function curve(E) { if (curveTex) return curveTex; if (E.dataTex) return curveTex = E.dataTex("curve", 256, 1, CURVE); const gl = E.gl; curveTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, curveTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 256, 1, 0, gl.RED, gl.FLOAT, new Float32Array(CURVE)); E.params(gl.TEXTURE_2D, false); return curveTex; }
   // Hairs / fibres as worm-like chains (the physics model of a semiflexible fibre): grown in small steps, the direction
   // takes a random turn at each step whose size depends on the fibre's stiffness (persistence length), so some come out
@@ -400,8 +376,7 @@ const OPT = (() => {
         vec3 cn=vec3(noise(p*.66+uT*5.1),noise(p*.66+uT*5.1+19.),noise(p*.66+uT*5.1+41.))*2.-1.;
         float m=pow(1.-clamp(dot(c,vec3(.3,.59,.11)),0.,1.),.7)*.8+.2; o=vec4(c+(vec3(n)+cn*.5)*uGa*2.*m,1.); }`,
       { uA: y, uGs: gs, uGa: ga * k, uT: Math.floor(t * 24) % 997 });
-    frameN++;
     return y;
   }
-  return { shot: 0, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; }, get peaks() { return peaks; } };
+  return { shot: 0, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; } };
 })();
