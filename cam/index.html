@@ -151,7 +151,9 @@ function filter(src, w, h, t, k = 1) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true); }
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, cr = cropRect(sw, sh);
-  let res = E.run(`uniform vec4 uCr; void main(){ vec4 c=texture(uA,uCr.xy+vUv*uCr.zw); o=vec4(c.rgb,1.); }`, { uA: tex, uCr: cr });
+  // full frame and no double exposure: the camera models read the camera frame directly (one full-size pass fewer)
+  const whole = cr[0] === 0 && cr[1] === 0 && cr[2] === 1 && cr[3] === 1 && !(DX.tex && !importing);
+  let res = whole ? tex : E.run(`uniform vec4 uCr; void main(){ vec4 c=texture(uA,uCr.xy+vUv*uCr.zw); o=vec4(c.rgb,1.); }`, { uA: tex, uCr: cr });
   // double exposure: the stored first frame and this one add up as light on the same "film" (each a bit under, like
   // shooting two exposures on one frame without winding on)
   if (DX.tex && !importing) res = E.run(`uniform sampler2D uD; uniform vec4 uCr; uniform float uW; void main(){ vec3 a=texture(uA,vUv).rgb, b=texture(uD,uCr.xy+vUv*uCr.zw).rgb;
@@ -161,6 +163,8 @@ function filter(src, w, h, t, k = 1) {
   OPT.gain = importing ? 1 : METER.update();
   const kit = KIT.current(); if (kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0) && src === video && !NATIVE) DEPTH.update(E, video, cr);
   // strength: 0 = the plain phone picture, 1 = the full camera model, above 1 = every stage pushed further
+  // full strength: the camera model's last pass draws straight to the screen (one full-size pass fewer)
+  if (kit && S.amount >= .999) { OPT.render(E, res, kit, S.amount, t, null); return; }
   if (kit) { const raw = res; res = OPT.render(E, res, kit, Math.max(1, S.amount), t);
     if (S.amount < .999) res = E.run(`uniform sampler2D uR; uniform float uK,uG; void main(){ vec3 r=pow(min(pow(texture(uR,vUv).rgb,vec3(2.2))*uG,1.),vec3(1./2.2)); o=vec4(mix(r,texture(uA,vUv).rgb,uK),1.); }`, { uA: res, uR: raw, uK: S.amount, uG: OPT.gain || 1 }); }
   else if (fin.on) res = F.finish(E, res, fin, t);

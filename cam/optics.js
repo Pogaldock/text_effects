@@ -134,32 +134,32 @@ const OPT = (() => {
     }
     return hairCache = { seed, amt, data, n };
   }
-  function render(E, src, which, amount, t) {
+  function render(E, src, which, amount, t, target = "tmp") {   // target null = draw the last pass straight to the screen
     const C = typeof which === "string" ? CAMS[which] : unflat(which), sc = E.scale, k = amount;
-    // 1. lens: each colour focuses at a slightly different size, barrel distortion, light falls off to the corners
-    let x = E.run(`uniform float uCA,uDist,uVig;
-      void main(){ vec2 c=(vUv-.5)*2.; float r2=dot(c,c)*.5;
-        vec2 cc=c*(1.+.06*uDist*r2); vec3 col;
-        col.r=texture(uA,cc*(1.+.006*uCA)*.5+.5).r; col.g=texture(uA,cc*.5+.5).g; col.b=texture(uA,cc*(1.-.006*uCA)*.5+.5).b;
-        float v=clamp(1.-.5*uVig*pow(r2,1.2),0.,1.); o=vec4(col*v,1.); }`, { uA: src, uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k });
-    // 2. field curvature: centre sharp-ish, the edges smear
-    const b1 = E.blur(x, 1.2 * C.lens.soft * k * sc), b2 = E.blur(x, 4 * C.lens.soft * k * sc, null, .5);
-    x = E.run(`uniform sampler2D uB1,uB2; uniform float uK; void main(){ vec2 c=(vUv-.5)*2.; float r2=dot(c,c)*.5; vec3 a=texture(uA,vUv).rgb;
-        a=mix(a,texture(uB1,vUv).rgb,.45*uK); float m=clamp(r2*.9*uK,0.,1.); o=vec4(mix(a,texture(uB2,vUv).rgb,m),1.); }`, { uA: x, uB1: b1, uB2: b2, uK: Math.min(k, 1.5) });
-    // 3. scene light: back to linear, clipped lights get back the energy the phone threw away
-    // the camera is told to expose darker (OPT.gain = how many times darker) so lights are not clipped; here that light is
-    // brought back, so a lamp really carries more energy than a white wall. Whatever is still clipped gets the estimate.
-    // Which clipped pixels are lights? A small clipped spot with darker surroundings (lamp, sun, glint, sky through leaves)
-    // really was far brighter than white; a large clipped area (white wall, overexposed sky) was only a little past it.
-    // So: clip mask -> how much of the neighbourhood is clipped -> energy given back in proportion to how small the spot is.
-    const cm = E.run(`void main(){ vec3 s=texture(uA,vUv).rgb; o=vec4(vec3(smoothstep(.97,.995,max(s.r,max(s.g,s.b)))),1.); }`, { uA: x }, "tmp", .25);
-    const area = E.blur(cm, 14 * sc, null, .25);
-    let L = E.run(`uniform sampler2D uAr,uCv; uniform float uHdr,uGain;
+    // 1-3 in ONE full-size pass (a phone GPU pays for every full-size pass in memory traffic, so the cheap maths is merged):
+    //   lens: each colour focuses at a slightly different size, barrel distortion, light falls off to the corners;
+    //   field curvature: centre sharp-ish, the edges smear (the wide smear comes from a half-size blur, the small one is 4 taps);
+    //   scene light: back to linear, clipped lights get back the energy the phone threw away. The camera is told to expose
+    //   darker (OPT.gain = how many times darker) so lights are not clipped; here that light is brought back, so a lamp
+    //   really carries more energy than a white wall. Which clipped pixels are lights? A small clipped spot with darker
+    //   surroundings (lamp, sun, glint) really was far brighter than white; a large clipped area (white wall, blown sky) was
+    //   only a little past it: clip mask -> how much of the neighbourhood is clipped -> energy given back by how small the spot is.
+    const soft = C.lens.soft * k, cm = E.run(`void main(){ vec3 s=texture(uA,vUv).rgb; o=vec4(vec3(smoothstep(.97,.995,max(s.r,max(s.g,s.b)))),1.); }`, { uA: src }, "tmp", .25);
+    const area = E.blur(cm, 14 * sc, null, .25), b2 = soft > 0 ? E.blur(src, 4 * soft * sc, null, .5) : src;
+    let L = E.run(`uniform sampler2D uB2,uAr,uCv; uniform float uCA,uDist,uVig,uK,uR1,uHdr,uGain;
         float cv(float v){ float f=clamp(v,0.,1.)*255.; int i=int(f); float a=texelFetch(uCv,ivec2(i,0),0).r, b=texelFetch(uCv,ivec2(min(i+1,255),0),0).r; return mix(a,b,fract(f)); }
-        void main(){ vec3 s=texture(uA,vUv).rgb; vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b))*uGain;
-        float c=smoothstep(.97,.995,max(s.r,max(s.g,s.b))); float ar=texture(uAr,vUv).r;   // c: truly clipped, past the end of the measured curve
-        float small=1.-smoothstep(.05,.3,ar);                      // 1 = a spot, 0 = a big blown area
-        o=vec4(l*(1.+c*(uHdr*small*small*small+.3)),1.); }`, { uA: x, uAr: area, uCv: curve(E), uHdr: C.hdr * k * .3, uGain: OPT.gain || 1 });
+        vec3 lensAt(vec2 uv){ vec2 c=(uv-.5)*2.; float r2=dot(c,c)*.5; vec2 cc=c*(1.+.06*uDist*r2);
+          return vec3(texture(uA,cc*(1.+.006*uCA)*.5+.5).r, texture(uA,cc*.5+.5).g, texture(uA,cc*(1.-.006*uCA)*.5+.5).b); }
+        void main(){ vec2 c=(vUv-.5)*2.; float r2=dot(c,c)*.5; vec2 cc=c*(1.+.06*uDist*r2);
+          vec3 a=lensAt(vUv);
+          if(uR1>.05){ vec2 d=vec2(uR1*.7)/uRes; vec3 b1=(lensAt(vUv+d)+lensAt(vUv-d)+lensAt(vUv+vec2(d.x,-d.y))+lensAt(vUv+vec2(-d.x,d.y)))*.25; a=mix(a,b1,.45*uK); }
+          a=mix(a,texture(uB2,cc*.5+.5).rgb,clamp(r2*.9*uK,0.,1.));
+          vec3 s=a*clamp(1.-.5*uVig*pow(r2,1.2),0.,1.);
+          vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b))*uGain;
+          float cl=smoothstep(.97,.995,max(s.r,max(s.g,s.b))), small=1.-smoothstep(.05,.3,texture(uAr,vUv).r);
+          o=vec4(l*(1.+cl*(uHdr*small*small*small+.3)),1.); }`,
+      { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
+        uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1 });
     // 3c. something between the scene and the lens, or around the scene:
     //  - textured glass (hammered / reeded / frosted): each point of the picture is seen through a bump of the glass, so the
     //    ray is bent by the local slope of the surface (refraction, n~1.5). Done as a displacement by the slope of a smooth
@@ -214,23 +214,18 @@ const OPT = (() => {
     const shutter = C.shutter || 0;
     if (shutter > 0) L = integrate(E, L, shutter, C.flash || 0, t); else accFresh = true;
     // 4. glass scatter: veiling glare (long tails) and the soft-focus halo around a sharp core
-    if (C.glare > 0 || C.halo > 0) {
-      const g1 = E.blur(L, 6 * sc, null, .5), g2 = E.blur(L, 24 * sc, null, .25), g3 = E.blur(L, 70 * sc, null, .125), h1 = E.blur(L, 9 * sc, null, .5), h2 = E.blur(L, 26 * sc, null, .25);
-      L = E.run(`uniform sampler2D uG1,uG2,uG3,uH1,uH2; uniform float uGl,uHa; void main(){ vec3 e=texture(uA,vUv).rgb;
-          // energy-conserving: a fraction of every pixel's light leaves its place and lands in the long tail (glare) or the
-          // halo around the sharp core (soft-focus lens). Real glass scatters a few percent, so only bright lights visibly glow.
-          vec3 gl=texture(uG1,vUv).rgb*.5+texture(uG2,vUv).rgb*.3+texture(uG3,vUv).rgb*.2;
-          vec3 ha=texture(uH1,vUv).rgb*.6+texture(uH2,vUv).rgb*.4;
-          o=vec4(e*(1.-uGl-uHa)+gl*uGl+ha*uHa,1.); }`,
-        { uA: L, uG1: g1, uG2: g2, uG3: g3, uH1: h1, uH2: h2, uGl: Math.min(.5, C.glare * k * .22), uHa: Math.min(.45, C.halo * k * .5) });
-    }
+    // (the combine happens in the finishing pass below: the wide blurs are cheap, the full-size pass is what costs)
+    let GL = null;
+    if (C.glare > 0 || C.halo > 0) GL = { g1: E.blur(L, 6 * sc, null, .5), g2: E.blur(L, 24 * sc, null, .25), g3: E.blur(L, 70 * sc, null, .125),
+      h1: E.blur(L, 9 * sc, null, .5), h2: E.blur(L, 26 * sc, null, .25), gl: Math.min(.5, C.glare * k * .22), ha: Math.min(.45, C.halo * k * .5) };
     // 5. aperture diffraction, as a real convolution: every pixel's light energy spreads along the spike directions set by the
     //    blade count, falling off like the real pattern (~1/distance) and spreading wider for red than blue. No sprites: a
     //    lamp makes long bright spikes in its own colour, a dim glint short faint ones, a long bright edge a smear of streaks.
+    let ST = null, GH = null; const pre = GL ? 1 - GL.gl - GL.ha : 1;   // light left at each point after glare took its share
     if (C.star && C.star[1] > 0) {
       const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = E.w * E.h > 1.2e6 ? .5 : .35;
-      const clip = E.blur(E.run(`void main(){ o=vec4(vec3(step(1.3,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: L }, "tmp", .25), 36 * sc, null, .25);
-      const H = E.run(`uniform sampler2D uClip; uniform float uThr; void main(){ float area=texture(uClip,vUv).r; vec3 e=texture(uA,vUv).rgb; float l=dot(e,vec3(.3,.59,.11)); float x=max(l-uThr,0.)*clamp(1.-(area-.12)*3.,0.,1.); o=vec4(e/max(l,1e-3)*x*x/(1.+x*.05),1.); }`, { uA: L, uClip: clip, uThr: 2.5 }, "tmp", q);   // only real light sources (recovered energy above white) radiate
+      const clip = E.blur(E.run(`uniform float uPre; void main(){ o=vec4(vec3(step(1.3,dot(texture(uA,vUv).rgb*uPre,vec3(.3,.59,.11)))),1.); }`, { uA: L, uPre: pre }, "tmp", .25), 36 * sc, null, .25);
+      const H = E.run(`uniform sampler2D uClip; uniform float uThr,uPre; void main(){ float area=texture(uClip,vUv).r; vec3 e=texture(uA,vUv).rgb*uPre; float l=dot(e,vec3(.3,.59,.11)); float x=max(l-uThr,0.)*clamp(1.-(area-.12)*3.,0.,1.); o=vec4(e/max(l,1e-3)*x*x/(1.+x*.05),1.); }`, { uA: L, uClip: clip, uThr: 2.5, uPre: pre }, "tmp", q);   // only real light sources (recovered energy above white) radiate
       const len = C.star[2] / 1080 * E.h * q;   // spike length in quarter-res texels
       let sum = null;
       for (let d = 0; d < dirs; d++) {
@@ -246,7 +241,7 @@ const OPT = (() => {
         }
         sum = sum ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: sum, uB: line }, "tmp", q) : line;
       }
-      L = E.run(`uniform sampler2D uSt; uniform float uStr; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uSt,vUv).rgb*uStr,1.); }`, { uA: L, uSt: sum, uStr: C.star[1] * k * .35 });
+      ST = { t: sum, k: C.star[1] * k * .35 };
     }
     // 5b. lens ghosts: light from a bright source bounces between glass surfaces inside the lens and lands again as dimmer,
     //     defocused copies, all on the line from the source through the centre of the frame (mirrored, scaled), tinted by
@@ -254,18 +249,31 @@ const OPT = (() => {
     //     lights, scaled about the centre by its own factor and blurred by its own defocus.
     if (C.ghosts > 0) {
             // only compact, very bright sources (sun, glints, lamps) make visible ghosts: big bright areas are suppressed like for stars
-      const gclip = E.blur(E.run(`void main(){ o=vec4(vec3(step(1.3,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: L }, "tmp", .25), 30 * sc, null, .25);
-      const src = E.run(`uniform sampler2D uClip; void main(){ vec3 e=texture(uA,vUv).rgb; float l=dot(e,vec3(.3,.59,.11)); float area=texture(uClip,vUv).r;
-          o=vec4(e/max(l,1e-3)*max(l-2.,0.)*clamp(1.-(area-.1)*3.,0.,1.),1.); }`, { uA: L, uClip: gclip }, "tmp", .25);
+      // (the star spikes count as bright area too: a light that throws long spikes is seen as a big bright patch)
+      const stU = { uSt: ST && ST.t, uStr: ST ? ST.k : 0 };
+      const gclip = E.blur(E.run(`uniform float uPre,uStr; uniform sampler2D uSt; void main(){ vec3 e=texture(uA,vUv).rgb*uPre+texture(uSt,vUv).rgb*uStr; o=vec4(vec3(step(1.3,dot(e,vec3(.3,.59,.11)))),1.); }`, { uA: L, uPre: pre, ...stU }, "tmp", .25), 30 * sc, null, .25);
+      const src = E.run(`uniform sampler2D uClip,uSt; uniform float uPre,uStr; void main(){ vec3 e=texture(uA,vUv).rgb*uPre+texture(uSt,vUv).rgb*uStr; float l=dot(e,vec3(.3,.59,.11)); float area=texture(uClip,vUv).r;
+          o=vec4(e/max(l,1e-3)*max(l-2.,0.)*clamp(1.-(area-.1)*3.,0.,1.),1.); }`, { uA: L, uClip: gclip, uPre: pre, ...stU }, "tmp", .25);
       const gh = E.run(`void main(){ vec2 c=vUv-.5; vec3 s=vec3(0);
           s+=texture(uA,.5-c*.55).rgb*vec3(.25,.9,.55)*.5;   s+=texture(uA,.5-c*1.25).rgb*vec3(.9,.35,.9)*.3;
           s+=texture(uA,.5+c*.42).rgb*vec3(1.,.7,.25)*.35;  s+=texture(uA,.5-c*2.1).rgb*vec3(.3,.6,1.)*.2;   s+=texture(uA,.5-c*.2).rgb*vec3(.8,1.,.5)*.6;
           o=vec4(s,1.); }`, { uA: src }, "tmp", .25);
       const ghB = E.blur(gh, 22 * sc, null, .25);   // ghosts are far out of focus: soft discs
-      L = E.run(`uniform sampler2D uG; uniform float uK; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uG,vUv).rgb*uK,1.); }`, { uA: L, uG: ghB, uK: C.ghosts * k * .12 });
+      GH = { t: ghB, k: C.ghosts * k * .12 };
     }
+    // glare, halo, star spikes and lens ghosts were built small; they are added here, inside the next full-size pass
+    const LIGHT = `uniform sampler2D uG1,uG2,uG3,uH1,uH2,uSt,uGh; uniform float uGl,uHa,uStr,uGk;
+      vec3 light(vec2 uv){ vec3 e=texture(uA,uv).rgb;
+        if(uGl+uHa>0.){ vec3 gl=texture(uG1,uv).rgb*.5+texture(uG2,uv).rgb*.3+texture(uG3,uv).rgb*.2; vec3 ha=texture(uH1,uv).rgb*.6+texture(uH2,uv).rgb*.4;
+          e=e*(1.-uGl-uHa)+gl*uGl+ha*uHa; }   // energy-conserving: a fraction of every pixel's light lands in the tail / halo
+        if(uStr>0.) e+=texture(uSt,uv).rgb*uStr; if(uGk>0.) e+=texture(uGh,uv).rgb*uGk; return e; }`;
+    const lightU = { uG1: GL && GL.g1, uG2: GL && GL.g2, uG3: GL && GL.g3, uH1: GL && GL.h1, uH2: GL && GL.h2, uGl: GL ? GL.gl : 0, uHa: GL ? GL.ha : 0,
+      uSt: ST && ST.t, uStr: ST ? ST.k : 0, uGh: GH && GH.t, uGk: GH ? GH.k : 0 };
+    for (const n in lightU) if (lightU[n] === null || lightU[n] === false) lightU[n] = null;
+    const addLight = () => (GL || ST || GH) ? E.run(LIGHT + `void main(){ o=vec4(light(vUv),1.); }`, { uA: L, ...lightU }) : L;
     // 6. sensor / film
     let y;
+    if (C.sensor === "screen" || C.sensor === "ccd") L = addLight();
     if (C.sensor === "screen") {
       // Re-photographing a screen, simulated as the actual setup:
       // 1. the scene is shown on an LCD: each screen pixel = R, G, B vertical stripes with a black matrix between them,
@@ -313,13 +321,13 @@ const OPT = (() => {
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uBl: yb });
     } else {
       const lut = tex[C.lut];
-      y = E.run(`uniform sampler2D uLut; uniform float uHasLut,uLeak;
+      y = E.run(LIGHT + `uniform sampler2D uLut; uniform float uHasLut,uLeak;
         vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
           return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
-        void main(){ vec3 e=texture(uA,vUv).rgb; vec3 s=pow(e/(1.+e*.25)*1.25,vec3(1./2.2));     // film takes highlights softly, never a hard clip
+        void main(){ vec3 e=light(vUv); vec3 s=pow(e/(1.+e*.25)*1.25,vec3(1./2.2));     // film takes highlights softly, never a hard clip
           vec3 f=uHasLut>.5?lut(s):s;
           float lx=clamp(1.-vUv.x*2.2,0.,1.); float lk=lx*lx*clamp(1.2-(1.-vUv.y),0.,1.); f+=vec3(1.,.35,.05)*lk*uLeak;   // light leak at the film edge
-          o=vec4(f,1.); }`, { uA: L, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
+          o=vec4(f,1.); }`, { uA: L, ...lightU, uLut: lut ? lut.t : null, uHasLut: lut ? 1 : 0, uLeak: (C.leak || 0) * k });
     }
     // dirt on the film, different on every shot: dust specks of all sizes (on the negative they print white, on the print or
     // scanner glass dark), 0-3 hairs (curled or straight, any angle, a few pixels wide, slightly soft), and on some frames a
@@ -347,43 +355,51 @@ const OPT = (() => {
           c=c+(vec3(.95,.97,1.)-c)*white*.85*uS; c*=1.-dark*.75*uS;
           o=vec4(c,1.); }`, { uA: y, uS: Math.min(1, C.scratch * k), uDs: ds + 1, uH: H.data, uN: H.n });
     }
-    if (C.photons > 0) {
-      const gsPx = Math.max(1, (C.grain ? C.grain[0] : 1) * 2.2 * sc), uN = Math.max(1, Math.round(C.photons)), share = C.share ?? .8, uT = Math.floor(t * 30) % 211;
-      // Random values live on a lattice of grain cells (film dye clouds, ~2.2 px at 1080), not per pixel: one small pass draws
-      // them per cell, the full-size pass reads them with one lookup, blended smoothly between neighbouring cells. Same
-      // statistics as drawing them per pixel, a fraction of the GPU work.
-      let lat = null;
-      if (uN > 12) lat = E.run(`uniform float uT,uShare; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+    // 6b + 7 in ONE full-size pass (the last one, drawn straight to the screen / photo when asked):
+    //   photons: light arrives as whole photons, so few photons = coarse speckle. Random values live on a lattice of grain
+    //   cells (film dye clouds, ~2.2 px at 1080), drawn by one small pass and read here with one lookup, blended smoothly
+    //   between neighbouring cells: same statistics as drawing them per pixel, a fraction of the GPU work.
+    //   grain: clumped dye clouds, strongest in shadows and mids, new every frame.
+    const ph = C.photons > 0, gsPx = Math.max(1, (C.grain ? C.grain[0] : 1) * 2.2 * sc), uN = Math.max(1, Math.round(C.photons || 1)), share = C.share ?? .8, uT = Math.floor(t * 30) % 211;
+    let lat = null;
+    if (ph && uN > 12) lat = E.run(`uniform float uT,uShare; float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         void main(){ vec2 cc=floor(gl_FragCoord.xy);
           vec2 u1=vec2(h3(vec3(cc,uT*7.1)),h3(vec3(cc,uT*7.1+.5))); float gs=sqrt(-2.*log(max(u1.x,1e-6)))*cos(6.2831*u1.y);
           vec3 u2=vec3(h3(vec3(cc,uT*3.3+.2)),h3(vec3(cc,uT*3.3+.4)),h3(vec3(cc,uT*3.3+.6))), u3=vec3(h3(vec3(cc,uT*5.7+.1)),h3(vec3(cc,uT*5.7+.3)),h3(vec3(cc,uT*5.7+.7)));
           vec3 go=sqrt(-2.*log(max(u2,1e-6)))*cos(6.2831*u3);
           o=vec4(gs*sqrt(uShare)+go*sqrt(1.-uShare),1.); }`, { uT, uShare: share }, "tmp", 1 / gsPx);
-      y = E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs; uniform sampler2D uL; uniform vec2 uLs;
-        float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
-        void main(){ vec3 c=clamp(texture(uA,vUv).rgb,0.,1.); if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0);
-          vec2 q=gl_FragCoord.xy;
+    const [gs, ga] = C.grain, FG = .5;   // film grain strength: .65 when softened afterwards, .5 now (matched by measurement)
+    const PHOT = `        vec3 photons(vec3 c){ if(uMono>.5) c=vec3(dot(c,vec3(.3,.59,.11))); vec3 p=clamp(pow(c,vec3(2.2))*uEv,0.,1.); vec3 hits=vec3(0); vec2 q=gl_FragCoord.xy;
           if(uN<=12.){ for(int i=0;i<12;i++){ if(float(i)>=uN) break; float fi=float(i);      // few photons: count every one
               float s=h3(vec3(q,fi+uT*64.)); vec3 own=vec3(h3(vec3(q,fi+uT*64.+.31)),h3(vec3(q,fi+uT*64.+.57)),h3(vec3(q,fi+uT*64.+.83)));
-              vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); } }
-          else {   // many photons: the count follows binomial statistics (mean n p, spread sqrt(n p (1-p))), drawn from the cell lattice
-            vec2 gq=gl_FragCoord.xy*uLs/uRes; vec2 cq=floor(gq), fq=fract(gq); fq=fq*fq*(3.-2.*fq);   // smooth blend between neighbouring clouds
-            vec3 g=texture(uL,(cq+fq+.5)/uLs).rgb;
-            if(uGs>1.05) g*=1.2;
-            if(uGs>1.05){ // film: grain lives in density, strongest in the midtones (shadows on the print stay clean)
-              vec3 sd=pow(p,vec3(1./2.2)); o=vec4(clamp(sd+g*sqrt(sd*(1.-sd)/uN)*.65,0.,1.),1.); return; }
-            hits=clamp(floor(uN*p+g*sqrt(uN*p*(1.-p))+.5),0.,uN); }   // sensor: whole photons only
-          o=vec4(pow(hits/uN,vec3(1./2.2)),1.); }`, { uA: y, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT });
-      const yb = E.blur(y, .55 * sc); y = yb;
+              vec3 r=mix(own,vec3(s),step(h3(vec3(q,fi+uT*64.+.11)),uShare)); hits+=step(r,p); }
+            return pow(hits/uN,vec3(1./2.2)); }
+          // many photons: binomial statistics (mean n p, spread sqrt(n p (1-p))), drawn from the cell lattice
+          vec2 gq=gl_FragCoord.xy*uLs/uRes; vec2 cq=floor(gq), fq=fract(gq); fq=fq*fq*(3.-2.*fq);
+          vec3 g=texture(uL,(cq+fq+.5)/uLs).rgb;
+          if(uGs>1.05){ g*=1.2; vec3 sd=pow(p,vec3(1./2.2)); return clamp(sd+g*sqrt(sd*(1.-sd)/uN)*uFg,0.,1.); }   // film: grain in density, strongest in mids
+          hits=clamp(floor(uN*p+g*sqrt(uN*p*(1.-p))+.5),0.,uN); return pow(hits/uN,vec3(1./2.2)); }   // sensor: whole photons only`;
+    let yin = y, phOn = ph;
+    if (ph && (uN <= 12 || gsPx <= 1.05)) {   // pixel-sized speckle is softened after it lands (as before), so it stays a separate step
+      yin = E.blur(E.run(`uniform float uN,uShare,uMono,uT,uEv,uGs,uFg; uniform sampler2D uL; uniform vec2 uLs;
+        float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+        ${PHOT}
+        void main(){ o=vec4(photons(clamp(texture(uA,vUv).rgb,0.,1.)),1.); }`,
+        { uA: y, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT, uGs: gsPx, uFg: .65 }), .55 * sc);
+      phOn = false;
     }
-    // 7. grain: clumped dye clouds, strongest in shadows and mids, new every frame
-    const [gs, ga] = C.grain;
-    y = E.run(`uniform float uGs,uGa,uT; void main(){ vec3 c=texture(uA,vUv).rgb; vec2 p=gl_FragCoord.xy/max(uGs*uRes.y/1080.,.6);
-        float n=noise(p+uT*17.3)*2.-1.; n+=(hash(gl_FragCoord.xy+uT*3.1)-.5)*.7;
-        vec3 cn=vec3(noise(p*.66+uT*5.1),noise(p*.66+uT*5.1+19.),noise(p*.66+uT*5.1+41.))*2.-1.;
-        float m=pow(1.-clamp(dot(c,vec3(.3,.59,.11)),0.,1.),.7)*.8+.2; o=vec4(c+(vec3(n)+cn*.5)*uGa*2.*m,1.); }`,
-      { uA: y, uGs: gs, uGa: ga * k, uT: Math.floor(t * 24) % 997 });
-    return y;
+    return E.run(`uniform float uPh,uN,uShare,uMono,uT,uEv,uGs,uSoft,uGsz,uGa,uT2,uFg; uniform sampler2D uL; uniform vec2 uLs;
+        float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+        ${PHOT}
+        void main(){ vec3 c=texture(uA,vUv).rgb;
+          if(uSoft>0.){ vec2 d=vec2(uSoft*.7)/uRes; c=(c*2.+texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)/6.; }
+          if(uPh>.5) c=photons(clamp(c,0.,1.));
+          vec2 p=gl_FragCoord.xy/max(uGsz*uRes.y/1080.,.6);
+          float n=noise(p+uT2*17.3)*2.-1.; n+=(hash(gl_FragCoord.xy+uT2*3.1)-.5)*.7;
+          vec3 cn=vec3(noise(p*.66+uT2*5.1),noise(p*.66+uT2*5.1+19.),noise(p*.66+uT2*5.1+41.))*2.-1.;
+          float m=pow(1.-clamp(dot(c,vec3(.3,.59,.11)),0.,1.),.7)*.8+.2; o=vec4(c+(vec3(n)+cn*.5)*uGa*2.*m,1.); }`,
+      { uA: yin, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uPh: phOn ? 1 : 0, uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT,
+        uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uT2: Math.floor(t * 24) % 997, uFg: FG }, target);
   }
   return { shot: 0, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; } };
 })();
