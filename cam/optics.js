@@ -421,7 +421,7 @@ const OPT = (() => {
           float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.)*smoothstep(-.02,.05,(c.g-c.b*.9)/lum);   // chlorophyll signature
           float veg=smoothstep(.02,.2,chl), sky=smoothstep(.08,.35,(c.b-c.r)/(c.b+c.r+.01));
           float warm=smoothstep(.1,.5,(c.r-c.g)/(c.r+c.g+.01));            // iron-oxide reds (brick, earth, rust) reflect strongly in infrared
-          float skin=smoothstep(.12,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.1,.22,abs(c.g-c.b)/(c.g+c.b+.01)))*(1.-veg);   // skin: red well above green, green and blue about equal (hair and brick have green clearly above blue)   // skin reflects ~1.3x its red in near-infrared: on the film it goes pale, never olive
+          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(.04,.14,lum)*(1.-veg);   // skin under any light: red well above green, lit (dark hair stays out)   // skin: red well above green, green and blue about equal (hair and brick have green clearly above blue)   // skin reflects ~1.3x its red in near-infrared: on the film it goes pale, never olive
           float nir=c.r*(1.+.35*warm+.35*skin)*mix(1.,.3,sky)+veg*c.g*uVeg;           // a grey stays grey (infrared ~ red for neutral surfaces)
           vec3 f=vec3(nir,c.r,c.g);                                              // IR -> red, red -> green, green -> blue
           f=f/(1.+f*.2)*1.2; vec3 s=enc(clamp(f,0.,1.));
