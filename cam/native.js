@@ -56,12 +56,16 @@ class RecEngine {
   params() {}
   blur(src, radius, dir = null, scale = 1) {     // identical to Engine.blur
     if (radius <= 0.01) return src;
-    let s = scale; while (radius * s > 24 && s > 0.125) s /= 2;
-    const f = `uniform vec2 uDir; uniform float uR;
-      void main(){ float sig=max(uR/2.,.5); vec4 acc=vec4(0); float wsum=0.;
-        for(int i=-36;i<=36;i++){ float x=float(i); if(abs(x)>uR*1.5+1.) continue; float w=exp(-x*x/(2.*sig*sig));
-          acc+=texture(uA,vUv+uDir*x/uRes)*w; wsum+=w; } o=acc/wsum; }`;
+    // Wide blurs work on a smaller copy: halve the picture step by step (each step averages 2x2 pixels, so nothing
+    // sparkles or aliases), blur there with a short kernel, and let the next pass scale it back up. This is how real-time
+    // engines do bloom and glow; the result looks the same because blurred light has no fine detail left to lose.
+    let s = scale; while (radius * s > 6 && s > 1 / 16) s /= 2;
     let a = src;
+    for (let d = scale / 2; d >= s; d /= 2) a = this.run(`void main(){ o=texture(uA,vUv); }`, { uA: a }, "tmp", d);
+    const f = `uniform vec2 uDir; uniform float uR;
+      void main(){ float sig=max(uR/2.,.5); int n=int(ceil(uR*1.5+1.)); vec4 acc=vec4(0); float wsum=0.;
+        for(int i=0;i<=40;i++){ if(i>2*n) break; float x=float(i-n); float w=exp(-x*x/(2.*sig*sig));
+          acc+=texture(uA,vUv+uDir*x/uRes)*w; wsum+=w; } o=acc/wsum; }`;
     if (!dir || dir[0]) a = this.run(f, { uA: a, uDir: [1, 0], uR: radius * (dir ? dir[0] : 1) * s }, "tmp", s);
     if (!dir || dir[1]) a = this.run(f, { uA: a, uDir: [0, 1], uR: radius * (dir ? dir[1] : 1) * s }, "tmp", s);
     return a;
