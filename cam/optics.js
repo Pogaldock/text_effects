@@ -7,16 +7,16 @@
 "use strict";
 const OPT = (() => {
   const CAMS = {
-    "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
+    "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
-    "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "film_warm", grain: [1, 0], photons: 90, share: 0.8 },
-    "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "film_faded", grain: [1, 0], photons: 70, share: 0.8 },
-    "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 140, share: 0.85 },
-    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 140, share: 0.85 },
+    "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
+    "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
+    "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "ref_soft_focus_dream", grain: [1, 0], photons: 140, share: 0.85 },
+    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], sensor: "film", lut: "ref_star_filter", grain: [1, 0], photons: 140, share: 0.85 },
     // from his refs: sunlit film scans (sprinklers, field, wet hair), saturated, warm highlights, teal shadows
-    "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: 0.8 },
+    "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "ref_sunlit_film", grain: [1, 0], photons: 110, share: 0.8 },
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
-    "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: 0.8, shutter: .45, flash: .3 },
+    "Slow shutter": { lens: { ca: .5, dist: .6, soft: .4, vig: .6 }, hdr: 30, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, 0], photons: 110, share: 0.8, shutter: .45, flash: .3 },
     // the blue hand: lens far out of focus, ~5 photons per pixel caught (fitted to the ref's noise), channels partly sharing photons
     "Photon hand": { lens: { ca: .4, dist: 0, soft: 0, vig: .3 }, defocus: .22, ev: -.2, hdr: 6, glare: .15, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [.75, 0], photons: 9, read: 1.1, share: .55 },
     // the ghost figure / blurred profile: black & white, a long shutter, ~5 photons per pixel
@@ -25,13 +25,13 @@ const OPT = (() => {
     "Screen rephoto": { lens: { ca: .8, dist: .4, soft: .5, vig: .5 }, hdr: 6, glare: .25, halo: 0, star: null, sensor: "screen", grain: [.45, 0], photons: 48, share: 0.6 },
     // the wet hair / lake refs: the sun's reflection on water is thousands of tiny, extremely bright points; with real
     // light energy each one blooms through the slightly defocused lens into a disc and throws short diffraction spikes
-    "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 110, share: .8 },
+    "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "ref_sun_glints", grain: [1, 0], photons: 110, share: .8 },
     // the night church: a direct flash in the dark, near things blown bright, the light dying off with distance (AI depth)
-    "Night flash": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, flashPow: 1.6, ambient: -2.5, hdr: 10, glare: .1, halo: .1, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 14, share: .8 },
+    "Night flash": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, flashPow: 1.6, ambient: -2.5, hdr: 10, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_night_flash", grain: [1, 0], photons: 14, share: .8 },
     // the blossom / forest refs: a lens with a real focal plane, the background melting by distance (AI depth)
-    "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "film_vivid", grain: [1, 0], photons: 120, share: .8 },
+    "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "ref_shallow_focus", grain: [1, 0], photons: 120, share: .8 },
     // the forest (#47): sun through the trees, the lens's own reflections strung across the frame
-    "Lens ghosts": { lens: { ca: .5, dist: .4, soft: .4, vig: .5 }, ghosts: 1.4, hdr: 40, glare: .3, halo: .25, star: ["cross4", .9, 150], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 110, share: .8 },
+    "Lens ghosts": { lens: { ca: .5, dist: .4, soft: .4, vig: .5 }, ghosts: 1.4, hdr: 40, glare: .3, halo: .25, star: ["cross4", .9, 150], sensor: "film", lut: "ref_lens_ghosts", grain: [1, 0], photons: 110, share: .8 },
     // ---- looks measured from Rowan's references (tone + colour per brightness level, cam/optics/ref_*.png) + their optics ----
     "Water glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .08, hdr: 60, glare: .2, halo: .25, star: ["star6", .7, 60], sensor: "film", lut: "ref_water", grain: [1, 0], photons: 100, share: .8 },
     "Sprinkler sun": { lens: { ca: .6, dist: .5, soft: .5, vig: .5 }, hdr: 50, glare: .45, halo: .3, mist: .6, star: null, sensor: "film", lut: "ref_sprinkler", grain: [1, 0], photons: 90, share: .8, leak: .12 },
@@ -43,8 +43,8 @@ const OPT = (() => {
     // #26: two exposures on one frame (first press stores, second press shoots)
     "Double exposure": { multi: 1, lens: { ca: .5, dist: .6, soft: .5, vig: .7 }, hdr: 14, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_print", grain: [1.2, 0], photons: 70, share: .8 },
     // #28: teal and amber film with the dirt of a real negative (different on every shot)
-    "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_sprinkler", grain: [1.1, 0], photons: 80, share: .8 },
-    "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "film_warm", grain: [1, 0], photons: 40, share: 0.8 },
+    "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0], photons: 80, share: .8 },
+    "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0], photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
   // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
@@ -78,7 +78,8 @@ const OPT = (() => {
       const d = x.getImageData(0, 0, c.width, c.height).data; tex[name] = { t: E.texFrom(d, c.width, c.height), w: c.width, h: c.height }; };
     return null;
   }
-  function preload(E) { for (const n of ["film_warm", "film_faded", "film_vivid", "ref_water", "ref_sprinkler", "ref_match", "ref_2004", "ref_blossom", "ref_bluerun", "ref_print"]) load(E, n); }
+  const STOCKS = () => [...new Set(["film_vivid", "film_warm", "film_faded", ...Object.values(CAMS).map(c => c.lut).filter(Boolean)])];   // every colour table a look uses
+  function preload(E) { for (const n of STOCKS()) load(E, n); }
 
 
 
@@ -90,7 +91,7 @@ const OPT = (() => {
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
     screen: { pitch: ["screen pixel size", 1.5, 8], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", ["film_vivid", "film_warm", "film_faded", "ref_water", "ref_sprinkler", "ref_match", "ref_2004", "ref_blossom", "ref_bluerun", "ref_print", "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },

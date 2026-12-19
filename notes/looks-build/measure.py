@@ -20,3 +20,14 @@ def stats(ims):
         if k.sum()<50: ma.append(np.nan);mb.append(np.nan);sd.append(np.nan); continue
         ma.append(float(A[k].mean()));mb.append(float(B[k].mean()));sd.append(float(np.hypot(A[k]-A[k].mean(),B[k]-B[k].mean()).mean()))
     return dict(q=q.tolist(),a=ma,b=mb,sd=sd)
+
+# Which references each look is measured from (refs-cam numbers). Rerun: python3 measure.py groups
+GROUPS = {
+    "Disposable": [5, 8, 12], "35mm point & shoot": [13, 20, 50], "Faded print": [10, 26, 43], "Sunlit film": [21, 28, 41],
+    "Night flash": [5, 7, 8], "Shallow focus": [16, 41], "Slow shutter": [29, 30, 20], "Dusty film": [15, 16, 49],
+    "Night haze": [27, 47], "Soft focus dream": [32, 34, 4], "Star filter": [31, 44, 47], "Lens ghosts": [47, 35], "Sun glints": [2, 18, 24],
+}
+if __name__ == "__main__" and sys.argv[1:] == ["groups"]:
+    S = json.load(open("stats.json"))
+    for name, ids in GROUPS.items(): S[name] = stats([load(i) for i in ids]); print(name, [round(x) for x in S[name]["q"][::8]])
+    json.dump(S, open("stats.json", "w"))

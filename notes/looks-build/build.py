@@ -21,7 +21,13 @@ def lut(name, tone=.85, shift=1.0, satmax=2.6):   # full strength: at .35/.55 ev
     for bi in range(32): img[:,bi*32:(bi+1)*32]=(out[:,:,bi][...,::-1].transpose(1,0,2)*255+.5).astype(np.uint8)  # rows g, cols r, RGB
     return img
 import sys
+import re
+slug=lambda n: "ref_" + re.sub(r"[^a-z0-9]+", "_", n.lower()).strip("_")
 names={"Water glints":"ref_water","Sprinkler sun":"ref_sprinkler","Match light":"ref_match","2004 snapshot":"ref_2004","Blossom haze":"ref_blossom","Blue run":"ref_bluerun","Old print":"ref_print"}
+for n in ["Disposable","35mm point & shoot","Faded print","Sunlit film","Night flash","Shallow focus","Slow shutter","Dusty film","Night haze","Soft focus dream","Star filter","Lens ghosts","Sun glints"]: names[n]=slug(n)
+# References dominated by one subject colour (green foliage, pink flowers, green smoke) would tint every photo with that
+# subject: for those, keep the tone and saturation, take only a little of the colour shift.
+SHIFT = {"Star filter": .15, "Lens ghosts": .15, "Sun glints": .2, "Soft focus dream": .2, "Night haze": .2, "Shallow focus": .3, "Dusty film": .3, "Sunlit film": .5, "Blossom haze": .6}
 for k,v in names.items():
-    im=lut(k); cv2.imwrite('/home/claude/text_effects/cam/optics/%s.png'%v, im[...,::-1])
+    im=lut(k, shift=SHIFT.get(k, 1.0)); cv2.imwrite(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)),'../../cam/optics/%s.png'%v), im[...,::-1])
     print(v, im[0,0], im[16,16*32+16], im[31,31*32+31])
