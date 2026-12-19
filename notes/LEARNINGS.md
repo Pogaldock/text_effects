@@ -215,3 +215,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
   physical process with real randomness (different every shot/frame). Rejected: fake foreground object, fixed hair line.
   Film dirt now: dust with power-law sizes as irregular clumps (both polarities), hairs as worm-like chains (curvature random
   walk, persistence length random per fibre), scratches along film travel; reseeded per photo, dust per video frame.
+
+## Native app bring-up (19 Dec 2026), root causes to not repeat
+- Black output: the page sends shaders once; the app kept only the newest message and dropped the rest. Every message carrying resources must be consumed.
+- Sideways picture: SurfaceTexture's matrix already includes the sensor rotation on the S25. Never add a second rotation.
+- Phone crash: every preview-size change created a new set of pool buffers that were never freed (54 -> 162 in 4 steps). Any id-per-size scheme needs a free path; test by changing sizes repeatedly and counting buffers.
+- Swipe: touches were never removed from the pointer map; phones give each touch a new id, tests reused id 1. Test gestures with fresh touch ids (CDP Input.dispatchTouchEvent).
+- A comment inserted mid-line swallowed code; the page is now syntax-checked by a pre-commit hook.
