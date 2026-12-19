@@ -559,13 +559,13 @@ async function startRec() {
 function recPace(t0) {
   const dt = t0 - (REC.lastT || t0); REC.lastT = t0; if (!dt) return; REC.ft = (REC.ft || dt) * .9 + dt * .1;
   const budget = 1000 / REC.fps; if (t0 - (REC.kT || 0) < 1500) return;
-  if (REC.ft > budget * 1.08 && REC.k > .6) { REC.k = Math.round((REC.k - .1) * 10) / 10; REC.kT = t0; }
+  if (REC.ft > budget * 1.08 && REC.k > .5) { REC.k = Math.round((REC.k - .1) * 10) / 10; REC.kT = t0; }
   else if (REC.ft < budget * .8 && REC.k < 1) { REC.k = Math.round((REC.k + .1) * 10) / 10; REC.kT = t0; }
 }
 // called after every rendered frame while recording: the canvas is already at the recording size
 function recFrame() {
   if (!REC.on || cv.width !== REC.w || cv.height !== REC.h) return;
-  if (REC.venc.encodeQueueSize > 3) { REC.dropped++; return; }   // encoder busy: skip this frame rather than pile up
+  if (REC.venc.encodeQueueSize > 8) { REC.dropped++; return; }   // encoder far behind: skip (the queue size jumps around; 3 dropped good frames)
   const ts = Math.round((performance.now() - REC.t0) * 1000), f = new VideoFrame(cv, { timestamp: ts, duration: Math.round(1e6 / REC.fps) });
   REC.venc.encode(f, { keyFrame: REC.n % (REC.fps * 2) === 0 }); f.close(); REC.n++;
 }
