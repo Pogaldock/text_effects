@@ -76,7 +76,7 @@ class Engine {
     return { tex: t, fb, w, h, fmt };
   }
   tmp(scale = 1) { // pooled target, freed every frame
-    const w = Math.max(1, Math.round(this.w * scale)), h = Math.max(1, Math.round(this.h * scale));
+    const [w, h] = Array.isArray(scale) ? scale.map(v => Math.max(1, Math.round(v))) : [Math.max(1, Math.round(this.w * scale)), Math.max(1, Math.round(this.h * scale))];   // [w, h] = explicit size
     let r = this.pool.find(x => !x.busy && x.w === w && x.h === h);
     if (!r) { r = this.rt(w, h); this.pool.push(r); }
     r.busy = true; return r;

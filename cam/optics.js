@@ -108,7 +108,7 @@ const OPT = (() => {
   const flat = C => ({ veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -127,17 +127,20 @@ const OPT = (() => {
   let invTex = null;
   // the radio link over time: deterministic chaos from the clock (same t = same signal), so video and photo agree.
   // Signal: a base level set by range, slow drift, and random fades (each 0.1-1.5 s, 6-22 dB deep) like flying behind a
-  // body, tree or wall. Click rate rises ~10x per 4 dB below threshold (FM threshold behaviour); colour dies near 6 dB.
+  // body, tree or wall. 
   const hh = x => { const v = Math.sin(x * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
   function analogLink(t, range) {
-    let cnr = 24 - 18 * range + 1.5 * Math.sin(t * 1.3) + 1 * Math.sin(t * 3.7 + 1);
-    const w = .8, i0 = Math.floor(t / w);
-    for (let i = i0 - 3; i <= i0 + 1; i++) if (hh(i) < .2) { const c = (i + hh(i + .3)) * w, d = .1 + 1.2 * hh(i + .7), dep = 3 + 16 * Math.pow(hh(i + .9), 2);
-      cnr -= dep * Math.exp(-Math.pow((t - c) / d, 2) * 2); }
-    const frame = Math.floor(t * 25) % 997, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-    return { cnr, frame, p: Math.min(.35, .01 * Math.pow(10, (10 - cnr) / 5)), sig: 5 / 255 * Math.pow(10, (16 - cnr) / 20) * (1 + Math.max(0, 8 - cnr) * .12), sigC: 1.1 * 3.5 / 255 * Math.pow(10, (16 - cnr) / 20) * (1 + Math.max(0, 8 - cnr) * .05),
-      kill: sm(-.5, 2.5, cnr), ph: sm(11, 3, cnr), jit: 3 * sm(8, 2, cnr), roll: cnr < 2.5 ? (t * .7 + hh(frame)) % 1 * sm(2.5, 0, cnr) : 0,
-      echo: .08 + .1 * hh(Math.floor(t * 2) + .4), ed: 5 + 10 * hh(Math.floor(t * 2) + .8), lost: sm(3, -1, cnr) };
+    // fitted to six DVR recordings: clean most of the time; breakups 1-17 per minute (more at range), mostly 0.05-0.35 s,
+    // now and then a long one (0.6-3 s), and the signal flickers frame to frame inside a breakup
+    const frame = Math.floor(t * 30) % 997, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+    let cnr = 31 - 12 * range + 1.5 * Math.sin(t * .7) + Math.sin(t * 2.3 + 1);
+    const w = .25, i0 = Math.floor(t / w), pr = .01 + .06 * range * range;
+    for (let i = i0 - 14; i <= i0 + 1; i++) if (hh(i) < pr) {
+      const long = hh(i + .11) < .15, d = long ? .6 + 2.4 * hh(i + .7) : .05 + .3 * Math.pow(hh(i + .7), 2), c = (i + hh(i + .3)) * w;
+      const env = sm(c - .04, c, t) * (1 - sm(c + d, c + d + .06, t));
+      if (env > 0) cnr -= env * (10 + 18 * hh(i + .9)) * (.45 + .9 * hh(frame + i * 7.3));   // flicker frame to frame
+    }
+    return { cnr, frame, kill: sm(3, 6, cnr), jit: 3 * sm(8, 3, cnr), roll: 0, lost: sm(2, -2, cnr) };
   }
   function curveInv(E) { if (invTex) return invTex; if (E.dataTex) return invTex = E.dataTex("curveInv", 1024, 1, INV); const gl = E.gl; invTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, invTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1024, 1, 0, gl.RED, gl.FLOAT, INV); E.params(gl.TEXTURE_2D, false); return invTex; }
@@ -388,57 +391,48 @@ const OPT = (() => {
           float m=dot(s,vec3(.3,.59,.11)); s=clamp(mix(vec3(m),s,1.25),0.,1.);
           o=vec4(s,1.); }`, { uA: L, uVeg: 3.5 * (C.veg ?? 1), uInv: curveInv(E), uCmax: CMAX });
     } else if (C.sensor === "analog") {
-      // analog FPV link (5.8 GHz FM video, PAL composite), simulated as a signal, not an overlay:
-      //  1. the FPV camera: its own hard sharpening and punchy colour, picture -> Y (brightness) + U,V (colour) as in composite video
-      //  2. the radio link: the received signal strength (carrier-to-noise ratio, dB) drifts and drops at random (body blocking,
-      //     trees, multipath). Above ~12 dB: clean with fine noise. Near the FM threshold the demodulator throws impulses
-      //     ("sparklies": short black/white dashes along the line, trailing off to the right). Lower: colour burst lost (black and
-      //     white), line sync slips (lines shift sideways), then the picture rolls and drowns in snow.
-      //  3. the decoder: colour carries far less detail than brightness (colour bleeds sideways), fine brightness detail leaks into
-      //     colour (rainbow shimmer), colour edges leak into brightness (dot crawl), reflections arrive late (faint ghost to the right).
-      const rf = analogLink(t, C.range ?? .5), as = Math.min(1, 660 / Math.max(1, E.w));   // ~640 samples per line, like the real signal
-      const yuv = E.run(ENC + `void main(){ vec2 d=vec2(1.5)/uRes; vec3 a=texture(uA,vUv).rgb;
-          vec3 b=(texture(uA,vUv+vec2(d.x,0)).rgb+texture(uA,vUv-vec2(d.x,0)).rgb+texture(uA,vUv+vec2(0,d.y)).rgb+texture(uA,vUv-vec2(0,d.y)).rgb)*.25;
-          vec3 c=enc(clamp(a+(a-b)*.9,0.,1.));   // FPV cameras sharpen
-          float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,(c.b-Y)*.492*1.6,(c.r-Y)*.877*1.6,1.); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX }, "tmp", as);
-      y = E.run(`uniform float uAnCnr,uAnP,uAnSig,uAnSigC,uAnKill,uAnJit,uAnRoll,uAnEcho,uAnEd,uAnF,uAnLost,uAnPh;
+      // analog FPV link, simulated as the real signal chain and fitted to DVR footage (see notes/LEARNINGS.md, "analog"):
+      //  camera (NTSC) -> composite video: brightness + colour on a 3.58 MHz carrier whose phase flips every line
+      //  -> FM transmitter (~1 MHz deviation, no pre-emphasis) -> receiver noise at the current carrier-to-noise ratio
+      //  -> phase-difference demodulator, arg(z[n] * conj(z[n-1])) (noise written relative to the carrier, so every sample
+      //     needs only its neighbours: parallel on the GPU) -> decoder: brightness through 7 MHz, colour demodulated and
+      //     low-passed to 1.6 MHz, colour gain -> the goggles' DVR: one 240-line field stretched to the screen.
+      // Everything the eye reads as "analog" comes out of this by itself: tall thin brightness streaks at the colour
+      // carrier frequency, coloured blobs, clicks near the FM threshold, colour drifting and snow as the signal sinks.
+      const rf = analogLink(t, C.range ?? .5); if (C.cnrFix != null) { rf.cnr = C.cnrFix; rf.kill = 1; rf.lost = 0; rf.jit = 0; }   // cnrFix: tests only
+      const NL = Math.round(320 * E.h / E.w), NS = 1204;            // lines per field over this frame; samples per line (28.6 MHz x 42 us)
+      const lk = rf.kill, cnr = Math.pow(10, rf.cnr / 10);
+      const link = E.run(ENC + `uniform float uFmVar,uFmF,uFmJit,uFmRoll; uniform vec2 uFmN;
         float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
-        void main(){ float lines=uRes.y, ln=floor(vUv.y*lines+uAnRoll*lines);
-          // line sync: a weak signal makes groups of lines start late or early together (jagged edges), now and then one line far off
-          float g=ln/6., sj=mix(hs(vec3(floor(g),uAnF,3.)),hs(vec3(floor(g)+1.,uAnF,3.)),smoothstep(0.,1.,fract(g)))-.5;
-          float dx=sj*uAnJit*.6+step(.985,hs(vec3(ln,uAnF,4.)))*(hs(vec3(ln,uAnF,6.))-.5)*uAnJit*10.;
-          vec2 uv=vec2(vUv.x+dx/uRes.x, fract(vUv.y+uAnRoll)); vec2 px=vec2(1./uRes.x,0.);
-          vec3 s0=texture(uA,uv).rgb; float Y=(s0.r*2.+texture(uA,uv-px).r+texture(uA,uv+px).r)*.25;
-          vec2 C=vec2(0); for(int i=-4;i<=4;i++) C+=texture(uA,uv+px*float(i)*2.).gb; C/=9.;   // colour: ~1/4 of the detail, bleeds sideways
-          float hf=s0.r-Y; float ph=uv.x*uRes.x*2.1+ln*1.5708+uAnF*3.14159;
-          C+=vec2(cos(ph),sin(ph))*hf*(.9+uAnPh*1.5);                   // cross-colour: rainbow on fine detail, worse as the signal weakens
-          Y+=length(texture(uA,uv+px).gb-texture(uA,uv-px).gb)*cos(ph)*.12;   // dot crawl on colour edges
-          Y+=(texture(uA,uv-px*uAnEd).r-.3)*uAnEcho;                     // multipath ghost
-          // colour phase errors: the hue swings line by line (rainbow banding), colour goes pastel
-          float a=uAnPh*(.7+sin(ln*.045+uAnF*1.7)*1.2+(hs(vec3(ln,uAnF,11.))-.5)*1.2);   // drifts toward purple, then bands C=mat2(cos(a),-sin(a),sin(a),cos(a))*C*(1.-.35*uAnPh);
-          // receiver noise on the real PAL grid (288 lines per field; the DVR's scaler and 4:2:0 MJPEG blend ~1.5 of them, so ~260
-          // noise rows per frame width; 640 samples per line), measured on DVR footage: brightness noise is 1 sample wide and one field line tall (fine vertical streaks);
-          // FM noise rises with frequency, so it is strongest at the colour carrier and decodes mostly as colour, band-limited
-          // to ~4.5 samples (coloured blobs stretched sideways). Gaussian from two uniforms (x2.45 = unit spread).
-          float fr=vUv.y*260.*uRes.y/uRes.x+uAnRoll*260., fl=floor(fr), fv=smoothstep(0.,1.,fract(fr)), xs=uv.x*640.; float xi=floor(xs), x=xi;
-          float gy=vUv.y*115.*uRes.y/uRes.x+uAnRoll*115., fy=floor(gy), gv=smoothstep(0.,1.,fract(gy));   // rows blend like the DVR's scaler
-          Y+=mix(hs(vec3(xi,fy,uAnF))+hs(vec3(xi,fy,uAnF+9.)),hs(vec3(xi,fy+1.,uAnF))+hs(vec3(xi,fy+1.,uAnF+9.)),gv)*2.45*1.75*1.2*uAnSig-2.45*1.75*1.2*uAnSig;   // tall thin streaks (measured 1 x 3)
-          float cx=xs/6.5, cf=smoothstep(0.,1.,fract(cx)), c0=floor(cx);
-          vec2 n00=vec2(hs(vec3(c0,fl,uAnF+31.)),hs(vec3(c0,fl,uAnF+37.))), n10=vec2(hs(vec3(c0+1.,fl,uAnF+31.)),hs(vec3(c0+1.,fl,uAnF+37.)));
-          vec2 n01=vec2(hs(vec3(c0,fl+1.,uAnF+31.)),hs(vec3(c0,fl+1.,uAnF+37.))), n11=vec2(hs(vec3(c0+1.,fl+1.,uAnF+31.)),hs(vec3(c0+1.,fl+1.,uAnF+37.)));
-          C+=(mix(mix(n00,n10,cf),mix(n01,n11,cf),fv)-.5)*3.46*1.6*1.4*uAnSigC;     // uniform -> unit spread (x3.46), x1.6 for the 2-D interpolation
-          // FM threshold clicks: a spike in brightness (2-3 samples) that rings through the colour filter as a rainbow dash
-          // (~10-40 samples, hue turning along it). At most one per 32-sample cell: two cells checked, cheap.
-          for(int k=0;k<2;k++){ float ce=floor(xs/32.)-float(k); if(hs(vec3(ce,fl,uAnF+17.))<uAnP){
-            float x0=ce*32.+hs(vec3(ce,fl,uAnF+19.))*32., d=xs-x0; if(d>=0.){ float amp=.3+.5*hs(vec3(ce,fl,uAnF+2.)), len=6.+18.*hs(vec3(ce,fl,uAnF+4.));
-              Y+=(hs(vec3(ce,fl,uAnF+5.))<mix(.25,.75,Y)?-1.:1.)*amp*exp(-d/1.5)*.8; float hu=hs(vec3(ce,fl,uAnF+8.))*6.283+d*.45;
-              C+=vec2(cos(hu),sin(hu))*amp*.5*exp(-d/len)*smoothstep(0.,3.,d); } } }
-          C*=uAnKill;
-          // no signal: hard black/white snow in short horizontal streaks, the picture faintly under it
-          float L=2.+10.*hs(vec3(ln,uAnF,29.)); float sn=smoothstep(.35,.65,hs(vec3(floor(x/L),ln,uAnF+23.)));
-          Y=mix(Y,sn*.85+Y*.3,uAnLost); C*=1.-uAnLost;
-          vec3 rgb=vec3(Y+C.y/.877/1.25, Y-.395*C.x/1.25-.581*C.y/1.25, Y+C.x/.492/1.25);
-          o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: yuv, uAnCnr: rf.cnr, uAnP: rf.p, uAnSig: rf.sig, uAnKill: rf.kill, uAnJit: rf.jit, uAnRoll: rf.roll, uAnEcho: rf.echo, uAnEd: rf.ed, uAnF: rf.frame, uAnLost: rf.lost, uAnPh: rf.ph, uAnSigC: rf.sigC }, "tmp", as);
+        vec2 g2(float n,float l){ float a=max(hs(vec3(n,l,uFmF)),1e-6), b=hs(vec3(n,l,uFmF+5.)); return sqrt(-2.*log(a))*vec2(cos(6.2832*b),sin(6.2832*b)); }
+        vec2 vn(float n,float l){ return g2(n,l)*sqrt(uFmVar*.5); }     // receiver noise, flat across the IF band (matched to the footage)
+        float comp(float n,float l){ if(n<uFmN.x*.012||n>=uFmN.x||l<1.) return 0.; vec2 uv=vec2((n+.5)/uFmN.x,(l+.5)/uFmN.y); vec3 c=enc(clamp(texture(uA,uv).rgb,0.,1.));   // outside the line: blanking (black)
+          float Y=dot(c,vec3(.299,.587,.114)); float w=6.2832*3.579545/28.6*n+3.14159*(l+uFmF);
+          return Y+.493*(c.b-Y)*sin(w)+.877*(c.r-Y)*cos(w); }
+        void main(){ float l=floor(vUv.y*uFmN.y), n=floor(vUv.x*uFmN.x);
+          float sl=(hs(vec3(floor(l/5.),uFmF,3.))-.5)*uFmJit+step(.985,hs(vec3(l,uFmF,4.)))*(hs(vec3(l,uFmF,6.))-.5)*uFmJit*6.;   // line sync slips
+          float nn=n+floor(sl); float k=6.2832*1./28.6;
+          float dphi=k*(comp(nn,l)*2.-1.);
+          vec2 z1=vec2(1,0)+vn(n,l), z0=vec2(1,0)+vn(n-1.,l);
+          vec2 pr=vec2(z1.x*z0.x+z1.y*z0.y, z1.y*z0.x-z1.x*z0.y);                      // z[n] * conj(z[n-1])
+          float vid=((dphi+atan(pr.y,pr.x))/k+1.)*.5;
+          o=vec4(vid,0,0,1); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2, uFmRoll: 0 }, "tmp", [NS, NL]);
+      y = E.run(`uniform vec2 uFmN; uniform float uFmF,uFmKill,uFmCg,uFmYc;
+        void main(){ float l=floor(vUv.y*uFmN.y), n0=floor(vUv.x*uFmN.x); float dx=1./uFmN.x;
+          float Y=0., wy=0.; vec2 C=vec2(0); float wc=0.;
+          for(int i=-14;i<=14;i++){ float fi=float(i); float v=texture(uA,vec2((n0+fi+.5)*dx,vUv.y)).r;
+            if(abs(fi)<=14.){ float h=fi==0.?1.:sin(3.14159*fi*uFmYc)/(3.14159*fi*uFmYc); h*=.5+.5*cos(3.14159*fi/15.); Y+=v*h; wy+=h; }   // brightness: sharp cut near 5 MHz (FM noise piles up under it: the ripple in the footage)
+            float w=6.2832*3.579545/28.6*(n0+fi)+3.14159*(l+uFmF); float hc=.5+.5*cos(3.14159*fi/15.);                           // colour band (matched to the footage)
+            C+=v*vec2(sin(w),cos(w))*hc; wc+=hc; }
+          Y/=wy; C=C/wc*2.*uFmCg*uFmKill;
+          vec3 rgb=vec3(Y+C.y/.877, Y-.299/.587*C.y/.877-.114/.587*C.x/.493, Y+C.x/.493);
+          o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: link, uFmN: [NS, NL], uFmF: rf.frame, uFmKill: lk, uFmCg: 1.5, uFmYc: C.yc ?? .46 }, "tmp", [NS, NL]);
+      // the goggles' DVR stores one field and blends neighbouring lines when it stretches it to the frame (measured: noise holds over ~2 lines)
+      y = E.run(`void main(){ vec2 d=vec2(0,1./uRes.y); o=vec4(texture(uA,vUv-d).rgb*.25+texture(uA,vUv).rgb*.5+texture(uA,vUv+d).rgb*.25,1.); }`, { uA: y }, "tmp", [NS, NL]);
+      if (rf.lost > 0) y = E.run(`uniform float uFmLost,uFmF; float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
+          void main(){ vec3 c=texture(uA,vUv).rgb; float ln=floor(vUv.y*uRes.y); float L=2.+10.*hs(vec3(ln,uFmF,29.));
+            float sn=smoothstep(.35,.65,hs(vec3(floor(vUv.x*uRes.x/L),ln,uFmF+23.))); o=vec4(mix(c,vec3(sn*.85)+dot(c,vec3(.3,.59,.11))*.3,uFmLost),1.); }`,
+          { uA: y, uFmLost: rf.lost, uFmF: rf.frame }, "tmp", [NS, NL]);
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
       const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-5.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
