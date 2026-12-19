@@ -430,6 +430,7 @@ $("flip").onclick = () => { S.facing = S.facing === "user" ? "environment" : "us
 const PT = new Map(); let pinch = null, pressT = 0, pressTimer = 0, moved = false;
 let ev0 = 0, y0 = 0, x0 = 0, axis = null;
 cv.addEventListener("pointerdown", e => { if ($("sheet").classList.contains("open")) { sheet(false); pressT = -1; return; }
+  if (e.isPrimary) { PT.clear(); pinch = null; }   // first finger down: nothing else can still be touching
   PT.set(e.pointerId, [e.clientX, e.clientY]); moved = false; ev0 = METER.ev; y0 = e.clientY; x0 = e.clientX; axis = null;
   if (PT.size === 2) { const [a, b] = [...PT.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: Z.target }; clearTimeout(pressTimer); }
   else { pressT = performance.now(); clearTimeout(pressTimer); pressTimer = setTimeout(() => { if (!pinch && !moved) { aeLock(true); pressT = -1; } }, 600); } });
@@ -444,7 +445,8 @@ cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; if (
 // swipe left / right: the next / previous look (like changing filters in a phone camera)
 function stepLook(dir) { const L = [...Object.keys(S.mine || {}), ...Object.keys(OPT.CAMS)], i = L.indexOf(S.preset), n = L[(i + dir + L.length) % L.length];
   S.preset = n; clearDX(); KIT.load(n); if (S.auto !== false) setAuto(true); save(); renderPresets(); msg(n, 1200); }
-const ptUp = e => { if (axis === "x" && !pinch && PT.size === 1 && Math.abs(e.clientX - x0) > 50) stepLook(e.clientX < x0 ? 1 : -1); clearTimeout(pressTimer); if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
+const ptUp = e => { if (e.type === "pointerup" && axis === "x" && !pinch && PT.size === 1 && Math.abs(e.clientX - x0) > 50) stepLook(e.clientX < x0 ? 1 : -1); clearTimeout(pressTimer);
+  PT.delete(e.pointerId);   /* the finger is gone (each touch gets a new id on the phone) */ if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
 cv.addEventListener("pointerup", ptUp); cv.addEventListener("pointercancel", ptUp);
 cv.onclick = e => {
   if (pinch || pressT < 0 || moved) { pressT = 0; return; }   // the end of a pinch or long press is not a tap
