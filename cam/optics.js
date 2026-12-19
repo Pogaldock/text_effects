@@ -29,7 +29,7 @@ const OPT = (() => {
     // light energy each one blooms through the slightly defocused lens into a disc and throws short diffraction spikes
     "Sun glints": { lens: { ca: .5, dist: .4, soft: .3, vig: .5 }, defocus: .12, hdr: 60, glare: .15, halo: .2, star: ["star6", .8, 70], sensor: "film", lut: "ref_sun_glints", grain: [1, 0], photons: 110, share: .8 },
     // the night church: a direct flash in the dark, near things blown bright, the light dying off with distance (AI depth)
-    "Night flash": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, flashPow: 1.6, ambient: -2.5, hdr: 10, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_night_flash", grain: [1, 0], photons: 14, share: .8 },
+    "Night flash": { lens: { ca: .6, dist: .5, soft: .4, vig: .7 }, flashPow: 1.6, ambient: -1.5, hdr: 10, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_night_flash", grain: [1, .08], gmid: 1, photons: 0, share: .8 },
     // the blossom / forest refs: a lens with a real focal plane, the background melting by distance (AI depth)
     "Shallow focus": { lens: { ca: .4, dist: .3, soft: .2, vig: .4 }, dof: .8, focusAt: -1, hdr: 30, glare: .25, halo: .35, star: null, sensor: "film", lut: "ref_shallow_focus", grain: [1, 0], photons: 120, share: .8 },
     // the forest (#47): sun through the trees, the lens's own reflections strung across the frame
