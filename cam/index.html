@@ -689,8 +689,8 @@ const DIAG = {
     const ready = NATIVE.once("diagReady"); NATIVE.send({ type: "diagStart", name, folder: "Download/SYMBIOZE tests" });
     if (!(await Promise.race([ready, new Promise(r => setTimeout(() => r(null), 3000))]))) { box.textContent = "Test run could not start (app needs updating?)"; setTimeout(() => box.remove(), 4000); DIAG.on = false; return; }
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    const shoot = async (look, label, amt) => {
-      S.preset = look; KIT.load(look); S.amount = amt; await wait(amt ? 300 : 200);   // the shot is processed with the new look when it is taken; no look moves the exposure, so a short pause is enough
+    const shoot = async (look, label, amt, burst) => {
+      S.preset = look; KIT.load(look); S.amount = amt; await wait(burst ? 120 : amt ? 300 : 200);   // the shot is processed with the new look when it is taken; no look moves the exposure, so a short pause is enough
       const [cw, ch] = cropDims(NATIVE.cw, NATIVE.ch), k = Math.min(1, 1440 / Math.max(cw, ch)), w = Math.round(cw * k / 2) * 2, h = Math.round(ch * k / 2) * 2;
       const file = `${String(shots.length).padStart(3, "0")}-${look.replace(/[^A-Za-z0-9]+/g, "-")}-${label}.jpg`;
       const done = NATIVE.once("diagShot");
@@ -702,8 +702,8 @@ const DIAG = {
     addEventListener("pagehide", restore, { once: true });   // app closed or sent away mid-run: settings still come back
     try {
       for (let i = 0; i < L.length; i++) {
-        box.textContent = `Test ${n}, look ${i + 1}/${L.length}: ${L[i]}. About 20 s. Keep it pointed, move a little.`;
-        await shoot(L[i], "plain", 0); await shoot(L[i], "a", 1);
+        box.textContent = `Test ${n}, look ${i + 1}/${L.length}: ${L[i]}. About 45 s. Keep it pointed, move a little.`;
+        await shoot(L[i], "plain", 0); for (const lb of ["a", "b", "c", "d"]) await shoot(L[i], lb, 1, lb !== "a");   // a quick burst per look: denser sample
       }
     } finally { restore(); removeEventListener("pagehide", restore); }
     box.textContent = "Writing the zip…";
