@@ -10,7 +10,8 @@
     const b64 = location.hash.slice(1).replace(/-/g, "+").replace(/_/g, "/"); if (!b64) return S("No report in the link.");
     const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     const txt = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-    const r = JSON.parse(txt);
+    // Android writes impossible numbers (NaN, Infinity) unquoted, which is not valid JSON: read them as null
+    const r = JSON.parse(txt.replace(/([:\[,]\s*)-?(NaN|Infinity)(?=\s*[,\]}])/g, "$1null"));
     document.getElementById("sum").textContent = (r.zoomTest || []).map(z => `zoom ${z.asked}x -> ratio ${z.zoomRatio}, lens ${z.activePhysicalId}, ${z.focalLength} mm`).join("\n")
       + "\n" + Object.entries(r.noiseTest || {}).map(([k, o]) => `${k}: grain ${(+o.residualStd).toFixed(2)}`).join("\n");
     const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
