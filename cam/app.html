@@ -16,22 +16,18 @@
 <p>The interface and effects update by themselves every time the app opens. You only need this page again when the native part changes (the version number goes up).</p>
 <script>
 "use strict";
-// The app is built in the private repo; the token saved on this phone by the camera page reads it. Nothing else.
+// Dev builds of the app are published next to this page. The signing key stays private.
 const $ = id => document.getElementById(id);
-const repo = (() => { try { return JSON.parse(localStorage.getItem("repo")) || "Pogaldock/clip-fetch"; } catch (e) { return "Pogaldock/clip-fetch"; } })();
-const tok = (() => { try { return JSON.parse(localStorage.getItem("tok")); } catch (e) { return null; } })();
-const api = (path, raw) => fetch(`https://api.github.com/repos/${repo}/contents/${path}?ref=apk`,
-  { headers: { Authorization: "Bearer " + tok, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json" }, cache: "no-store" });
+const get = f => fetch("dev/" + f, { cache: "no-store" });
 async function main() {
-  if (!tok) { $("ver").textContent = "No GitHub token on this phone yet. Open the camera page and send a calibration once."; return; }
-  const r = await api("version.json", true);
+  const r = await get("version.json");
   if (!r.ok) { $("ver").textContent = "No build yet (" + r.status + ")."; return; }
   const v = await r.json();
   $("ver").innerHTML = `Version <code>${v.versionCode}</code> · built ${new Date(v.built).toLocaleString()} · ${(v.size / 1048576).toFixed(1)} MB`;
   $("get").disabled = false;
   $("get").onclick = async () => {
     $("get").disabled = true; $("msg").textContent = "Downloading…";
-    const res = await api("symbioze-cam.apk", true);
+    const res = await get("symbioze-cam.apk");
     if (!res.ok) { $("msg").textContent = "Download failed (" + res.status + ")"; $("get").disabled = false; return; }
     const reader = res.body.getReader(), parts = []; let got = 0;
     for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; $("fill").style.width = Math.min(100, 100 * got / v.size) + "%"; }

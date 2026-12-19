@@ -690,21 +690,20 @@ if (NATIVE) { $("start").style.display = "none"; NATIVE.on("caps", m => { if (!E
   NATIVE.on("update", m => { const t = { installing: "Updating the app… it closes when done, then reopen it", permission: m.detail, confirm: "Tap Update to install",
     done: "App updated", failed: "App update failed: " + m.detail }[m.state]; if (t) msg(t, 6000); }); NATIVE.send({ type: "hello" }); }
 // a newer native build on the apk branch: point to the install page (the interface itself always loads fresh)
-async function checkAppUpdate(have, self) {
-  let tok, repo; try { tok = JSON.parse(localStorage.getItem("tok")); repo = JSON.parse(localStorage.getItem("repo")) || "Pogaldock/clip-fetch"; } catch (e) { return; }
-  if (!tok) return;
-  try { const r = await fetch(`https://api.github.com/repos/${repo}/contents/version.json?ref=apk`, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw" }, cache: "no-store" });
-    if (!r.ok) return; const v = await r.json();
-    if (v.versionCode > have && self && !REC.on) {   // dev build: fetch the new build and let the app install itself
+async function checkAppUpdate(have, self) {   // dev builds are published next to this page (no secrets in them)
+  try { const r = await fetch("dev/version.json", { cache: "no-store" }); if (!r.ok) return; const v = await r.json();
+    if (v.versionCode <= have) return;
+    if (self && !REC.on) {   // dev build: fetch the new build and let the app install itself
       msg(`Downloading app update ${v.versionCode}…`, 6000);
-      const a = await fetch(`https://api.github.com/repos/${repo}/contents/symbioze-cam.apk?ref=apk`, { headers: { Authorization: "Bearer " + tok, Accept: "application/vnd.github.raw" }, cache: "no-store" });
+      const a = await fetch("dev/symbioze-cam.apk?v=" + v.versionCode, { cache: "no-store" });
       if (!a.ok) return msg("App update download failed (" + a.status + ")", 4000);
       const b = new Uint8Array(await a.arrayBuffer()); let bin = ""; for (let i = 0; i < b.length; i += 32768) bin += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
       NATIVE.send({ type: "install", version: v.versionCode, apk: btoa(bin) }); return;
     }
-    if (v.versionCode > have) { msg(`App update ${v.versionCode} ready, tap here to install`, 8000); const t = $("msg"); t.style.pointerEvents = "auto"; t.onclick = () => { t.style.pointerEvents = ""; location.href = "app.html"; }; }
+    msg(`App update ${v.versionCode} ready, tap here to install`, 8000); const t = $("msg"); t.style.pointerEvents = "auto"; t.onclick = () => { t.style.pointerEvents = ""; location.href = "app.html"; };
   } catch (e) {}
 }
+
 $("shoot").onclick = () => { if (S.mode === "photo") takePhoto().catch(e => msg(e.message)); else if (rec) stopRec(); else startRec(); };
 document.addEventListener("keydown", e => { if (e.key === "AudioVolumeUp" || e.key === "AudioVolumeDown" || e.key === " ") { e.preventDefault(); $("shoot").click(); } });
 
