@@ -86,7 +86,8 @@ class RecEngine {
 function nativeTrack(facing) {
   const caps = (NATIVE.caps || {})[facing === "user" ? "front" : "back"] || {};
   const st = { deviceId: "native-" + facing, facingMode: facing, zoom: 1, exposureCompensation: 0, exposureMode: "continuous", focusMode: "continuous",
-    torch: false, processing: "sensor", width: NATIVE.cw, height: NATIVE.ch, frameRate: 30 };
+    torch: false, processing: "phone",   // the phone's own noise reduction stays on: the looks add their own grain, raw sensor noise would double it
+    width: NATIVE.cw, height: NATIVE.ch, frameRate: 30 };
   return {
     getCapabilities: () => ({ zoom: caps.zoom || { min: 1, max: 8, step: .1 }, exposureCompensation: caps.ev || { min: -2, max: 2, step: .1 },
       exposureMode: ["continuous", "manual"], focusMode: ["continuous", "single-shot"], torch: !!caps.torch, processing: ["sensor", "phone"],

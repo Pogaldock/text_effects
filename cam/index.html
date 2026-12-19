@@ -729,7 +729,7 @@ async function takePhotoNative(kit) {
   if (kit && kit.multi && !DX.tex) { DX.tex = DX.pend = E.rt(NATIVE.cw, NATIVE.ch); msg("First exposure on the film. Frame the second and shoot", 3500); return; }
   const [cw, ch] = cropDims(NATIVE.cw, NATIVE.ch), w = Math.round(cw / 2) * 2, h = Math.round(ch / 2) * 2;
   OPT.shot = Math.floor(Math.random() * 9973);   // new dust and hairs for every photo
-  E.begin(); filter(video, w, h, performance.now() / 1000); nativeCommit("photo", { name: `symbioze-${stamp()}.jpg` });
+  E.begin(); filter(video, w, h, performance.now() / 1000); nativeCommit("photo", { name: `symbioze-${stamp()}-${String(S.preset || "plain").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "")}.jpg` });   // the look in the file name
   clearDX();
 }
 function startRecNative() {
