@@ -211,7 +211,10 @@ setInterval(() => { if (E && loop.t && performance.now() - loop.t > 700 && video
 async function startCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   const v = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: S.fps } };
-  if (S.deviceId) v.deviceId = { exact: S.deviceId }; else v.facingMode = S.facing;
+  // back camera: prefer Android's logical camera ("camera 0"), which hands over to the real 3x telephoto and 5x periscope as
+  // the zoom passes 3 and 5 (lens test, S25 Ultra: 17x and 85x more detail than a digital crop at those zooms)
+  const logical = S.facing !== "user" && Object.entries(S.lensInfo || {}).find(([, l]) => l.logical);
+  if (S.deviceId) v.deviceId = { exact: S.deviceId }; else if (logical) v.deviceId = { exact: logical[0] }; else v.facingMode = S.facing;
   // camera only: the microphone is opened just while a video records, so other apps keep it the rest of the time
   v.width = { ideal: 1920 }; v.height = { ideal: 1080 };   // preview stream stays 1080p; 4K is asked for only while recording 4K
   if (REC.on && S.q === 2160) { v.width = { ideal: 3840 }; v.height = { ideal: 2160 }; }
@@ -380,6 +383,12 @@ async function scanLenses() {
 }
 async function listLenses() {
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  // Android names its devices "camera N, facing back"; camera 0 is the logical back camera (all lenses behind one zoom)
+  let found = false;
+  for (const d of devs) if (/^camera 0\b/.test(d.label) && /back/.test(d.label) && S.lensInfo[d.deviceId] && !S.lensInfo[d.deviceId].logical) {
+    Object.assign(S.lensInfo[d.deviceId], { logical: true, name: "1x", z: 1 }); found = true; }
+  if (found) { for (const [id, l] of Object.entries(S.lensInfo)) if (!l.logical && l.facing === "environment" && l.name === "1x") l.name = "main only"; save();
+    if (!S.deviceId && S.facing !== "user" && track.getSettings().deviceId !== Object.entries(S.lensInfo).find(([, l]) => l.logical)[0]) return startCamera(); }
   if (devs.length > 1 && devs.some(d => !S.lensInfo[d.deviceId]) && !listLenses.scanned) { listLenses.scanned = true; return scanLenses().catch(e => msg(e.message)); }
   const cur = track.getSettings().deviceId;
   const mine = devs.filter(d => (S.lensInfo[d.deviceId] || {}).facing === (S.facing === "user" ? "user" : "environment"))

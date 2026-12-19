@@ -208,3 +208,6 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - REJECTED (Rowan, 19 Dec): drawing a phenomenon onto the picture (caustic nets) reads as "corny"; a physical water model on a dry
   scene only ever reads as a teal grade; hammered-glass camera looked "weird". What he wants from underwater refs is the camera's
   rendering of them: the glints and the colour/light response (the "LUT" feeling), not a simulation of being underwater.
+- S25 Ultra lens test (19 Dec): Chrome's "camera 0, facing back" is Android's logical camera: zoom 3 -> real 3x telephoto
+  (17x the detail of a digital crop), zoom 5 -> 5x periscope (85x). "camera 2" is the main sensor only (sensor crop, ~2x).
+  The 0.6 ultra-wide is not reachable (zoom min 1 on every device). Default the back camera to camera 0.
