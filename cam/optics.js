@@ -8,6 +8,7 @@
 const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0], photons: 60, share: 0.75, leak: .25 },
+    "Analog goggles": { lens: { ca: .5, dist: 1.4, soft: .5, vig: .8 }, hdr: 20, glare: .15, halo: 0, star: null, sensor: "analog", range: .55, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0], photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0], photons: 70, share: 0.8 },
@@ -91,7 +92,8 @@ const OPT = (() => {
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen"]], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog"]], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -101,10 +103,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -121,6 +123,20 @@ const OPT = (() => {
       const a = CURVE[j], b = CURVE[j + 1]; t[i] = x <= CURVE[0] ? 0 : Math.min(1, (j + Math.min(1, Math.max(0, (x - a) / (b - a)))) / 255); }
     return t; })();
   let invTex = null;
+  // the radio link over time: deterministic chaos from the clock (same t = same signal), so video and photo agree.
+  // Signal: a base level set by range, slow drift, and random fades (each 0.1-1.5 s, 6-22 dB deep) like flying behind a
+  // body, tree or wall. Click rate rises ~10x per 4 dB below threshold (FM threshold behaviour); colour dies near 6 dB.
+  const hh = x => { const v = Math.sin(x * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  function analogLink(t, range) {
+    let cnr = 24 - 18 * range + 1.5 * Math.sin(t * 1.3) + 1 * Math.sin(t * 3.7 + 1);
+    const w = .8, i0 = Math.floor(t / w);
+    for (let i = i0 - 3; i <= i0 + 1; i++) if (hh(i) < .2) { const c = (i + hh(i + .3)) * w, d = .1 + 1.2 * hh(i + .7), dep = 3 + 16 * Math.pow(hh(i + .9), 2);
+      cnr -= dep * Math.exp(-Math.pow((t - c) / d, 2) * 2); }
+    const frame = Math.floor(t * 25) % 997, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+    return { cnr, frame, p: Math.min(.25, 2e-4 * Math.pow(10, (12 - cnr) / 4)), sig: .025 * Math.pow(10, (14 - cnr) / 20),
+      kill: sm(5, 8, cnr), jit: 4 * sm(9, 3, cnr), roll: cnr < 2.5 ? (t * .7 + hh(frame)) % 1 * sm(2.5, 0, cnr) : 0,
+      echo: .08 + .1 * hh(Math.floor(t * 2) + .4), ed: 5 + 10 * hh(Math.floor(t * 2) + .8), lost: sm(3, -1, cnr) };
+  }
   function curveInv(E) { if (invTex) return invTex; if (E.dataTex) return invTex = E.dataTex("curveInv", 1024, 1, INV); const gl = E.gl; invTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, invTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1024, 1, 0, gl.RED, gl.FLOAT, INV); E.params(gl.TEXTURE_2D, false); return invTex; }
   const ENC = `uniform sampler2D uInv; uniform float uCmax;
@@ -316,7 +332,7 @@ const OPT = (() => {
     const addLight = () => (GL || ST || GH || MS) ? E.run(LIGHT + `void main(){ o=vec4(light(vUv),1.); }`, { uA: L, ...lightU }) : L;
     // 6. sensor / film
     let y;
-    if (C.sensor === "screen" || C.sensor === "ccd") L = addLight();
+    if (C.sensor === "screen" || C.sensor === "ccd" || C.sensor === "analog") L = addLight();
     if (C.sensor === "screen") {
       // Re-photographing a screen, simulated as the actual setup:
       // 1. the scene is shown on an LCD: each screen pixel = R, G, B vertical stripes with a black matrix between them,
@@ -351,6 +367,41 @@ const OPT = (() => {
           vec3 rgb; if(b.x==0&&b.y==0) rgb=vec3(c,n,d); else if(b.x==1&&b.y==1) rgb=vec3(d,n,c); else if(b.y==0) rgb=vec3(h,c,v); else rgb=vec3(v,c,h);
           rgb=rgb*vec3(.92,1.,1.12); o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: mos }, "tmp", ss);
       const yb = E.blur(y, 1.2 * sc); y = E.run(`uniform sampler2D uBl; void main(){ vec3 a=texture(uA,vUv).rgb; o=vec4(a+(a-texture(uBl,vUv).rgb)*.7,1.); }`, { uA: y, uBl: yb });
+    } else if (C.sensor === "analog") {
+      // analog FPV link (5.8 GHz FM video, PAL composite), simulated as a signal, not an overlay:
+      //  1. the FPV camera: its own hard sharpening and punchy colour, picture -> Y (brightness) + U,V (colour) as in composite video
+      //  2. the radio link: the received signal strength (carrier-to-noise ratio, dB) drifts and drops at random (body blocking,
+      //     trees, multipath). Above ~12 dB: clean with fine noise. Near the FM threshold the demodulator throws impulses
+      //     ("sparklies": short black/white dashes along the line, trailing off to the right). Lower: colour burst lost (black and
+      //     white), line sync slips (lines shift sideways), then the picture rolls and drowns in snow.
+      //  3. the decoder: colour carries far less detail than brightness (colour bleeds sideways), fine brightness detail leaks into
+      //     colour (rainbow shimmer), colour edges leak into brightness (dot crawl), reflections arrive late (faint ghost to the right).
+      const rf = analogLink(t, C.range ?? .5), as = .5;
+      const yuv = E.run(ENC + `void main(){ vec2 d=vec2(1.5)/uRes; vec3 a=texture(uA,vUv).rgb;
+          vec3 b=(texture(uA,vUv+vec2(d.x,0)).rgb+texture(uA,vUv-vec2(d.x,0)).rgb+texture(uA,vUv+vec2(0,d.y)).rgb+texture(uA,vUv-vec2(0,d.y)).rgb)*.25;
+          vec3 c=enc(clamp(a+(a-b)*1.4,0.,1.));   // FPV cameras sharpen hard
+          float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,(c.b-Y)*.492*1.25,(c.r-Y)*.877*1.25,1.); }`, { uA: L, uInv: curveInv(E), uCmax: CMAX }, "tmp", as);
+      y = E.run(`uniform float uAnCnr,uAnP,uAnSig,uAnKill,uAnJit,uAnRoll,uAnEcho,uAnEd,uAnF,uAnLost;
+        float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
+        void main(){ float lines=uRes.y, ln=floor(vUv.y*lines+uAnRoll*lines); float lr=hs(vec3(ln,uAnF,7.));
+          // line sync: a weak signal makes each line start late or early
+          float dx=(lr-.5)*uAnJit*(1.+3.*step(.93,hs(vec3(ln,uAnF,3.))));
+          vec2 uv=vec2(vUv.x+dx/uRes.x, fract(vUv.y+uAnRoll)); vec2 px=vec2(1./uRes.x,0.);
+          vec3 s0=texture(uA,uv).rgb; float Y=(s0.r*2.+texture(uA,uv-px).r+texture(uA,uv+px).r)*.25;
+          vec2 C=vec2(0); for(int i=-4;i<=4;i++) C+=texture(uA,uv+px*float(i)*2.).gb; C/=9.;   // colour: ~1/4 of the detail
+          float hf=s0.r-Y; float ph=uv.x*uRes.x*2.1+ln*1.5708+uAnF*3.14159;
+          C+=vec2(cos(ph),sin(ph))*hf*.9;                               // cross-colour (rainbow on fine detail)
+          Y+=length(texture(uA,uv+px).gb-texture(uA,uv-px).gb)*cos(ph)*.12;   // dot crawl on colour edges
+          Y+=(texture(uA,uv-px*uAnEd).r-.3)*uAnEcho;                         // multipath ghost
+          // receiver noise (in the video band: a little wider than a pixel) + FM threshold clicks with their de-emphasis tail
+          float x=floor(uv.x*uRes.x); float n=(hs(vec3(floor(x*.6),ln,uAnF))+hs(vec3(floor(x*.6)+.5,ln,uAnF+9.))-1.)*uAnSig;
+          float cl=0.; for(int j=0;j<14;j++){ float xj=x-float(j); float h=hs(vec3(xj,ln,uAnF+17.));
+            if(h<uAnP){ float pol=hs(vec3(xj,ln,uAnF+5.))<mix(.15,.85,Y)?-1.:1.; cl+=pol*exp(-float(j)/(2.+8.*hs(vec3(xj,ln,uAnF+2.))))*1.3; } }
+          Y=Y+n+cl; C=(C+vec2(n,-n)*.6)*uAnKill;
+          float a=(hs(vec3(ln,uAnF,11.))-.5)*(1.-uAnKill)*2.; C=mat2(cos(a),-sin(a),sin(a),cos(a))*C;    // colour phase errors before the killer cuts in
+          float snow=(hs(vec3(floor(x*.4),ln,uAnF+23.))*.6+hs(vec3(floor(x*.4)+1.,ln,uAnF+23.))*.4)*.8+Y*.25; Y=mix(Y,snow,uAnLost);   // snow: band-limited, the picture faintly under it C*=1.-uAnLost;
+          vec3 rgb=vec3(Y+C.y/.877/1.25, Y-.395*C.x/1.25-.581*C.y/1.25, Y+C.x/.492/1.25);
+          o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: yuv, uAnCnr: rf.cnr, uAnP: rf.p, uAnSig: rf.sig, uAnKill: rf.kill, uAnJit: rf.jit, uAnRoll: rf.roll, uAnEcho: rf.echo, uAnEd: rf.ed, uAnF: rf.frame, uAnLost: rf.lost }, "tmp", as);
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
       const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-5.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
