@@ -38,10 +38,10 @@ import sys
 import re
 slug=lambda n: "ref_" + re.sub(r"[^a-z0-9]+", "_", n.lower()).strip("_")
 names={"Water glints":"ref_water","Sprinkler sun":"ref_sprinkler","Match light":"ref_match","2004 snapshot":"ref_2004","Blossom haze":"ref_blossom","Blue run":"ref_bluerun","Old print":"ref_print"}
-for n in ["Photon hand","Photon ghost","Disposable","35mm point & shoot","Faded print","Sunlit film","Night flash","Shallow focus","Slow shutter","Dusty film","Night haze","Soft focus dream","Star filter","Lens ghosts","Sun glints","Night 800T"]: names[n]=slug(n)
+for n in ["Photon hand","Photon ghost","Disposable","35mm point & shoot","Faded print","Sunlit film","Night flash","Shallow focus","Slow shutter","Dusty film","Night haze","Soft focus dream","Star filter","Lens ghosts","Sun glints","Night 800T","Instant 600"]: names[n]=slug(n)
 # References dominated by one subject colour (green foliage, pink flowers, green smoke) would tint every photo with that
 # subject: for those, keep the tone and saturation, take only a little of the colour shift.
-SHIFT = {"Photon hand": .25, "Night flash": .3, "Star filter": .15, "Lens ghosts": .15, "Sun glints": .2, "Soft focus dream": .2, "Night haze": .2, "Shallow focus": .3, "Dusty film": .3, "Sunlit film": .5, "Blossom haze": .6, "Night 800T": .6}
+SHIFT = {"Photon hand": .25, "Night flash": .3, "Star filter": .15, "Lens ghosts": .15, "Sun glints": .2, "Soft focus dream": .2, "Night haze": .2, "Shallow focus": .3, "Dusty film": .3, "Sunlit film": .5, "Blossom haze": .6, "Night 800T": .6, "Instant 600": .6}
 names['Analog C03']='ref_c03'   # measured from 516 clean C03 DVR frames: full tone, a little of the colour shift
 TONE={'Analog C03':1.0}; SHIFT['Analog C03']=.4
 for k,v in names.items():

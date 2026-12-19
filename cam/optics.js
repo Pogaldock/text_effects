@@ -46,6 +46,7 @@ const OPT = (() => {
     "Double exposure": { multi: 1, lens: { ca: .5, dist: .6, soft: .5, vig: .7 }, hdr: 14, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_print", grain: [1.2, 0], photons: 70, share: .8 },
     // #28: teal and amber film with the dirt of a real negative (different on every shot)
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
+    "Instant 600": { lens: { ca: .5, dist: .4, soft: .9, vig: .5 }, defocus: .06, hdr: 6, glare: .2, halo: .12, star: null, sensor: "film", lut: "ref_instant_600", pol: 1, grain: [1, .03], gmid: 1, gcol: .2, photons: 120, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
@@ -106,10 +107,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -354,6 +355,12 @@ const OPT = (() => {
       uSt: ST && ST.t, uStr: ST ? ST.k : 0, uGh: GH && GH.t, uGk: GH ? GH.k : 0, uMs: MS && MS.t, uMk: MS ? MS.k : 0 };
     for (const n in lightU) if (lightU[n] === null || lightU[n] === false) lightU[n] = null;
     const addLight = () => (GL || ST || GH || MS) ? E.run(LIGHT + `void main(){ o=vec4(light(vUv),1.); }`, { uA: L, ...lightU }) : L;
+    // 5a. instant film (Polaroid 600): the picture is a square in a white card (narrow margins at the sides and top, the wide
+    //     chemical pod at the bottom). The scene is mapped into that square (centre crop) here, so everything after (grain,
+    //     softness) happens inside the picture; the card itself is drawn in the finishing pass.
+    if (C.pol > 0) L = E.run(`void main(){ vec2 px=gl_FragCoord.xy; float m=.055*uRes.x, pw=uRes.x-2.*m, ph=pw*.975, yb=uRes.y-m-ph;
+        vec2 q=vec2((px.x-m)/pw,(px.y-yb)/ph); if(q.x<0.||q.x>1.||q.y<0.||q.y>1.){ o=vec4(0,0,0,1); return; }
+        float s=min(uRes.x,uRes.y); vec2 uv=.5+(q-.5)*vec2(s/uRes.x,s/uRes.y); o=vec4(texture(uA,uv).rgb,1.); }`, { uA: L });
     // 5b. halation (CineStill-type film has no anti-halation backing): light bright enough to pass through the emulsion
     //     bounces off the film base and exposes the layers again from behind. The red-sensitive layer sits deepest, nearest
     //     the base, so the bounce lands mostly in red, a little in green: a tight red-orange ring around every lamp and sign.
@@ -573,7 +580,7 @@ const OPT = (() => {
         { uA: y, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT, uGs: gsPx, uFg: .65 }), .55 * sc);
       phOn = false;
     }
-    return E.run(`uniform float uPh,uN,uShare,uMono,uT,uEv,uGs,uSoft,uGsz,uGa,uT2,uFg,uRd,uBd,uGm,uGc,uGb,uGp; uniform sampler2D uL; uniform vec2 uLs;
+    return E.run(`uniform float uPh,uN,uShare,uMono,uT,uEv,uGs,uSoft,uGsz,uGa,uT2,uFg,uRd,uBd,uGm,uGc,uGb,uGp,uPol; uniform sampler2D uL; uniform vec2 uLs;
         float h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
         float gh(vec2 p){ vec3 q=fract(vec3(mod(floor(p),4096.).xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }   // float-only: same on every phone GPU, no repeating grid
         float gn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y); }
@@ -589,6 +596,14 @@ const OPT = (() => {
           float m=mix(pow(1.-lum,.7)*.8+.2, uGb+2.6*pow(lum,uGp)*(1.-lum)*(1.-.9*lum)*pow(2.5,uGp-1.), uGm);   // where the grain sits: shadows (ordinary film) or the mids (pushed fast film; measured on the Photon references)
           if(uMono>.5){ c=vec3(dot(c,vec3(.3,.59,.11))); cn=vec3(0); }
           c=c+(vec3(n)+cn*uGc)*uGa*2.*m;
+          if(uPol>0.){   // the instant-film card: off-white plastic frame; the picture's edges show the uneven spread of the developer
+            vec2 px=gl_FragCoord.xy; float m=.055*uRes.x, pw=uRes.x-2.*m, ph=pw*.975, yb=uRes.y-m-ph;
+            vec2 q=vec2((px.x-m)/pw,(px.y-yb)/ph); float e=min(min(q.x,1.-q.x),min(q.y,1.-q.y));
+            float inside=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);
+            float dev=smoothstep(0.,.035+.02*hash(floor(q*24.)+uT2*0.),e);   // developer thins out near the edges: a faint darker, warmer rim
+            c=c*mix(vec3(.82,.78,.74),vec3(1.),dev);
+            vec3 card=vec3(.93,.925,.9)+(hash(px*.5)-.5)*.012;
+            c=mix(card,c,inside); }
           if(uBd>0.){   // a real print: white paper border, the picture's corners rounded by the printer's mask, the edge a little soft
             vec2 px=gl_FragCoord.xy, hf=uRes*.5, d=abs(px-hf)-(hf-uBd*min(uRes.x,uRes.y)); float r=uBd*min(uRes.x,uRes.y)*.9;
             float sd=length(max(d+r,0.))-r; float inside=1.-smoothstep(-1.5,1.5,sd);
@@ -596,7 +611,7 @@ const OPT = (() => {
             c=mix(paper,c,inside); }
           o=vec4(c,1.); }`,
       { uA: yin, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uPh: phOn ? 1 : 0, uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT,
-        uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uGm: C.gmid || 0, uGc: C.gcol ?? .5, uGb: C.gblk ?? .35, uGp: C.gsteep || 1, uT2: Math.floor(t * 24) % 997, uFg: FG, uRd: rd, uBd: (C.border || 0) * Math.min(1, k) }, target);
+        uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uGm: C.gmid || 0, uGc: C.gcol ?? .5, uGb: C.gblk ?? .35, uGp: C.gsteep || 1, uT2: Math.floor(t * 24) % 997, uFg: FG, uRd: rd, uBd: (C.border || 0) * Math.min(1, k), uPol: C.pol ? 1 : 0 }, target);
   }
   return { shot: 0, near: null, zoom: 1, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; } };
 })();
