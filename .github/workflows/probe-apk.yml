@@ -1,0 +1,24 @@
+name: probe-apk
+on:
+  push:
+    paths: ["android-probe/**", ".github/workflows/probe-apk.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Build
+        run: cd android-probe && gradle assembleDebug --no-daemon
+      - name: Publish as a download link
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp android-probe/app/build/outputs/apk/debug/app-debug.apk symbioze-probe.apk
+          gh release delete probe -y --cleanup-tag || true
+          gh release create probe symbioze-probe.apk --title "SYMBIOZE camera probe" --notes "Camera2 probe for the SYMBIOZE cam"
