@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .9, halo: .35, glareOver: 1, star: ["smudge", .35, 70], psf: "psf_hex", psfVary: 0, starMin: .3, starEnergy: .5, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .9, halo: .35, glareOver: 1, star: ["smudge", .35, 70], psf: "psf_hex", psfVary: 0, starMin: .3, starEnergy: .5, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, fps: 25, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -178,7 +178,7 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ fadeK: C.fadeK, fadeRho: C.fadeRho, dvr: C.dvr, dvrQ: C.dvrQ, aeTarget: C.aeTarget, aeK: C.aeK, awb: C.awb, breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ fps: C.fps, glowMin: C.glowMin, deemph: C.deemph, coring: C.coring, chromaLP: C.chromaLP, fadeK: C.fadeK, fadeRho: C.fadeRho, dvr: C.dvr, dvrQ: C.dvrQ, aeTarget: C.aeTarget, aeK: C.aeK, awb: C.awb, breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
   const unflat = f => ({ ...f, breakups: f.breakups, glareOver: f.glareOver, psfVary: f.psfVary, psfGain: f.psfGain, psfCore: f.psfCore, glareN: f.glareN, psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
@@ -1053,5 +1053,21 @@ const OPT = (() => {
       { uA: yin, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uPh: phOn ? 1 : 0, uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT,
         uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uGm: C.gmid || 0, uGc: C.gcol ?? .5, uGb: C.gblk ?? .35, uGp: C.gsteep || 1, uT2: Math.floor(t * 24) % 997, uFg: FG, uRd: rd, uBd: (C.border || 0) * Math.min(1, k), uPol: C.pol ? 1 : 0 }, target);
   }
-  return { shot: 0, near: null, zoom: 1, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; scanFresh = true; } };
+  // frame cadence (C.fps): a camera recording slower than the phone (his PICT clips: 25 fps against the phone's 30) shows
+  // each of its frames until its next one is taken, so every 5th-6th phone frame repeats (the small judder of old camera
+  // video). The look is only computed when the camera would take a new frame; the held frame is shown in between.
+  let cad = null;
+  function renderCad(E, src, which, amount, t, target = "tmp") {
+    const C = typeof which === "string" ? CAMS[which] : unflat(which), fps = C.fps || 0;
+    if (!fps) return render(E, src, which, amount, t, target);
+    const idx = Math.floor(t * fps), copy = `void main(){ o=texture(uA,vUv); }`;
+    if (!cad || cad.E !== E || cad.w !== E.w || cad.h !== E.h) cad = { E, w: E.w, h: E.h, rt: E.rt(E.w, E.h), idx: -1 };
+    if (idx !== cad.idx || Math.abs(idx - cad.idx) > 2) {
+      const r = render(E, src, which, amount, idx / fps, "tmp");
+      E.run(copy, { uA: r }, cad.rt); cad.idx = idx;
+      if (target !== null) return r;
+    }
+    return E.run(copy, { uA: cad.rt }, target);
+  }
+  return { shot: 0, near: null, zoom: 1, CURVE, CAMS, CTRL, flat, render: renderCad, preload, reset() { accFresh = true; scanFresh = true; } };
 })();
