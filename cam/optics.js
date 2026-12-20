@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .9, halo: .35, glareOver: 1, star: ["smudge", .35, 120], psf: "psf_hex", psfVary: 0, starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .9, halo: .35, glareOver: 1, star: ["smudge", .35, 70], psf: "psf_hex", psfVary: 0, starMin: .3, starEnergy: .5, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -797,7 +797,7 @@ const OPT = (() => {
             c*=1.2; vec2 f=gl_FragCoord.xy+uT*vec2(13.,7.);
             vec3 sd=mix(uNz,uNzN,uGain)*sqrt(c*(.00008+uGk*uGain)+pow(uRd+uGr*uGain,2.));   // night terms fitted to his PICT night frames (very clean: flat-area noise ~0.7)   // daylight: the camera's own noise reduction leaves very little                    // shot (grows with the light) + read noise, more at high gain
             c+=sd*vec3(gs(f),gs(f+19.),gs(f+37.));
-            c=enc(clamp(c,0.,1.)); o=vec4(uHasLut>.5?lut(c):c,1.); }`,
+            float sat=smoothstep(.93,.99,max(c.r,max(c.g,c.b))); c=enc(clamp(c,0.,1.)); c=uHasLut>.5?lut(c):c; o=vec4(mix(c,vec3(1.),sat),1.); }`,   // a saturated photosite reads full white (his PICT lamps: cores 0.99 out to 4 px; the colour table alone stopped at ~0.9)
         { uA: L, uN: [W0, H0], uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 25) % 211, uGain: gain, uBl: C.lensBlur ?? 1.0, uNz: C.noiseK ?? 3.5, uNzN: C.noiseNight ?? .8, uGk: C.gainShot ?? .0002, uGr: C.gainRead ?? .0006, uRd: C.readNoise ?? .0002, uInv: curveInv(E), uCmax: CMAX }, "tmp", [W0, H0]);
       // 2. in-camera sharpening (light halos on edges), then brightness + colour (YCbCr); high gain drains the colour
       const ycc = E.run(`uniform float uGain,uSh,uCd; void main(){ ivec2 p=ivec2(gl_FragCoord.xy), m=ivec2(uRes)-1; vec3 a=texelFetch(uA,p,0).rgb;
