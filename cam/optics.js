@@ -731,23 +731,29 @@ const OPT = (() => {
           float near=uHasD>.5?texture(uD,uDc.xy+vUv*uDc.zw).r:.5;
           float bt=.3+.05*vUv.y+.08*near+.07*(t.a-w.a)+.04*t.a;                  // room temperature: warm air under the ceiling, faint structure, nearer a bit warmer                       // room temperature: warm air under the ceiling, faint structure, nearer a bit warmer
           bt+=.42*smoothstep(.005,.1,w.g)*(1.-t.g)*mix(.6,1.3,smoothstep(.35,.75,near));   // the body around skin (clothes, hair): warm, more so where it is near like the person                               // clothes and hair around skin: the body's heat through them
-          float sk=mix(.7,.86,smoothstep(.25,.85,texture(uS,vUv).g));                           // skin: hottest in the middle of a face or body, cooler at fingers, ears, edges
-          float tt=mix(bt,sk,t.g);
+          float sk=mix(.72,.86,smoothstep(.25,.85,texture(uS,vUv).g))+.12*(t.a-texture(uS,vUv).a);   // skin follows the face: nose, ears, shadowed parts cooler                           // skin: hottest in the middle of a face or body, cooler at fingers, ears, edges
+          float tt=mix(bt,sk,smoothstep(.1,.8,mix(t.g,texture(uS,vUv).g,.6)));   // skin to body heat blends over a few mm, no cut-out edge
           float lamp=t.b*(1.-smoothstep(.12,.45,w.b));                           // small bright = a lamp or screen: hot
           float glass=t.b*smoothstep(.2,.5,w.b);                                 // large bright = a window or sky: glass and sky are cold in thermal
           tt=mix(tt,.24,max(glass,t.r*.8)); tt=max(tt,mix(tt,1.05,lamp));
-          o=vec4(tt,0.,0.,1.); }`, { uA: T, uW: W, uS: S, uD: D, uDc: Dc, uHasD: D ? 1 : 0 }, "tmp", [160, Math.round(160 * E.h / E.w)]);   // the sensor's own resolution
+          o=vec4(tt,0.,0.,1.); }`, { uA: T, uW: W, uS: S, uD: D, uDc: Dc, uHasD: D ? 1 : 0 }, "tmp", [320, Math.round(320 * E.h / E.w)]);   // the sensor's own resolution (320x240 class, like a FLIR E8)
       const mm = E.run(`void main(){ float lo=1., hi=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++){ float v=texture(uA,(vec2(i,j)+.5)/8.).r; lo=min(lo,v); hi=max(hi,v); } o=vec4(lo,hi,0.,1.); }`, { uA: lo }, "tmp", [1, 1]);   // auto range
-      const halo = E.blur(lo, 18 * sc, null, .25), soft = E.blur(lo, 11 * sc, null, .25);   // germanium lens + heat spreading: thermal pictures are soft
+      const halo = E.blur(lo, 18 * sc, null, .25), soft = E.blur(lo, 4 * sc, null, .5);   // germanium lens + heat spreading: thermal pictures are soft
       y = E.run(`uniform sampler2D uH,uMm,uSoft; uniform float uPal,uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+          uniform sampler2D uVis;
           vec3 iron(float x){ return clamp(vec3(1.5*x-.1, 1.9*x*x-.35, .6*sin(3.14159*min(x*1.6,1.))+max(x-.85,0.)*4.),0.,1.); }      // black-blue-purple-red-orange-yellow-white
           vec3 rain(float x){ return clamp(vec3(1.5-abs(4.*x-3.),1.5-abs(4.*x-2.),1.5-abs(4.*x-1.)),0.,1.)*(.25+.75*smoothstep(0.,.15,x))+vec3(max(x-.9,0.)*8.); }
           void main(){ float t=texture(uSoft,vUv).r; float hb=texture(uH,vUv).r; t+=.35*max(hb-t,0.)*smoothstep(.45,.8,hb);                 // hot-body halo
-          t+=(h(vec2(floor(vUv.x*160.),7.))-.5)*.008+(h(floor(vUv*vec2(160.,120.))+fract(uT)*91.)-.5)*.012; // column readout + NETD noise
+          t+=(h(vec2(floor(vUv.x*320.),7.))-.5)*.006+(h(floor(vUv*vec2(320.,240.))+fract(uT)*91.)-.5)*.01; // column readout + NETD noise
           vec2 r=texture(uMm,vec2(.5)).rg; float lo=min(r.x,.3)-.04, hi=max(r.y,lo+.35)+.14;   // auto range: coldest..hottest in view (never stretched over less than a few degrees)
           float x=clamp((t-lo)/(hi-lo),0.,1.);
+          // MSX (as FLIR does): a normal camera beside the thermal one; its edges are embossed into the thermal picture so you
+          // can tell what you are looking at (faces, objects), while the colours stay the temperature
+          vec2 dv=1.5/uRes; float l0=texture(uVis,vUv).a;
+          float ed=abs(texture(uVis,vUv+vec2(dv.x,0)).a-l0)+abs(texture(uVis,vUv+vec2(0,dv.y)).a-l0)+abs(texture(uVis,vUv-vec2(dv.x,0)).a-l0)+abs(texture(uVis,vUv-vec2(0,dv.y)).a-l0);
+          x=clamp(x+min(.35*ed/(.05+l0),.22),0.,1.);
           vec3 c=uPal<.5?iron(x):uPal<1.5?rain(x):vec3(x);
-          o=vec4(c,1.); }`, { uA: lo, uH: halo, uMm: mm, uSoft: soft, uPal: C.pal || 0, uT: t });
+          o=vec4(c,1.); }`, { uA: lo, uH: halo, uMm: mm, uSoft: soft, uVis: T, uPal: C.pal || 0, uT: t });
     } else {
       const lut = tex[C.lut];
       y = E.run(LIGHT + ENC + `uniform sampler2D uLut; uniform float uHasLut,uLeak,uSl;
