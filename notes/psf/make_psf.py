@@ -8,6 +8,10 @@ import numpy as np, cv2, sys
 name=sys.argv[1]; seed=int(sys.argv[2]); spectrum=sys.argv[3]; dirt_k=float(sys.argv[4]) if len(sys.argv)>4 else 1.   # e.g. dirty 7 led 0.35 (dirt_k scales the paper's scratch/dust counts: a cleaner or dirtier lens)
 N=1024; rng=np.random.default_rng(seed); R=.2
 y,x=np.mgrid[-1:1:N*1j,-1:1:N*1j]; A=(x*x+y*y<R*R).astype(np.float32)
+if name.startswith('oct'):   # a camcorder iris with 8 straight blades -> 8 spikes (4 lines through the sun, his Legria HF200 clips)
+    phi=np.radians(0.); ang=np.arctan2(y,x)-phi; sec=np.pi/4
+    rr=np.hypot(x,y)*np.cos((ang % sec)-sec/2)
+    A=(rr<R*np.cos(sec/2)).astype(np.float32)
 if name.startswith('hex'):   # a cheap camera's iris: 6 straight blades -> thin spikes along the edge normals (fixed angles)
     phi=np.radians(10.); ang=np.arctan2(y,x)-phi; sec=np.pi/3
     rr=np.hypot(x,y)*np.cos((ang % sec)-sec/2)   # distance measured along the nearest edge normal
