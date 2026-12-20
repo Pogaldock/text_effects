@@ -301,7 +301,13 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - p.4-5: PSF P = a*delta + k*f(theta); Vos components f0 Gaussian, f1 ~ (theta+.02)^-3, f2 ~ (theta+.02)^-2; perceived scattered share ~10%.
 - p.6-7: flare-line detail = random antialiased radial lines of random intensity, renormalised so every small neighbourhood averages 1, multiplied onto the smooth PSF (keeps the macroscopic falloff).
 - p.7: apply the filter only to I - Imax (light above display white); contract the filter radius for dim pixels for speed.
-- Ritschel et al. 2009 text arrived (47 KB) but not yet read. Hullin et al. 2011 failed (PdfStreamError) - re-request or open in Chrome.
+- Hullin et al. 2011 failed (PdfStreamError) - re-request or open in Chrome.
+
+### Ritschel, Ihrke, Frisvad, Coppens, Myszkowski & Seidel 2009 (Temporal Glare), read in full
+- p.1: "The dynamics we discuss do not occur for cameras but only for eyes" -> a camera's glare/rays are STATIC; any frame-to-frame change in our stars is an artefact.
+- p.2: the usual way (sprites/billboards at the brightest pixel per source) looks right for small point sources but fails for sources of real size; our per-cell grid is a billboard method.
+- p.6-7: their pipeline = aperture texture (pupil, particles, gratings, eyelashes) -> FFT -> PSF; colour = sum of the 575 nm PSF scaled by 575/lambda for 32 wavelengths; then CONVOLVE the whole HDR image with the RGB PSF via FFT (multiply spectra, inverse FFT). Convolution makes rays wash out on larger sources by itself (their candle example), sprites can't.
+- p.7/8: 20 arcmin ray-formation angle (Simpson 1953); 2008 GPU (8800 GTX): 512 PSF 18 ms. A phone GPU today is several times that: FFT convolution at ~512^2 of the above-white light is the next step if the grid method still flickers.
 
 ### Test outputs (2026-12-20)
 - Anything a test produces goes into ONE file he uploads (video test: recording inside the zip). Never split results across Gallery + Downloads.
