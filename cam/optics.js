@@ -677,7 +677,8 @@ const OPT = (() => {
           vec2 d1=vec2(3./uFmN.x,0.), d2=vec2(0.,1./uFmN.y); vec3 nb=(px(uv+d1)+px(uv-d1)+px(uv+d2)+px(uv-d2))*.25;
           c=c+(c-nb)*4.2;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
           if(uFmHasLut>.5){ c=lut(clamp(c,0.,1.)); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
-          c=min(c*1.06,1.);                                                               // white level: bright skies and lamps clip
+          c=min(c*1.06,1.); c=mix(c,vec3(1.),smoothstep(.93,.98,max(c.r,max(c.g,c.b))));  // a saturated photosite reads full white in every channel (his clips blow 0.4-3% of the frame to 255)
+                                                                      // white level: bright skies and lamps clip
           float Y=dot(c,vec3(.299,.587,.114)); vec2 uvc=vec2(.493*(c.b-Y),.877*(c.r-Y));
           Y=mix(Y,.3+(Y-.4)*.42,gk); uvc*=mix(1.,.52,gk); uvc+=vec2(-.012,.01)*gk;
           // tone and colour fitted to 378 scene frames of his own C03 DVR clips (vids for isaac, 55 clips): deep shadows
