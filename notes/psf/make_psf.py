@@ -1,44 +1,45 @@
-# Point-spread function of a lens from a model of its aperture + front-glass contamination (Fourier optics):
-# PSF(lambda) = |FFT(pupil)|^2, scaled with wavelength (red spreads wider than blue). Dirt = multiplicative mask on the
-# clear pupil (Flare7K; Wu et al. 2021). Scratches = thin opaque lines -> streaks perpendicular to them; grease = smeared
-# low-transmission patches with fine ridges -> soft fans; dust = small dots -> faint fine speckle. Output: a log-scaled RGB
-# PSF texture the camera page applies to every light source.
-import numpy as np, cv2, json, sys
-N=1024; rng=np.random.default_rng(int(sys.argv[2]) if len(sys.argv)>2 else 7)
-def pupil(kind):
-    y,x=np.mgrid[-1:1:N*1j,-1:1:N*1j]; R=.22                   # pupil radius in the FFT field (sets the PSF scale)
-    A=(x*x+y*y<R*R).astype(np.float32)
-    if kind=="dirty":
-        m=np.ones_like(A)
-        for _ in range(9):                                     # scratches: thin straight-ish lines at random angles, random length
-            a=rng.uniform(0,np.pi); c=rng.uniform(-R,R,2); L=rng.uniform(.3,1.)*R; w=rng.uniform(.0015,.004)
-            d=np.abs((x-c[0])*np.sin(a)-(y-c[1])*np.cos(a)); t=(x-c[0])*np.cos(a)+(y-c[1])*np.sin(a)
-            m*=1-.85*((d<w)&(np.abs(t)<L))
-        for _ in range(4):                                     # grease smears: soft patches with fine parallel ridges (fans)
-            a=rng.uniform(0,np.pi); c=rng.uniform(-R*.7,R*.7,2); s=rng.uniform(.04,.1)
-            g=np.exp(-((x-c[0])**2+(y-c[1])**2)/(2*s*s)); u=(x-c[0])*np.cos(a)+(y-c[1])*np.sin(a); ridge=cv2.GaussianBlur((rng.random((N,N))>.5).astype(np.float32),(0,0),1.5)   # irregular fine ridges (fingerprint), not a grating
-            m*=1-.35*g*ridge
-        for _ in range(60):                                    # dust
-            c=rng.uniform(-R,R,2); r=rng.uniform(.002,.006); m*=1-.9*(((x-c[0])**2+(y-c[1])**2)<r*r)
-        A=A*m
-    return A
-def psf(A,scale):
-    P=np.abs(np.fft.fftshift(np.fft.fft2(A)))**2
-    if scale!=1: P=cv2.resize(P,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA); h=(P.shape[0]-N)//2
-    if scale>1: P=P[h:h+N,h:h+N]
-    elif scale<1: P=cv2.copyMakeBorder(P,(N-P.shape[0])//2,N-P.shape[0]-(N-P.shape[0])//2,(N-P.shape[1])//2,N-P.shape[1]-(N-P.shape[1])//2,cv2.BORDER_CONSTANT,0)
-    return P
-kind=sys.argv[1] if len(sys.argv)>1 else "dirty"
-A=pupil(kind)
-# broadband light: average 15 wavelengths (450-650 nm) into R, G, B with rough sensor sensitivities -> speckle averages out
-lams=np.linspace(.82,1.18,15); P=np.zeros((N,N,3))
-for l in lams:
-    q=psf(A,l); wl=450+(l-.82)/.36*200
-    w=np.array([np.exp(-((wl-460)/40)**2), np.exp(-((wl-540)/45)**2), np.exp(-((wl-610)/45)**2)])   # B G R
-    P+=q[...,None]*w
-P=cv2.GaussianBlur(P,(0,0),2.2)                                # a real lamp has size: blurs the fine fringes
-c=N//2; P=P[c-256:c+256,c-256:c+256]; P=P/P[256,256].max()
-# store the halo/ray part only (the core is the lamp itself): log scale so faint rays survive 8 bits
-L=np.log10(np.maximum(P,1e-7))+7; L=np.clip(L/7,0,1)
-cv2.imwrite(f'psf_{kind}.png',(L*255).astype(np.uint8)); cv2.imwrite(f'pupil_{kind}.png',(A*255).astype(np.uint8))
-print('ok',kind)
+# Lens point-spread function from a dirty-aperture model, following Wu et al. 2021 ("How to Train Neural Networks for
+# Flare Removal", arXiv 2011.12485, Sec. 4.1 + App. A) and Flare7K (arXiv 2210.06570):
+#   pupil P = A(u,v) * exp(i*phi), A = clear disc x dust dots x polyline scratches (random width, opacity, 1-16 bends),
+#   phi = defocus k*(u^2+v^2)/2*Wm (Wm ~ N(0, (5/k550)^2)), PSF_lambda = |FFT(P)|^2, sampled over the lamp's spectrum
+#   (HPS sodium 560-630 nm, or white LED broadband) and mapped to RGB with Gaussian channel responses.
+# Output: log-encoded RGB PSF (cam/optics/psf_<name>.png) the camera page stamps on every light.
+import numpy as np, cv2, sys
+name=sys.argv[1]; seed=int(sys.argv[2]); spectrum=sys.argv[3]; dirt_k=float(sys.argv[4]) if len(sys.argv)>4 else 1.   # e.g. dirty 7 led 0.35 (dirt_k scales the paper's scratch/dust counts: a cleaner or dirtier lens)
+N=1024; rng=np.random.default_rng(seed); R=.2
+y,x=np.mgrid[-1:1:N*1j,-1:1:N*1j]; A=(x*x+y*y<R*R).astype(np.float32)
+def seg_mask(p0,p1,w):
+    d=p1-p0; L=np.hypot(*d)+1e-9; t=np.clip(((x-p0[0])*d[0]+(y-p0[1])*d[1])/L**2,0,1)
+    return np.hypot(x-(p0[0]+t*d[0]), y-(p0[1]+t*d[1]))<w
+S=R/3000.                                                        # paper units: aperture radius 3000 px
+dirt=np.ones_like(A)
+for _ in range(max(1,int(rng.normal(30,5)*dirt_k))):                     # dust: n ~ N(30,5^2), radius U(0, r_max), r_max ~ N(100,50^2)
+    rm=abs(rng.normal(100,50))*S; r=rng.uniform(0,rm); c=rng.uniform(-R,R,2); op=rng.uniform(0,1)
+    dirt*=1-op*(((x-c[0])**2+(y-c[1])**2)<r*r)
+for _ in range(max(1,int(rng.normal(30,5)*dirt_k))):                     # scratches: polylines, U(1,16) segments, width U(0,w_max), w_max ~ N(20,5^2)
+    nseg=rng.integers(1,17); wm=abs(rng.normal(20,5))*S; w=rng.uniform(0,wm); op=rng.uniform(0,1)
+    p=rng.uniform(-R,R,2); a=rng.uniform(0,2*np.pi); m=np.zeros_like(A,bool)
+    for _ in range(nseg):
+        a+=rng.normal(0,.35); L=rng.uniform(.02,.12)*R*4; q=p+L*np.array([np.cos(a),np.sin(a)])
+        m|=seg_mask(p,q,max(w,1.5/N)); p=q
+    dirt*=1-op*m
+A=A*dirt
+k550=2*np.pi/550e-9; Wm=rng.normal(0,5/k550)
+lam=np.arange(380,741,5)
+if spectrum=="hps": spd=np.exp(-((lam-590)/22)**2)+.15*np.exp(-((lam-500)/30)**2)   # sodium: narrow orange band (+ weak blue-green)
+else: spd=np.exp(-((lam-455)/12)**2)*.8+np.exp(-((lam-570)/70)**2)                 # white LED: blue pump + broad phosphor
+SRF={c:np.exp(-((lam-mu)/55)**2) for c,mu in (("r",630),("g",550),("b",470))}
+P=np.zeros((N,N,3)); rr=(x*x+y*y)/(R*R)
+for i,l in enumerate(lam):
+    if spd[i]<.02: continue
+    k=2*np.pi/(l*1e-9); phase=k*Wm*rr*.5                          # defocus
+    F=np.abs(np.fft.fftshift(np.fft.fft2(A*np.exp(1j*phase))))**2
+    s=550/l; F=cv2.resize(F,None,fx=1/s,fy=1/s,interpolation=cv2.INTER_LINEAR)  # PSF scale grows with wavelength
+    h=(F.shape[0]-N)//2
+    F=F[h:h+N,h:h+N] if h>=0 else cv2.copyMakeBorder(F,-h,N-F.shape[0]+h,-h,N-F.shape[1]+h,cv2.BORDER_CONSTANT,0)
+    for j,c in enumerate("bgr"): P[...,j]+=F*spd[i]*SRF[c][i]
+P=cv2.GaussianBlur(P,(0,0),1.6)                                   # finite lamp size averages residual speckle
+c=N//2; P=P[c-256:c+256,c-256:c+256]; P=P/P.reshape(-1,3).sum(0)*P.reshape(-1,3).sum(0).mean(); P=P/P[256,256].max()   # neutral: the lamp's own colour is applied in the app
+Lg=np.clip((np.log10(np.maximum(P,1e-7))+7)/7,0,1)
+cv2.imwrite(f'psf_{name}.png',(Lg*255).astype(np.uint8)); cv2.imwrite(f'pupil_{name}.png',(A*255).astype(np.uint8))
+print('ok',name,'Wm',Wm)

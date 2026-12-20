@@ -421,7 +421,7 @@ const OPT = (() => {
         const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG; vec4 best=vec4(0); float tot=0.;
             for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)/16./uG; vec3 h=texture(uA,uv).rgb; float l=dot(h,vec3(.3,.59,.11));
               tot+=l; if(l>best.w) best=vec4(uv,0.,l); }
-            o=vec4(best.xy,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,best.w); }`, { uA: H, uG: [GX, GY], uSrc: [E.w * q, E.h * q], uEs: T.es ?? (C.psfGain || 15) }, "tmp", [GX, GY]);
+            o=vec4(best.xy,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,best.w); }`, { uA: H, uG: [GX, GY], uSrc: [E.w * q, E.h * q], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
         PSFSUM = E.run(`uniform sampler2D uGr,uPsf,uH; uniform vec2 uG; uniform float uExt,uAsp;
             float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
             void main(){ vec3 acc=vec3(0);
@@ -429,7 +429,7 @@ const OPT = (() => {
                 vec4 c=texelFetch(uGr,ivec2(i,j),0); if(c.z<=0.) continue;
                 vec2 d=(vUv-c.xy)*vec2(uAsp,1.)/uExt; if(abs(d.x)>1.||abs(d.y)>1.) continue;
                 float a=(c.x-.5)*.6+(c.y-.5)*.4+(hs(c.xy)-.5)*.25; d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // its own patch of the glass
-                vec3 v=texture(uPsf,d*.5+.5).rgb; vec3 lin=pow(vec3(10.),v*7.-7.)*smoothstep(1.,.85,max(abs(d.x),abs(d.y)))*smoothstep(.02,.07,length(d));   // the core is the lamp itself, already in the picture
+                vec3 v=texture(uPsf,d*.5+.5).rgb; vec3 lin=pow(vec3(10.),v*7.-7.)*smoothstep(1.,.85,max(abs(d.x),abs(d.y)))*smoothstep(0.,.25,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
                 vec3 col=texture(uH,c.xy).rgb; col=col/max(dot(col,vec3(.3,.59,.11)),1e-4);
                 acc+=lin*c.z*col; } }
               o=vec4(acc,1.); }`, { uGr: grid, uPsf: PSF.t, uH: H, uG: [GX, GY], uExt: (C.star[2] || 170) / 1080 * 1.6, uAsp: E.w / E.h }, "tmp", q);
