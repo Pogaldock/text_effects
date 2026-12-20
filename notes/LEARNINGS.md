@@ -262,3 +262,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 ## Native depth (Dec 2026)
 - Qualcomm's Depth Anything V2 for phones: the HF "resolve/main/*.tflite" link is not the model (not a flatbuffer). The real file is in the AI Hub release zip (qaihub-public-assets ... depth_anything_v2-tflite-float.zip). Input 1x518x518x3 float, colours 0..1 (ImageNet-normalised input gives garbage), output 1x518x518x1, larger = nearer. Checked by the clip-fetch depth-model workflow on a real photo before building.
 - The app only runs depth while a look reads it (page sends depthWant once a second); model sleeps after 60 s unused. Looks sample depth through DEPTH.crop, because the app's map covers the whole camera frame, not the on-screen crop.
+
+## Overnight 20 Dec 2026
+- Depth on the phone: the Qualcomm NPU (QNN delegate) needs <uses-native-library libcdsprpc.so> in the manifest (Android 12+), as in Qualcomm's ai-hub-apps samples; also libOpenCL.so for the fast GPU path. Transformer depth (Depth Anything V2, 518) ran 1-2.5 s on the GPU delegate: use conv models (MiDaS v2 256: 27 ms GPU).
+- Flash from relative depth: never a fixed power (the nearest thing always blows out). Meter it (TTL): a tiny pass of what the flash would add, centre-weighted mean -> gain.
+- New looks from Rowan's picks: Thermal cam/rainbow (temperature from skin/body/lamps; glass and sky COLD in LWIR; 160 px sensor, auto range, NETD/column noise, hot-body halo), Slit scan/Time strip (rolling readout in seconds; interpolate between frames inside each band or it staircases), Solarized (Sabattier: rising-then-reversing curve + Mackie lines; a plain density sum looks like a grey negative), Lomo fisheye (equidistant into an image circle; mild at 1x because the phone sees ~77 deg, strong at .6x).
+- Uniform names in looks must not clash with the engine header (uB, uP are taken): use descriptive names.
+- Are.na: anonymous API rate-limits hard after a few hundred calls (429, Retry-After ~60 s); cache responses and back off. Its original-file server bot-checks the laptop: do not fetch those from elsewhere to get round it (auto mode blocks it, rightly).
