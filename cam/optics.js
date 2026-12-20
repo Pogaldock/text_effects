@@ -218,6 +218,10 @@ const OPT = (() => {
   // fisheye angle at the frame edge: the C03's own (fish) where the phone sees that wide, otherwise as much as fills the frame:
   // the fisheye's corner lands exactly on the phone's corner (real fisheye spends more angle in the corners than a flat
   // picture has, so more than this would leave black corners; the C03's DVR frames are full to the corners)
+  // the C03's bend, scaled to how much of its picture the phone is showing: on the ultra-wide (zoom .6) the full measured
+  // bend (division model, lambda -.33 at the corner); zoomed in, or on the selfie camera (about the main camera's angle),
+  // the phone sees the middle of the fisheye picture, which is nearly straight: lambda falls with the square of the zoom
+  function fishLam() { const z = Math.max(1, (OPT.zoom || 1) / .6 * (OPT.facing === "user" ? 1.1 : 1)); return -.33 / (z * z); }
   function fishEdge(fish, E) { const rc = Math.hypot(1, E.h / E.w), tf = .8 / (OPT.zoom || 1); return Math.min(fish, Math.atan(rc * tf) / rc); }
   function curveInv(E) { if (invTex) return invTex; if (E.dataTex) return invTex = E.dataTex("curveInv", 1024, 1, INV); const gl = E.gl; invTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, invTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1024, 1, 0, gl.RED, gl.FLOAT, INV); E.params(gl.TEXTURE_2D, false); return invTex; }
@@ -262,7 +266,7 @@ const OPT = (() => {
     const area = E.blur(cm, 14 * sc, null, .25), b2 = soft > 0 ? E.blur(src, 4 * soft * sc, null, .5) : src;
     let L = E.run(`uniform sampler2D uB2,uAr,uCv; uniform float uCA,uDist,uVig,uK,uR1,uHdr,uGain;
         float cv(float v){ float f=clamp(v,0.,1.)*255.; int i=int(f); float a=texelFetch(uCv,ivec2(i,0),0).r, b=texelFetch(uCv,ivec2(min(i+1,255),0),0).r; return mix(a,b,fract(f)); }
-        uniform float uFish,uFov,uCirc;
+        uniform float uFish,uFov,uCirc,uLam;
         // fisheye (uFish = angle at the frame edge, radians; uFov = tan of the phone's own half-angle at this zoom): the output
         // follows an equidistant lens (angle grows evenly with radius) and looks each angle up in the phone's rectilinear picture
         vec2 warp(vec2 c){
@@ -273,7 +277,7 @@ const OPT = (() => {
           if(uFish<=0.) { float r2=dot(c,c)*.5; return c*(1.+.06*uDist*r2); }
           // the C03's own bend, measured from its DVR footage (division model, lambda about -0.33 at the frame corner): straight lines
           // curve as on the real camera; the phone sees far less than 160 degrees, so the picture is cropped in to keep the frame full
-          float asp=uRes.y/uRes.x; vec2 p=vec2(c.x,c.y*asp); float rc=length(vec2(1.,asp)); float rn=length(p)/rc; const float lam=-.33;
+          float asp=uRes.y/uRes.x; vec2 p=vec2(c.x,c.y*asp); float rc=length(vec2(1.,asp)); float rn=length(p)/rc; float lam=uLam;
           vec2 q=p*(1.+lam)/(1.+lam*rn*rn); return vec2(q.x,q.y/asp); }
         vec3 lensAt(vec2 uv){ vec2 c=(uv-.5)*2.; vec2 cc=warp(c);
           return vec3(texture(uA,cc*(1.+.006*uCA)*.5+.5).r, texture(uA,cc*.5+.5).g, texture(uA,cc*(1.-.006*uCA)*.5+.5).b); }
@@ -291,7 +295,7 @@ const OPT = (() => {
           o=vec4(l*(1.+cl*(uHdr*small*small*small+.3)),1.); }`,
       { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
         uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1,
-        uFish: C.fish ? fishEdge(C.fish, E) : 0, uCirc: C.circ || 0, uFov: .8 / (OPT.zoom || 1) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
+        uFish: C.fish ? fishEdge(C.fish, E) : 0, uLam: fishLam(), uCirc: C.circ || 0, uFov: .8 / (OPT.zoom || 1) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
     // 3c. something between the scene and the lens, or around the scene:
     //  - textured glass (hammered / reeded / frosted): each point of the picture is seen through a bump of the glass, so the
     //    ray is bent by the local slope of the surface (refraction, n~1.5). Done as a displacement by the slope of a smooth

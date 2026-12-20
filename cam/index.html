@@ -99,14 +99,14 @@
 </div>
 
 <script src="../lib/mp4-muxer.js"></script>
-<script src="../engine.js?v=20261220123118"></script>
-<script src="../fxlib.js?v=20261220123118"></script>
-<script src="../finish.js?v=20261220123118"></script>
-<script src="optics.js?v=20261220123118"></script>
-<script src="depth.js?v=20261220123118"></script>
-<script src="meter.js?v=20261220123118"></script>
-<script src="calib.js?v=20261220123118"></script>
-<script src="native.js?v=20261220123118"></script>
+<script src="../engine.js?v=20261220125554"></script>
+<script src="../fxlib.js?v=20261220125554"></script>
+<script src="../finish.js?v=20261220125554"></script>
+<script src="optics.js?v=20261220125554"></script>
+<script src="depth.js?v=20261220125554"></script>
+<script src="meter.js?v=20261220125554"></script>
+<script src="calib.js?v=20261220125554"></script>
+<script src="native.js?v=20261220125554"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -162,7 +162,9 @@ function filter(src, w, h, t, k = 1) {
   // exposure: measured on the raw frame, applied as a gain on linear light inside the camera model (imports keep their own exposure)
   if (src === video && !importing && !NATIVE) METER.sample(E, res);
   OPT.gain = importing ? 1 : METER.update();
-  OPT.zoom = importing ? 1 : (Z.target || 1);
+  { const li = !NATIVE && track && S.lensInfo && S.lensInfo[track.getSettings().deviceId], lz = li && li.z < .85 ? li.z : 1;   // web: on the ultra-wide camera the view is wider than zoom 1 says
+    OPT.zoom = importing ? 1 : (Z.target || 1) * lz; }
+  OPT.facing = S.facing;   // the selfie camera sees a narrower angle than the ultra-wide: lens models scale to the field of view
   { const x = NATIVE && NATIVE.expo; OPT.sceneEV = (!importing && x && x.iso > 0 && x.t > 0) ? Math.log2(1.7 * 1.7 / x.t * 100 / x.iso) : null; }   // EV100: daylight ~13, a room ~7, a night street ~3   // the fisheye needs the phone's own field of view
   const kit = KIT.current(), wantD = kit && (kit.dof > 0 || kit.flashPow > 0 || kit.water > 0);
   if (NATIVE) DEPTH.nativeFrame(cr, !!wantD && !importing); else if (wantD && src === video) DEPTH.update(E, video, cr);
