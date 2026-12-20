@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0.069], gmid: 1, gcol: .3, photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .89, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 8, glare: .12, halo: .05, star: null, sensor: "analog", range: .2, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .89, lens: { ca: .6, dist: 0, soft: .1, vig: .2 }, hdr: 8, glare: .03, halo: 0, star: null, sensor: "analog", range: .2, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0.1], gmid: 1, gcol: 0.15, photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0.117], gmid: 1, gcol: .3, photons: 70, share: 0.8 },
@@ -552,7 +552,7 @@ const OPT = (() => {
           float gk=uAnG>=0.?uAnG:clamp((.16/(ym+.004)-1.)/4.,0.,1.); uAg=1.+gk*.3;                           // gain above unity, 0..1
           vec2 uv=vUv; vec3 c=px(uv);
           vec2 d1=vec2(3./uFmN.x,0.), d2=vec2(0.,1./uFmN.y); vec3 nb=(px(uv+d1)+px(uv-d1)+px(uv+d2)+px(uv-d2))*.25;
-          c=c+(c-nb)*3.4;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
+          c=c+(c-nb)*4.2;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
           if(uFmHasLut>.5){ c=lut(clamp(c,0.,1.)); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
           c=min(c*1.06,1.);                                                               // white level: bright skies and lamps clip
           float Y=dot(c,vec3(.299,.587,.114)); vec2 uvc=vec2(.493*(c.b-Y),.877*(c.r-Y));
