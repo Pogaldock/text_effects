@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .35, 170], psf: "psf_dirty", starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .35, 120], psf: "psf_dirty", starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -421,15 +421,22 @@ const OPT = (() => {
         const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG; vec4 best=vec4(0); float tot=0.;
             for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)/16./uG; vec3 h=texture(uA,uv).rgb; float l=dot(h,vec3(.3,.59,.11));
               tot+=l; if(l>best.w) best=vec4(uv,0.,l); }
-            o=vec4(best.xy,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,best.w); }`, { uA: H, uG: [GX, GY], uSrc: [E.w * q, E.h * q], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
+            float n=0.; vec2 cen=vec2(0); float wsum=0.;
+            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)/16./uG; float l=dot(texture(uA,uv).rgb,vec3(.3,.59,.11));
+              float w=max(l-best.w*.5,0.); n+=step(best.w*.5,l); cen+=uv*w; wsum+=w; }
+            if(wsum>0.) best.xy=cen/wsum;   // anchor on the light's centre, not its single brightest pixel (that hops frame to frame: flicker)
+            float r=sqrt(n/256./(uG.x*uG.y)*(uSrc.x/uSrc.y)/3.1416);   // how big the light is (radius, in frame heights): a lamp is a dot, a screen is a slab
+            o=vec4(best.xy,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,r); }`, { uA: H, uG: [GX, GY], uSrc: [E.w * q, E.h * q], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
         PSFSUM = E.run(`uniform sampler2D uGr,uPsf,uH; uniform vec2 uG; uniform float uExt,uAsp,uCore,uVary;
             float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
             void main(){ vec3 acc=vec3(0);
               for(int j=0;j<12;j++){ if(float(j)>=uG.y) break; for(int i=0;i<12;i++){ if(float(i)>=uG.x) break;
                 vec4 c=texelFetch(uGr,ivec2(i,j),0); if(c.z<=0.) continue;
                 vec2 d=(vUv-c.xy)*vec2(uAsp,1.)/uExt; if(abs(d.x)>1.||abs(d.y)>1.) continue;
-                float a=((c.x-.5)*.6+(c.y-.5)*.4+(hs(c.xy)-.5)*.25)*uVary;   // a smudge differs across the glass; a filter's engraving is one fixed pattern (uVary 0) d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // its own patch of the glass
-                vec3 v=texture(uPsf,d*.5+.5).rgb; vec3 lin=pow(vec3(10.),v*7.-7.)*smoothstep(1.,.85,max(abs(d.x),abs(d.y)))*smoothstep(0.,.25,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
+                float a=((c.x-.5)*.6+(c.y-.5)*.4+(hs(c.xy)-.5)*.25)*uVary; d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // a smudge differs across the glass (each lamp crosses its own patch); a filter's engraving is one fixed pattern (uVary 0)
+                vec3 lin=vec3(0); float rr=c.w/uExt;   // an extended light = many points: its PSF is the PSF averaged over its area, so a screen's rays smear into a soft glow and only small lamps keep sharp spikes
+                for(int k=0;k<9;k++){ float an=float(k)*2.39996, rd=rr*sqrt((float(k)+.5)/9.); vec2 dk=d+(k==0?vec2(0):vec2(cos(an),sin(an))*rd);
+                  lin+=pow(vec3(10.),texture(uPsf,dk*.5+.5).rgb*7.-7.); } lin=lin/9.*smoothstep(1.,.55,length(d))*smoothstep(0.,uCore,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
                 vec3 col=texture(uH,c.xy).rgb; col=col/max(dot(col,vec3(.3,.59,.11)),1e-4);
                 acc+=lin*c.z*col; } }
               o=vec4(acc,1.); }`, { uGr: grid, uPsf: PSF.t, uH: H, uG: [GX, GY], uExt: (C.star[2] || 170) / 1080 * 1.6, uAsp: E.w / E.h, uCore: C.psfCore ?? .25, uVary: C.psfVary ?? 1 }, "tmp", q);
