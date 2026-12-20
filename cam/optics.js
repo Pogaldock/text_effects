@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0.069], gmid: 1, gcol: .3, photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .92, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 8, glare: .12, halo: .05, star: ["star6", 2.2, 140], sensor: "analog", range: .2, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .92, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 8, glare: .12, halo: .05, star: null, sensor: "analog", range: .2, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0.1], gmid: 1, gcol: 0.15, photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0.117], gmid: 1, gcol: .3, photons: 70, share: 0.8 },
@@ -400,9 +400,9 @@ const OPT = (() => {
       // Gather each blob's light (a small blur sums its area), keep only the brightest texel of each blob (a local maximum)
       // and give it the whole blob's energy: a bigger lamp = more energy = longer, brighter spikes, never wider ones.
       const Hs = E.blur(H, 2.5 * sc, null, q);
-      const H1 = E.run(`void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)), m=0.;
+      const H1 = E.run(`uniform float uMin; void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)), m=0.;
           for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ if(x==0&&y==0) continue; m=max(m,dot(texture(uA,vUv+vec2(x,y)/uRes).rgb,vec3(.3,.59,.11))); }
-          o=vec4(l>m?c*9.:vec3(0),1.); }`, { uA: Hs }, "tmp", q);   // x9: the 3x3-ish area the blur spread, put back into one texel
+          o=vec4(l>m&&l>uMin?c*9.:vec3(0),1.); }`, { uA: Hs, uMin: T.min ?? .12 }, "tmp", q);   // uMin: only a real light (a lamp, the sun, a glint) gathers enough; screen text and dim peaks make none   // x9: the 3x3-ish area the blur spread, put back into one texel
       const len = C.star[2] / 1080 * E.h * q;   // spike length in half-res texels
       let sum = null;
       for (let d = 0; d < dirs; d++) {
