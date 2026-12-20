@@ -47,6 +47,9 @@ const OPT = (() => {
     // #28: teal and amber film with the dirt of a real negative (different on every shot)
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
+    // thermal camera (from the Heat Map picks): surfaces glow by temperature, not by the light on them
+    "Thermal cam": { lens: { ca: 0, dist: .2, soft: 0, vig: .2 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "thermal", pal: 0, grain: [1, 0], photons: 0, share: .8 },
+    "Thermal rainbow": { lens: { ca: 0, dist: .2, soft: 0, vig: .2 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "thermal", pal: 1, grain: [1, 0], photons: 0, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
@@ -96,7 +99,7 @@ const OPT = (() => {
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
     infrared: { veg: ["leaves glow in infrared", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared"]], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal"]], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -106,10 +109,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -528,6 +531,43 @@ const OPT = (() => {
           vec3 b=(texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
+    } else if (C.sensor === "thermal") {
+      // thermal camera (microbolometer, 8-14 um). It sees the heat each surface gives off, not light. The phone has no thermal
+      // sensor, so each point's temperature is estimated from what it is: skin ~34 C (and the body under clothes, a bit cooler,
+      // around it), lamps and screens hot, sky cold (space is ~ -40 C through the air), everything else near room temperature
+      // with a little from sunlight it absorbs (dark things in light run warmer), cooling with distance (air absorbs).
+      // Then the camera: ~160x120 pixels and a soft germanium lens, auto range (the coldest and hottest in view set the scale),
+      // per-column readout noise and temporal noise (NETD), and the bright halo hot bodies get from the shutter/lens (a known
+      // microbolometer artefact; it is the glow in the reference pictures).
+      const D = typeof DEPTH !== "undefined" ? DEPTH.tex : null, Dc = D ? DEPTH.crop : [0, 0, 1, 1];
+      // what each point is: g = skin, b = bright light, a = brightness (for faint surface structure)
+      const T = E.run(`void main(){ vec3 c=max(texture(uA,vUv).rgb,0.); float lum=dot(c,vec3(.3,.59,.11))+.003;
+          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(.04,.14,lum);
+          float sky=smoothstep(.08,.35,(c.b-c.r)/(c.b+c.r+.01))*smoothstep(.35,.8,lum);
+          o=vec4(sky,skin,smoothstep(1.1,2.5,lum),min(lum,1.5)); }`, { uA: L }, "tmp", .5);
+      const W = E.blur(T, 40 * sc, null, .25), S = E.blur(T, 9 * sc, null, .25);   // W: wide neighbourhood; S: how deep inside a patch of skin   // neighbourhood: how much skin / bright light is around (body under clothes; lamp vs window)
+      const lo = E.run(`uniform sampler2D uW,uS,uD; uniform vec4 uDc; uniform float uHasD; void main(){ vec4 t=texture(uA,vUv), w=texture(uW,vUv);
+          float near=uHasD>.5?texture(uD,uDc.xy+vUv*uDc.zw).r:.5;
+          float bt=.3+.05*vUv.y+.08*near+.07*(t.a-w.a)+.04*t.a;                  // room temperature: warm air under the ceiling, faint structure, nearer a bit warmer                       // room temperature: warm air under the ceiling, faint structure, nearer a bit warmer
+          bt+=.42*smoothstep(.005,.1,w.g)*(1.-t.g)*mix(.6,1.3,smoothstep(.35,.75,near));   // the body around skin (clothes, hair): warm, more so where it is near like the person                               // clothes and hair around skin: the body's heat through them
+          float sk=mix(.7,.86,smoothstep(.25,.85,texture(uS,vUv).g));                           // skin: hottest in the middle of a face or body, cooler at fingers, ears, edges
+          float tt=mix(bt,sk,t.g);
+          float lamp=t.b*(1.-smoothstep(.12,.45,w.b));                           // small bright = a lamp or screen: hot
+          float glass=t.b*smoothstep(.2,.5,w.b);                                 // large bright = a window or sky: glass and sky are cold in thermal
+          tt=mix(tt,.24,max(glass,t.r*.8)); tt=max(tt,mix(tt,1.05,lamp));
+          o=vec4(tt,0.,0.,1.); }`, { uA: T, uW: W, uS: S, uD: D, uDc: Dc, uHasD: D ? 1 : 0 }, "tmp", [160, Math.round(160 * E.h / E.w)]);   // the sensor's own resolution
+      const mm = E.run(`void main(){ float lo=1., hi=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++){ float v=texture(uA,(vec2(i,j)+.5)/8.).r; lo=min(lo,v); hi=max(hi,v); } o=vec4(lo,hi,0.,1.); }`, { uA: lo }, "tmp", [1, 1]);   // auto range
+      const halo = E.blur(lo, 18 * sc, null, .25);
+      y = E.run(`uniform sampler2D uH,uMm; uniform float uPal,uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+          vec3 iron(float x){ return clamp(vec3(1.5*x-.1, 1.9*x*x-.35, .6*sin(3.14159*min(x*1.6,1.))+max(x-.85,0.)*4.),0.,1.); }      // black-blue-purple-red-orange-yellow-white
+          vec3 rain(float x){ return clamp(vec3(1.5-abs(4.*x-3.),1.5-abs(4.*x-2.),1.5-abs(4.*x-1.)),0.,1.)*(.25+.75*smoothstep(0.,.15,x))+vec3(max(x-.9,0.)*8.); }
+          void main(){ vec2 px=1./vec2(160.,${Math.round(160 * E.h / E.w)}.); float t=0.; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) t+=texture(uA,vUv+vec2(i,j)*px*1.1).r;
+          t/=9.; float hb=texture(uH,vUv).r; t+=.35*max(hb-t,0.)*smoothstep(.45,.8,hb);                 // hot-body halo
+          t+=(h(vec2(floor(vUv.x*160.),7.))-.5)*.008+(h(floor(vUv*vec2(160.,120.))+fract(uT)*91.)-.5)*.012; // column readout + NETD noise
+          vec2 r=texture(uMm,vec2(.5)).rg; float lo=min(r.x,.3)-.04, hi=max(r.y,lo+.35)+.14;   // auto range: coldest..hottest in view (never stretched over less than a few degrees)
+          float x=clamp((t-lo)/(hi-lo),0.,1.);
+          vec3 c=uPal<.5?iron(x):uPal<1.5?rain(x):vec3(x);
+          o=vec4(c,1.); }`, { uA: lo, uH: halo, uMm: mm, uPal: C.pal || 0, uT: t });
     } else {
       const lut = tex[C.lut];
       y = E.run(LIGHT + ENC + `uniform sampler2D uLut; uniform float uHasLut,uLeak,uSl;
