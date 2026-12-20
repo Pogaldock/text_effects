@@ -252,11 +252,19 @@ const OPT = (() => {
           o=vec4(vec3(max(sub*mix(.55,1.,ground),ground)),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
       if (OPT.showDepth) return E.run(`uniform sampler2D uD; uniform vec4 uDc; void main(){ float v=texture(uD,uDc.xy+vUv*uDc.zw).r; o=vec4(v,v,v,1.); }`,   // debug: the depth map itself (white = near)
         { uD: D, uDc: Dc }, target);
-      if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; uniform vec4 uDc; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,uDc.xy+vUv*uDc.zw).r;
+      // TTL metering, as a real flash does: it fires a pre-flash, measures what comes back from the middle of the frame and
+      // sets its power so the subject lands at a normal exposure. A depth estimate only knows near vs far (not metres), so a
+      // fixed power always blew the nearest thing to white; metering makes the power follow the scene instead.
+      const ttl = D && C.flashPow > 0 ? E.run(`uniform sampler2D uD; uniform vec4 uDc; void main(){ vec3 e=texture(uA,vUv).rgb; float v=texture(uD,uDc.xy+vUv*uDc.zw).r;
+          float dist=1./(v*.92+.08); float surf=1.-smoothstep(.45,.9,dot(e,vec3(.3,.59,.11)));
+          o=vec4(vec3(.45*surf/(dist*dist)),1.); }`, { uA: L, uD: D, uDc: Dc }, "tmp", 1 / 24) : null;   // what the flash would add, per point (grey card albedo)
+      if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD,uT; uniform float uFp,uAmb,uTtl; uniform vec4 uDc; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,uDc.xy+vUv*uDc.zw).r;
+          float m=0., mw=0.; for(int j=0;j<5;j++) for(int i=0;i<5;i++){ vec2 q=vec2(.18+.16*float(i),.18+.16*float(j)); float w=exp(-6.*dot(q-.5,q-.5)); m+=texture(uT,q).r*w; mw+=w; }   // centre-weighted meter
+          float g=mix(1.,clamp(.42/max(m/mw,1e-3),.08,2.5),uTtl);   // power so the metered subject sits near mid grey
           float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08); alb=mix(vec3(dot(alb,vec3(.3,.59,.11))),alb,.6); alb=alb/max(1.,max(alb.r,max(alb.g,alb.b)));   // a surface reflects at most all the light in each colour   // surface colour, from what the ambient light shows (dark colours are uncertain: held back)
           float surf=1.-smoothstep(.45,.9,dot(e0,vec3(.3,.59,.11)));   // sky, lamps and screens give off light: they bounce no flash back
-          vec3 f=e+alb*surf*uFp/(dist*dist)*vec3(.95,.98,1.04); float lf=dot(f,vec3(.3,.59,.11));   // flash-blown skin goes toward white, as on film
-          float mx=max(f.r,max(f.g,f.b)); o=vec4(mix(f,vec3(lf*1.15),smoothstep(.55,1.5,mx)),1.); }`, { uA: L, uD: D, uDc: Dc, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
+          vec3 f=e+alb*surf*uFp*g/(dist*dist)*vec3(.95,.98,1.04); float lf=dot(f,vec3(.3,.59,.11));   // flash-blown skin goes toward white, as on film
+          float mx=max(f.r,max(f.g,f.b)); o=vec4(mix(f,vec3(lf*1.15),smoothstep(.55,1.5,mx)),1.); }`, { uA: L, uD: D, uT: ttl, uTtl: C.flashTtl ?? 1, uDc: Dc, uFp: C.flashPow * k * .6, uAmb: Math.pow(2, C.ambient || 0) });   // ambient: how dark the scene is without the flash
       if (D && C.dof > 0) {
         const rmax = C.dof * 34 * sc * k, fAt = !real ? 1 : C.focusAt >= 0 ? C.focusAt : (DEPTH.at(.5, .5) ?? .6);   // focus -1 = auto: whatever is in the centre
         const bl = E.run(`uniform sampler2D uD; uniform float uR,uF; uniform vec4 uDc; void main(){ float c=clamp(abs(texture(uD,uDc.xy+vUv*uDc.zw).r-uF)*2.2,0.,1.); vec3 acc=vec3(0); float ws=0.;
