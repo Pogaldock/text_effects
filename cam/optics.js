@@ -59,6 +59,9 @@ const OPT = (() => {
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
     // aura camera (from the heat-map / aura picks): coloured light around the sitter, on instant film
     "Aura": { aura: 1.8, lens: { ca: .5, dist: .3, soft: .6, vig: .6 }, hdr: 15, glare: .15, halo: .2, star: null, sensor: "film", lut: "ref_soft_focus_dream", grain: [1.1, .05], gmid: 1, photons: 0, share: .8 },
+    // Game Boy Camera (from the dither / pixel-art picks): 128 px, edge-enhancing sensor, 4 dithered shades
+    "Game Boy Camera": { lens: { ca: 0, dist: .2, soft: 0, vig: 0 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "gbcam", pal: 0, grain: [1, 0], photons: 0, share: .8 },
+    "Game Boy Printer": { lens: { ca: 0, dist: .2, soft: 0, vig: 0 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "gbcam", pal: 1, grain: [1, 0], photons: 0, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
@@ -138,7 +141,7 @@ const OPT = (() => {
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
     infrared: { veg: ["leaves glow in infrared", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier", "gbcam"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -609,6 +612,25 @@ const OPT = (() => {
           vec3 b=(texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
+    } else if (C.sensor === "gbcam") {
+      // Game Boy Camera (1998): Mitsubishi M64282FP "artificial retina" sensor, 128x112 pixels. The chip itself enhances
+      // edges (each pixel minus a share of its neighbours, done in the analogue readout), the cartridge sets exposure, then
+      // every pixel is compared against a 4x4 threshold matrix (ordered dither) and comes out as one of 4 shades, shown on
+      // the Game Boy's green screen (pal 0) or printed by the Game Boy Printer on thermal paper (pal 1).
+      const W = 128, H = Math.round(128 * E.h / E.w);   // the sensor's 128 columns; rows follow the frame (the real one is 112: 8:7)
+      const g = E.run(`void main(){ vec3 e=max(texture(uA,vUv).rgb,0.); float l=pow(dot(e,vec3(.3,.59,.11))/(1.+dot(e,vec3(.3,.59,.11))*.3),.55); o=vec4(l,l,l,1.); }`, { uA: L }, "tmp", [W, H]);
+      const mm = E.run(`void main(){ float s=0., s2=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++){ float v=texture(uA,(vec2(i,j)+.5)/8.).r; s+=v; s2+=v*v; } s/=64.; o=vec4(s,sqrt(max(s2/64.-s*s,0.)),0.,1.); }`, { uA: g }, "tmp", [1, 1]);   // auto exposure: mean and spread
+      y = E.run(`uniform sampler2D uM; uniform float uPal; uniform vec2 uS;
+          float bayer(vec2 p){ ivec2 q=ivec2(mod(p,4.)); int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[q.y*4+q.x])+.5)/16.; }
+          void main(){ vec2 px=floor(vUv*uS)+.5; vec2 uv=px/uS; vec2 d=1./uS;
+            float c=texture(uA,uv).r, n=(texture(uA,uv+vec2(d.x,0)).r+texture(uA,uv-vec2(d.x,0)).r+texture(uA,uv+vec2(0,d.y)).r+texture(uA,uv-vec2(0,d.y)).r)*.25;
+            float v=c+(c-n)*1.6;                                                        // the retina chip's edge enhancement
+            vec2 m=texture(uM,vec2(.5)).rg; v=(v-m.x)/max(m.y*3.2,.08)+.5;              // exposure + contrast from the scene
+            float q=floor(clamp(v,0.,.999)*3.+bayer(px));                               // ordered dither to 4 shades
+            q=clamp(q,0.,3.)/3.;
+            vec3 gb=q<.17?vec3(.06,.22,.06):q<.5?vec3(.19,.38,.19):q<.84?vec3(.55,.67,.06):vec3(.61,.74,.06);   // DMG screen greens
+            vec3 pr=vec3(mix(.12,.93,q))*vec3(1.,.99,.96);                               // thermal printer paper
+            o=vec4(uPal<.5?gb:pr,1.); }`, { uA: g, uM: mm, uPal: C.pal || 0, uS: [W, H] });
     } else if (C.sensor === "sabattier") {
       // Sabattier effect (pseudo-solarisation), as in the darkroom: the film is developed part-way, flashed with white light,
       // then developed to the end. Where the first image is already dense (bright parts of the scene), the silver blocks the
