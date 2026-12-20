@@ -26,7 +26,9 @@ import argparse, base64, functools, http.server, json, os, shutil, socketserver,
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMG = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
-BROWSER_ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+# CPU (cloud/sandbox): SwiftShader, ~1-3 s a frame. SYMBIOZE_GPU=1 (his laptop runner, label gpu): the real GPU through ANGLE/Direct3D.
+BROWSER_ARGS = (["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu"] if os.environ.get("SYMBIOZE_GPU") == "1"
+                else ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
 
 SETUP = """async()=>{ E=new Engine(cv); OPT.preload(E); await new Promise(r=>setTimeout(r,1500)); return Object.keys(OPT.CAMS); }"""
 RENDER = """async([src,look,W,amount,t,ev,zoom,extra,warm])=>{
