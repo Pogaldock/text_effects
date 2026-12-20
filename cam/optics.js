@@ -178,7 +178,7 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ fps: C.fps, glowMin: C.glowMin, deemph: C.deemph, coring: C.coring, chromaLP: C.chromaLP, fadeK: C.fadeK, fadeRho: C.fadeRho, dvr: C.dvr, dvrQ: C.dvrQ, aeTarget: C.aeTarget, aeK: C.aeK, awb: C.awb, breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ aeLag: C.aeLag, fps: C.fps, glowMin: C.glowMin, deemph: C.deemph, coring: C.coring, chromaLP: C.chromaLP, fadeK: C.fadeK, fadeRho: C.fadeRho, dvr: C.dvr, dvrQ: C.dvrQ, aeTarget: C.aeTarget, aeK: C.aeK, awb: C.awb, breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
   const unflat = f => ({ ...f, breakups: f.breakups, glareOver: f.glareOver, psfVary: f.psfVary, psfGain: f.psfGain, psfCore: f.psfCore, glareN: f.glareN, psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
@@ -787,18 +787,27 @@ const OPT = (() => {
       const gain = OPT.sceneEV == null ? .3 : Math.min(1, Math.max(0, (9 - OPT.sceneEV) / 5));
       // 1. the CCD: each photosite averages the light over its own area, plus shot + read noise in linear light; then the
       //    camera's tone and colour (exposed a little hot: skies and lamps clip hard like his clips)
-      const raw = E.run(ENC + `uniform sampler2D uLut; uniform float uHasLut,uT,uGain; uniform vec2 uN;
+      // slow auto exposure (his PICT clips: brightness follows a change at ~0.5 levels a frame, the phone at once): the camera
+      // meters the scene's average and moves its exposure a fraction of the way there each frame (C.aeLag), so a step in
+      // light is first over/under-exposed, then settles (exposure set for the lagging average: gain = now / lagged)
+      if (!aeD || aeD.E !== E) { aeD = { E, rt: E.rt(1, 1) }; aeFresh = true; }
+      const avgD = E.blur(L, 260 * sc, null, 1 / 16);
+      const aeNew = E.run(`uniform sampler2D uAeP; uniform float uFr,uK; void main(){ float m=0.;
+          for(int i=0;i<3;i++) for(int j=0;j<3;j++) m+=dot(texture(uA,vec2(.2+.3*float(i),.2+.3*float(j))).rgb,vec3(.299,.587,.114)); m/=9.;
+          float p=texelFetch(uAeP,ivec2(0),0).r; o=vec4(uFr>.5?m:mix(p,m,uK),m,0,1); }`, { uA: avgD, uAeP: aeD.rt, uFr: aeFresh ? 1 : 0, uK: C.aeLag ?? .08 }, "tmp", [1, 1]);
+      E.run(`void main(){ o=texelFetch(uA,ivec2(0),0); }`, { uA: aeNew }, aeD.rt); aeFresh = false;
+      const raw = E.run(ENC + `uniform sampler2D uLut,uAe; uniform float uHasLut,uT,uGain; uniform vec2 uN;
           float nh(vec2 p){ vec3 q=fract(vec3(mod(floor(p),4096.).xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
           vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
             return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
           float gs(vec2 p){ float a=max(nh(p),1e-5), b=nh(p+71.3); return sqrt(-2.*log(a))*cos(6.2832*b); }
           uniform float uBl,uNz,uNzN,uGk,uGr,uRd; void main(){ vec2 d=1./uN; vec3 c=vec3(0); float ws=0.;   // the cheap lens + anti-alias filter: a soft spot about uBl photosites wide
             for(int j=-3;j<=3;j++) for(int i=-3;i<=3;i++){ vec2 q=vec2(i,j)*.67; float w=exp(-dot(q,q)/(2.*uBl*uBl)); c+=w*texture(uA,vUv+q*d).rgb; ws+=w; } c/=ws;
-            c*=1.2; vec2 f=gl_FragCoord.xy+uT*vec2(13.,7.);
+            vec2 ae=texelFetch(uAe,ivec2(0),0).rg; c*=1.2*clamp(ae.g/max(ae.r,1e-4),.5,2.); vec2 f=gl_FragCoord.xy+uT*vec2(13.,7.);
             vec3 sd=mix(uNz,uNzN,uGain)*sqrt(c*(.00008+uGk*uGain)+pow(uRd+uGr*uGain,2.));   // night terms fitted to his PICT night frames (very clean: flat-area noise ~0.7)   // daylight: the camera's own noise reduction leaves very little                    // shot (grows with the light) + read noise, more at high gain
             c+=sd*vec3(gs(f),gs(f+19.),gs(f+37.));
             float sat=smoothstep(.93,.99,max(c.r,max(c.g,c.b))); c=enc(clamp(c,0.,1.)); c=uHasLut>.5?lut(c):c; o=vec4(mix(c,vec3(1.),sat),1.); }`,   // a saturated photosite reads full white (his PICT lamps: cores 0.99 out to 4 px; the colour table alone stopped at ~0.9)
-        { uA: L, uN: [W0, H0], uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 25) % 211, uGain: gain, uBl: C.lensBlur ?? 1.0, uNz: C.noiseK ?? 3.5, uNzN: C.noiseNight ?? .8, uGk: C.gainShot ?? .0002, uGr: C.gainRead ?? .0006, uRd: C.readNoise ?? .0002, uInv: curveInv(E), uCmax: CMAX }, "tmp", [W0, H0]);
+        { uA: L, uAe: aeNew, uN: [W0, H0], uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 25) % 211, uGain: gain, uBl: C.lensBlur ?? 1.0, uNz: C.noiseK ?? 3.5, uNzN: C.noiseNight ?? .8, uGk: C.gainShot ?? .0002, uGr: C.gainRead ?? .0006, uRd: C.readNoise ?? .0002, uInv: curveInv(E), uCmax: CMAX }, "tmp", [W0, H0]);
       // 2. in-camera sharpening (light halos on edges), then brightness + colour (YCbCr); high gain drains the colour
       const ycc = E.run(`uniform float uGain,uSh,uCd; void main(){ ivec2 p=ivec2(gl_FragCoord.xy), m=ivec2(uRes)-1; vec3 a=texelFetch(uA,p,0).rgb;
           vec3 b=(texelFetch(uA,clamp(p+ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p+ivec2(0,1),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(0,1),ivec2(0),m),0).rgb)*.25;
@@ -1056,7 +1065,7 @@ const OPT = (() => {
   // frame cadence (C.fps): a camera recording slower than the phone (his PICT clips: 25 fps against the phone's 30) shows
   // each of its frames until its next one is taken, so every 5th-6th phone frame repeats (the small judder of old camera
   // video). The look is only computed when the camera would take a new frame; the held frame is shown in between.
-  let cad = null;
+  let cad = null, aeD = null, aeFresh = true;
   function renderCad(E, src, which, amount, t, target = "tmp") {
     const C = typeof which === "string" ? CAMS[which] : unflat(which), fps = C.fps || 0;
     if (!fps) return render(E, src, which, amount, t, target);
@@ -1069,5 +1078,5 @@ const OPT = (() => {
     }
     return E.run(copy, { uA: cad.rt }, target);
   }
-  return { shot: 0, near: null, zoom: 1, CURVE, CAMS, CTRL, flat, render: renderCad, preload, reset() { accFresh = true; scanFresh = true; } };
+  return { shot: 0, near: null, zoom: 1, CURVE, CAMS, CTRL, flat, render: renderCad, preload, reset() { accFresh = true; scanFresh = true; aeFresh = true; } };
 })();
