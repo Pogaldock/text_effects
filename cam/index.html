@@ -99,14 +99,14 @@
 </div>
 
 <script src="../lib/mp4-muxer.js"></script>
-<script src="../engine.js?v=20261220112825"></script>
-<script src="../fxlib.js?v=20261220112825"></script>
-<script src="../finish.js?v=20261220112825"></script>
-<script src="optics.js?v=20261220112825"></script>
-<script src="depth.js?v=20261220112825"></script>
-<script src="meter.js?v=20261220112825"></script>
-<script src="calib.js?v=20261220112825"></script>
-<script src="native.js?v=20261220112825"></script>
+<script src="../engine.js?v=20261220113453"></script>
+<script src="../fxlib.js?v=20261220113453"></script>
+<script src="../finish.js?v=20261220113453"></script>
+<script src="optics.js?v=20261220113453"></script>
+<script src="depth.js?v=20261220113453"></script>
+<script src="meter.js?v=20261220113453"></script>
+<script src="calib.js?v=20261220113453"></script>
+<script src="native.js?v=20261220113453"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -777,10 +777,16 @@ const VTEST = {
     let where = "";
     if (NATIVE) {
       const ready = NATIVE.once("diagReady"); NATIVE.send({ type: "diagStart", name: `SYMBIOZE video test ${n}.zip`, folder: "Download/SYMBIOZE tests" });
-      if (await Promise.race([ready, wait(3000).then(() => null)])) { const fin = NATIVE.once("diagDone"); NATIVE.send({ type: "diagEnd", summary }); await Promise.race([fin, wait(10000)]); where = "the timeline zip is in Downloads › SYMBIOZE tests"; }
+      if (await Promise.race([ready, wait(3000).then(() => null)])) {
+        box.textContent = "Putting the video in the zip…";   // one file to send: the recording goes inside the zip (app 0.1.x with diagAddVideo)
+        const vid = NATIVE.once("diagVideo"); NATIVE.send({ type: "diagAddVideo", entry: `video test ${n}.mp4` });
+        const v = await Promise.race([vid, wait(90000).then(() => null)]);
+        summary.videoInZip = !!(v && v.ok);
+        const fin = NATIVE.once("diagDone"); NATIVE.send({ type: "diagEnd", summary }); await Promise.race([fin, wait(15000)]);
+        where = summary.videoInZip ? "" : " The app needs its update to put the video inside: the video is in the Gallery, upload it too."; }
     } else { keep(new Blob([JSON.stringify(summary, null, 1)], { type: "application/json" }), `SYMBIOZE video test ${n}.json`); where = "the timeline file is saved"; }
     box.style.pointerEvents = "auto";
-    box.innerHTML = `Done: <b>video test ${n}</b>. The video is in the Gallery, ${where}. Upload both in the chat.`;
+    box.innerHTML = NATIVE ? `Done: <b>video test ${n}</b> is one zip in <b>Downloads › SYMBIOZE tests</b>. Upload it in the chat.${where}` : `Done: <b>video test ${n}</b>. Upload the video and ${where}.`;
     setTimeout(() => box.remove(), 10000); VTEST.on = false;
   }
 };
