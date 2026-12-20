@@ -574,14 +574,14 @@ const OPT = (() => {
       // hold back development next to it: thin clear lines (Mackie lines) that print as bright outlines around shapes.
       const D1 = E.run(ENC + `void main(){ vec3 e=max(texture(uA,vUv).rgb,0.); float l=dot(e,vec3(.3,.59,.11));
           float d=clamp((log2(l+.004)+6.5)/7.,0.,1.); o=vec4(d,d,d,1.); }`, { uA: L }, "tmp", .5);   // log exposure (the latent image)
-      const Db = E.blur(D1, 3 * sc, null, .5);
+      const Db = E.blur(D1, 7 * sc, null, .5);
       y = E.run(`uniform sampler2D uD,uDb; uniform float uF; void main(){ float x=texture(uD,vUv).r, xb=texture(uDb,vUv).r;   // x: log exposure 0..1
           // print tone through the two developments: rises with exposure up to the turning point, then the flash-exposed
           // reversal takes over (the further past it, the darker): the classic Sabattier curve, turning point set by the flash
-          float x0=mix(.75,.4,clamp(uF*.5,0.,1.));
+          float x0=mix(.7,.3,clamp(uF*.5,0.,1.));
           float pr=x<x0?pow(x/x0,1.4):1.-.85*pow((x-x0)/(1.-x0),.7);
           pr=pr*pr*(3.-2.*pr);                                                  // hard paper: deep blacks, clean whites
-          float mackie=smoothstep(.01,.05,abs(xb-x))*smoothstep(.15,.4,abs(x-x0)+.1);   // edge lines where tones meet across the turning point
+          float mackie=smoothstep(.015,.06,abs(xb-x))*(1.-.6*smoothstep(.2,.5,abs(x-x0)));   // edge lines where tones meet across the turning point
           pr=max(pr,.85*mackie);
           vec3 c=vec3(pr); c=mix(c,c*vec3(.84,.95,1.1),.7);                    // cold-tone paper
           o=vec4(c,1.); }`, { uD: D1, uDb: Db, uF: (C.reflash ?? 1) * k });
@@ -611,17 +611,16 @@ const OPT = (() => {
           tt=mix(tt,.24,max(glass,t.r*.8)); tt=max(tt,mix(tt,1.05,lamp));
           o=vec4(tt,0.,0.,1.); }`, { uA: T, uW: W, uS: S, uD: D, uDc: Dc, uHasD: D ? 1 : 0 }, "tmp", [160, Math.round(160 * E.h / E.w)]);   // the sensor's own resolution
       const mm = E.run(`void main(){ float lo=1., hi=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++){ float v=texture(uA,(vec2(i,j)+.5)/8.).r; lo=min(lo,v); hi=max(hi,v); } o=vec4(lo,hi,0.,1.); }`, { uA: lo }, "tmp", [1, 1]);   // auto range
-      const halo = E.blur(lo, 18 * sc, null, .25);
-      y = E.run(`uniform sampler2D uH,uMm; uniform float uPal,uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      const halo = E.blur(lo, 18 * sc, null, .25), soft = E.blur(lo, 11 * sc, null, .25);   // germanium lens + heat spreading: thermal pictures are soft
+      y = E.run(`uniform sampler2D uH,uMm,uSoft; uniform float uPal,uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
           vec3 iron(float x){ return clamp(vec3(1.5*x-.1, 1.9*x*x-.35, .6*sin(3.14159*min(x*1.6,1.))+max(x-.85,0.)*4.),0.,1.); }      // black-blue-purple-red-orange-yellow-white
           vec3 rain(float x){ return clamp(vec3(1.5-abs(4.*x-3.),1.5-abs(4.*x-2.),1.5-abs(4.*x-1.)),0.,1.)*(.25+.75*smoothstep(0.,.15,x))+vec3(max(x-.9,0.)*8.); }
-          void main(){ vec2 px=1./vec2(160.,${Math.round(160 * E.h / E.w)}.); float t=0.; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) t+=texture(uA,vUv+vec2(i,j)*px*1.1).r;
-          t/=9.; float hb=texture(uH,vUv).r; t+=.35*max(hb-t,0.)*smoothstep(.45,.8,hb);                 // hot-body halo
+          void main(){ float t=texture(uSoft,vUv).r; float hb=texture(uH,vUv).r; t+=.35*max(hb-t,0.)*smoothstep(.45,.8,hb);                 // hot-body halo
           t+=(h(vec2(floor(vUv.x*160.),7.))-.5)*.008+(h(floor(vUv*vec2(160.,120.))+fract(uT)*91.)-.5)*.012; // column readout + NETD noise
           vec2 r=texture(uMm,vec2(.5)).rg; float lo=min(r.x,.3)-.04, hi=max(r.y,lo+.35)+.14;   // auto range: coldest..hottest in view (never stretched over less than a few degrees)
           float x=clamp((t-lo)/(hi-lo),0.,1.);
           vec3 c=uPal<.5?iron(x):uPal<1.5?rain(x):vec3(x);
-          o=vec4(c,1.); }`, { uA: lo, uH: halo, uMm: mm, uPal: C.pal || 0, uT: t });
+          o=vec4(c,1.); }`, { uA: lo, uH: halo, uMm: mm, uSoft: soft, uPal: C.pal || 0, uT: t });
     } else {
       const lut = tex[C.lut];
       y = E.run(LIGHT + ENC + `uniform sampler2D uLut; uniform float uHasLut,uLeak,uSl;
