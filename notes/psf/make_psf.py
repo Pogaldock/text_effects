@@ -24,6 +24,15 @@ for _ in range(max(1,int(rng.normal(30,5)*dirt_k))):                     # scrat
         m|=seg_mask(p,q,max(w,1.5/N)); p=q
     dirt*=1-op*m
 A=A*dirt
+if name.startswith('starfilter'):                                  # star filter: etched glass, parallel grooves in 2 (cross) or 3 (6-point) directions
+    sets=3 if '6' in name else 2; per=.012
+    for kset in range(sets):
+        a=kset*np.pi/sets+.3; u=x*np.cos(a)+y*np.sin(a)
+        g=np.random.default_rng(seed*10+kset); pos=np.sort(g.uniform(-R,R,int(2*R/.012)))   # engraved lines at random places: no grating order, a continuous white streak
+        w=g.uniform(.002,.005,len(pos)); dep=g.uniform(.04,.12,len(pos))
+        line=np.zeros_like(A)
+        for p0,w0,d0 in zip(pos,w,dep): line=np.maximum(line,d0*(np.abs(u-p0)<w0))
+        A=A*(1-line)
 k550=2*np.pi/550e-9; Wm=rng.normal(0,5/k550)
 lam=np.arange(380,741,5)
 if spectrum=="hps": spd=np.exp(-((lam-590)/22)**2)+.15*np.exp(-((lam-500)/30)**2)   # sodium: narrow orange band (+ weak blue-green)
