@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .9, halo: .35, glareOver: 1, star: ["smudge", .35, 120], psf: "psf_dirty", starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .9, halo: .35, glareOver: 1, star: ["smudge", .35, 120], psf: "psf_hex", psfVary: 0, starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -403,7 +403,7 @@ const OPT = (() => {
             // surroundings just outside it and falling off with distance; screen text or a lit edge drops straight to its background
             for(int i=0;i<8;i++){ float a=float(i)*.785398+.39; vec2 d=vec2(cos(a),sin(a))/uRes;
               r1+=min(lum(texture(uA,vUv+d*uGl1).rgb),1.); r2+=min(lum(texture(uA,vUv+d*uGl1*2.5).rgb),1.); } r1/=8.; r2/=8.;
-            float glow=smoothstep(.03,.12,r1-sur)*smoothstep(-.01,.04,r1-r2);
+            float glow=smoothstep(.0,.05,r1-sur);   // Didyk offset feature only: the slope test also rejected real lamps (their phone glow is wide and flat)
             pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,sur))*uEn*le*glow; }   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
                                           // so only the real lights pass, whatever their size on screen
           o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || cm, uGl1: 12 * sc * q }, "tmp", q);
@@ -454,7 +454,7 @@ const OPT = (() => {
                 vec4 c=texelFetch(uGr,ivec2(i,j),0); if(c.z<=0.) continue;
                 vec2 d=(vUv-c.xy)*vec2(uAsp,1.)/uExt; if(abs(d.x)>1.||abs(d.y)>1.) continue;
                 float a=((c.x-.5)*.6+(c.y-.5)*.4)*uVary;   // smooth across the glass: a lamp drifting a pixel never spins its rays (a hash of the position did: flicker) d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // a smudge differs across the glass (each lamp crosses its own patch); a filter's engraving is one fixed pattern (uVary 0)
-                float pt=1.-smoothstep(.003,.012,c.w);   // Spencer et al. 1995 p.3 (Simpson 1953): sources much over 20 arcmin (~0.5% of a portrait frame's height) show no flare lines - their rays overlap into bloom. Clipped blobs read a little bigger than the lamp itself, hence the soft range
+                float pt=1.-smoothstep(.02,.06,c.w);   // measured on clipped blobs (bigger than the bulb itself): his PICT lamps of this size still show spikes   // Spencer et al. 1995 p.3 (Simpson 1953): sources much over 20 arcmin (~0.5% of a portrait frame's height) show no flare lines - their rays overlap into bloom. Clipped blobs read a little bigger than the lamp itself, hence the soft range
                 if(pt<=0.) continue;   // rays only from point-like lights: on a big bright area (a screen, a window) a dirty lens's rays overlap into plain haze, which the glow stage already makes
                 vec3 lin=pow(vec3(10.),texture(uPsf,d*.5+.5).rgb*7.-7.)*pt*smoothstep(1.,.55,length(d))*smoothstep(0.,uCore,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
                 vec3 col=texture(uH,c.xy).rgb; col=col/max(dot(col,vec3(.3,.59,.11)),1e-4);
