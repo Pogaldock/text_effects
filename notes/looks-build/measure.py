@@ -24,6 +24,7 @@ def stats(ims):
 # Which references each look is measured from (refs-cam numbers). Rerun: python3 measure.py groups
 GROUPS = {
     "Digicam movie": sorted(glob.glob(R+'pict/*.jpg')) + sorted(glob.glob(__import__('os').environ.get('PICTDAY','/nonexistent')+'/*.jpg')),   # + his 62 'cassete' PICT clips (day frames, 1 in 6, kept off the repo: people in them)   # his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris): day frames
+    "HD camcorder": sorted(glob.glob(__import__('os').environ.get('HDCAM','/nonexistent')+'/*/*.jpg')),   # his Canon Legria HF200 clips (1080 AVCHD, garden/sun/hens), kept off the repo
     "Lomo fisheye": [97, 98, 99, 103],   # his fisheye picks (the full-frame ones: the round ones would count their black surround as colour)
     "Disposable": [5, 8, 12, 64, 66, 67], "35mm point & shoot": [13, 20, 50, 58, 59, 60, 61, 62], "Faded print": [10, 26, 43], "Sunlit film": [21, 28, 41],
     "Night flash": [52, 53, 54, 55, 56, 57], "Shallow focus": [16, 41], "Slow shutter": [29, 30, 20], "Dusty film": [15, 16, 49],
