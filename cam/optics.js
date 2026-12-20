@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0.069], gmid: 1, gcol: .3, photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .89, lens: { ca: .6, dist: 0, soft: .1, vig: .2 }, hdr: 8, glare: .03, halo: 0, star: null, sensor: "analog", range: .2, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .89, lens: { ca: .6, dist: 0, soft: .1, vig: .2 }, hdr: 8, glare: .03, halo: 0, star: null, sensor: "analog", range: .4, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0.1], gmid: 1, gcol: 0.15, photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0.117], gmid: 1, gcol: .3, photons: 70, share: 0.8 },
@@ -596,7 +596,10 @@ const OPT = (() => {
       // Everything the eye reads as "analog" comes out of this by itself: tall thin brightness streaks at the colour
       // carrier frequency, coloured blobs, clicks near the FM threshold, colour drifting and snow as the signal sinks.
       const rf = analogLink(t, C.range ?? .5); if (C.cnrFix != null) { rf.cnr = C.cnrFix; rf.kill = 1; rf.lost = 0; rf.jit = 0; }   // cnrFix: tests only
-      const NL = Math.round(320 * E.h / E.w), NS = 1204;            // lines per field over this frame; samples per line (28.6 MHz x 42 us)
+      const asp = E.w / E.h;   // the C03 makes a 4:3 picture (240 lines a field, 1204 samples a line); a phone frame shows a crop of it,
+      // blown up to fill the screen the way a DVR clip is cropped for a reel: in portrait ~240 lines over the whole height (thick,
+      // visible scan lines, dot crawl and streaks at their real size), in landscape fewer lines and the full line width
+      const NL = Math.round(asp < 4 / 3 ? 240 : 240 * (4 / 3) / asp), NS = Math.round(asp < 4 / 3 ? 1204 * asp / (4 / 3) : 1204), BL = asp < 4 / 3 ? 0 : .012;            // lines per field over this frame; samples per line (28.6 MHz x 42 us)
       const lk = rf.kill, cnr = Math.pow(10, rf.cnr / 10);
       const c03 = C.lut ? load(E, C.lut) : null;   // the C03's own tone and colour (measured from clean DVR frames: bright flat WDR, warm, saturated)
       // the camera's auto exposure: the C03 meters the whole frame and raises its gain in the dark (AGC). More gain = lifted,
@@ -630,11 +633,11 @@ const OPT = (() => {
         { uA: L, uAvg: avg, uAnT: Math.floor(t * 30) % 512, uAnG: OPT.sceneEV == null ? -1 : Math.min(1, Math.max(0, (8 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
       // 2. the camera's composite encoder (brightness notched at the colour carrier, so fine detail is not read as colour),
       //    the FM link, receiver noise, the demodulator
-      const link = E.run(`uniform float uFmVar,uFmF,uFmJit; uniform vec2 uFmN;
+      const link = E.run(`uniform float uFmVar,uFmF,uFmJit,uBl; uniform vec2 uFmN;
         float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
         vec2 g2(float n,float l){ float a=max(hs(vec3(n,l,uFmF)),1e-6), b=hs(vec3(n,l,uFmF+5.)); return sqrt(-2.*log(a))*vec2(cos(6.2832*b),sin(6.2832*b)); }
         vec2 vn(float n,float l){ return g2(n,l)*sqrt(uFmVar*.5); }     // receiver noise, flat across the IF band (matched to the footage)
-        float comp(float n,float l){ if(n<uFmN.x*.012||n>=uFmN.x||l<1.) return 0.;   // outside the line: blanking (black)
+        float comp(float n,float l){ if(n<uFmN.x*uBl||n>=uFmN.x||l<1.) return 0.;   // outside the line: blanking (black)
           float y=(l+.5)/uFmN.y, dx=1./uFmN.x; vec3 c=texture(uA,vec2((n+.5)*dx,y)).rgb; float bp=0.;
           for(int k=-6;k<=6;k++){ float fk=float(k); bp+=texture(uA,vec2((n+fk+.5)*dx,y)).r*(cos(.786*fk)-.06184)*(.5+.5*cos(3.14159*fk/7.)); }   // the carrier band of the brightness (zero at DC)
           float w=6.2832*3.579545/28.6*n+3.14159*(l+uFmF);
@@ -646,7 +649,7 @@ const OPT = (() => {
           vec2 z1=vec2(1,0)+vn(n,l), z0=vec2(1,0)+vn(n-1.,l);
           vec2 pr=vec2(z1.x*z0.x+z1.y*z0.y, z1.y*z0.x-z1.x*z0.y);                      // z[n] * conj(z[n-1])
           float vid=((dphi+atan(pr.y,pr.x))/k+1.)*.5;
-          o=vec4(vid,0,0,1); }`, { uA: cam, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2 }, "tmp", [NS, NL]);
+          o=vec4(vid,0,0,1); }`, { uA: cam, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2, uBl: BL }, "tmp", [NS, NL]);
       y = E.run(`uniform vec2 uFmN; uniform float uFmF,uFmKill,uFmCg,uFmYc;
         void main(){ float l=floor(vUv.y*uFmN.y), n0=floor(vUv.x*uFmN.x); float dx=1./uFmN.x;
           float Y=0., wy=0.; vec2 C=vec2(0); float wc=0.;
