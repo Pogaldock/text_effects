@@ -14,7 +14,7 @@ const OPT = (() => {
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0.1], gmid: 1, gcol: 0.15, photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0.117], gmid: 1, gcol: .3, photons: 70, share: 0.8 },
     "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "ref_soft_focus_dream", grain: [1, 0.04], gmid: 1, gcol: .3, photons: 140, share: 0.85 },
-    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], psf: "psf_star4", psfGain: 300, psfCore: .03, psfVary: 0, sensor: "film", lut: "ref_star_filter", grain: [1, 0.071], gmid: 1, gcol: .3, photons: 140, share: 0.85 },
+    "Star filter": { glowLegacy: .001, lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], psf: "psf_star4", psfGain: 300, psfCore: .03, psfVary: 0, sensor: "film", lut: "ref_star_filter", grain: [1, 0.071], gmid: 1, gcol: .3, photons: 140, share: 0.85 },
     // from his refs: sunlit film scans (sprinklers, field, wet hair), saturated, warm highlights, teal shadows
     "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "ref_sunlit_film", grain: [1, 0], photons: 110, share: 0.8 },
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
@@ -183,7 +183,7 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ sharpen: C.sharpen, res: C.res, jpegFix: C.jpegFix, noiseK: C.noiseK, lensBlur: C.lensBlur, aeLag: C.aeLag, fps: C.fps, glowMin: C.glowMin, deemph: C.deemph, coring: C.coring, chromaLP: C.chromaLP, fadeK: C.fadeK, fadeRho: C.fadeRho, dvr: C.dvr, dvrQ: C.dvrQ, aeTarget: C.aeTarget, aeK: C.aeK, awb: C.awb, breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ starThr: C.starThr, glowLegacy: C.glowLegacy, crowdW: C.crowdW, sharpen: C.sharpen, res: C.res, jpegFix: C.jpegFix, noiseK: C.noiseK, lensBlur: C.lensBlur, aeLag: C.aeLag, fps: C.fps, glowMin: C.glowMin, deemph: C.deemph, coring: C.coring, chromaLP: C.chromaLP, fadeK: C.fadeK, fadeRho: C.fadeRho, dvr: C.dvr, dvrQ: C.dvrQ, aeTarget: C.aeTarget, aeK: C.aeK, awb: C.awb, breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
   const unflat = f => ({ ...f, breakups: f.breakups, glareOver: f.glareOver, psfVary: f.psfVary, psfGain: f.psfGain, psfCore: f.psfCore, glareN: f.glareN, psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
@@ -280,7 +280,7 @@ const OPT = (() => {
     //   only a little past it: clip mask -> how much of the neighbourhood is clipped -> energy given back by how small the spot is.
     const soft = C.lens.soft * k, cm = E.run(`void main(){ vec3 s=texture(uA,vUv).rgb; o=vec4(vec3(smoothstep(.97,.995,max(s.r,max(s.g,s.b)))),1.); }`, { uA: src }, "tmp", .25);
     const area = E.blur(cm, 14 * sc, null, .25), b2 = soft > 0 ? E.blur(src, 4 * soft * sc, null, .5) : src;
-    let L = E.run(`uniform sampler2D uB2,uAr,uCv; uniform float uCA,uDist,uVig,uK,uR1,uHdr,uGain;
+    let L = E.run(`uniform sampler2D uB2,uAr,uCv; uniform float uCA,uDist,uVig,uK,uR1,uHdr,uGain,uSc;
         float cv(float v){ float f=clamp(v,0.,1.)*255.; int i=int(f); float a=texelFetch(uCv,ivec2(i,0),0).r, b=texelFetch(uCv,ivec2(min(i+1,255),0),0).r; return mix(a,b,fract(f)); }
         uniform float uFish,uFov,uCirc,uLam;
         // fisheye (uFish = angle at the frame edge, radians; uFov = tan of the phone's own half-angle at this zoom): the output
@@ -307,10 +307,14 @@ const OPT = (() => {
           vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b));
           float mxl=max(l.r,max(l.g,l.b)); if(mxl>1.){ float lm=dot(l,vec3(.3,.59,.11)); l=lm+(l-lm)/mxl; }   // a channel past white: its true value is unknown, so it may not invent hue (bright skin went red when darkened)
           l*=uGain;
-          float cl=smoothstep(.97,.995,max(s.r,max(s.g,s.b))), small=1.-smoothstep(.02,.12,texture(uAr,vUv).r);   // isolated spots only: a screen full of white text is not a lamp
-          o=vec4(l*(1.+cl*(uHdr*small*small*small+.3)),1.); }`,
+          vec3 s0=lensAt(vUv); float cl=smoothstep(.97,.995,max(s0.r,max(s0.g,s0.b))), small=1.-smoothstep(.05,.3,texture(uAr,vUv).r);   // clip read before the lens softening; area gate loosened: the white-core test below now keeps screens out   // isolated spots only: a screen full of white text is not a lamp
+          // a real light far past white is near-white in brightness (all colours high) over a solid core a few px wide. A screen's coloured tile clips one
+          // channel, its white text is 1-2 px strokes: neither gets the big boost (video test 6: stars on his monitor in five looks)
+          float halo=0.; if(cl>0.){ halo=1.; vec2 px=1./uRes; for(int i=0;i<4;i++){ vec2 d=vec2(i<2?1.:-1.,(i==0||i==2)?1.:-1.)*px; vec3 q=lensAt(vUv+d); halo=min(halo,smoothstep(.84,.92,dot(q,vec3(.299,.587,.114)))); }
+            halo*=smoothstep(.86,.93,dot(lensAt(vUv),vec3(.299,.587,.114))); }
+          o=vec4(l*(1.+cl*(uHdr*small*small*small*halo+.3)),1.); }`,
       { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
-        uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1,
+        uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1, uSc: sc,
         uFish: C.fish ? fishEdge(C.fish, E) : 0, uLam: fishLam(), uCirc: C.circ || 0, uFov: .8 / (OPT.zoom || 1) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
     // 3c. something between the scene and the lens, or around the scene:
     //  - textured glass (hammered / reeded / frosted): each point of the picture is seen through a bump of the glass, so the
@@ -438,28 +442,37 @@ const OPT = (() => {
       // surroundings, and every glint gets spikes whose length and brightness follow its own energy: many small sparkles,
       // a few big ones, none pasted. Built at half size so the spikes stay thin; colour only splits at the very tips.
       const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = C.star[0] === "smudge" ? .34 : .5;
-      const T = (typeof window !== "undefined" && window.__ST) || {}, thr = T.thr ?? .6, pkf = T.pk ?? 1;
+      const T = (typeof window !== "undefined" && window.__ST) || {}, thr = T.thr ?? C.starThr ?? 3, pkf = T.pk ?? 1;   // thr: a star needs light ~3x white or more (lamps, sun: tens-hundreds x; a screen's white rebuilt to ~2x: video test 6)
       // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
       // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
       const SUR = C.starEnergy ? E.blur(L, 45 * sc, null, .125) : null;   // the wide surroundings of every point
-      const H0 = E.run(`uniform sampler2D uArea,uCm,uSur,uAreaW; uniform float uPre,uThr,uR,uEn,uGl1,uGw; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+      const SURC = E.blur(E.run(`void main(){ o=vec4(min(texture(uA,vUv).rgb,vec3(1.)),1.); }`, { uA: L }, "tmp", .25), 45 * sc, null, .125);   // the same, capped at white: a lamp's own energy must not count as its surroundings
+      const H0 = E.run(`uniform sampler2D uArea,uCm,uSur,uAreaW,uSurC; uniform float uPre,uThr,uR,uEn,uGl1,uGw,uGl; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
           void main(){ vec3 e=texture(uA,vUv).rgb*uPre; float le=lum(e), ring=0.;
           for(int i=0;i<8;i++){ float a=float(i)*.785398; vec2 d=vec2(cos(a),sin(a))/uRes;
             ring=max(ring,lum(texture(uA,vUv+d*uR).rgb)); ring=max(ring,lum(texture(uA,vUv+d*uR*2.2).rgb)); }
           ring*=uPre; float pk=max(le-ring*1.05,0.)*smoothstep(0.,.4,le-uThr)*(1.-smoothstep(.04,.15,texture(uArea,vUv).r));   // not inside big bright areas (a lit screen, a window)
+          { float sur0=lum(texture(uSurC,vUv).rgb), g1=0.;   // lens-glow test for every look: a real light is so bright the lens scatters a glow
+            for(int i=0;i<8;i++){ float a=float(i)*.785398+.39; vec2 d=vec2(cos(a),sin(a))/uRes; g1+=min(lum(texture(uA,vUv+d*uGl1).rgb),1.); } g1/=8.;
+            if(uEn<=0.) pk*=smoothstep(uGl*.4,uGl,g1-sur0); }   // around it, brighter than its wider surroundings; a screen icon or text has none (video test 6)
           if(uEn>0.){ float sur=lum(texture(uSur,vUv).rgb), r1=0., r2=0.;
             // Didyk et al. 2008 (surrounding slope + offset): a real light carries the phone lens's own glow, brighter than the
             // surroundings just outside it and falling off with distance; screen text or a lit edge drops straight to its background
             for(int i=0;i<8;i++){ float a=float(i)*.785398+.39; vec2 d=vec2(cos(a),sin(a))/uRes;
               r1+=min(lum(texture(uA,vUv+d*uGl1).rgb),1.); r2+=min(lum(texture(uA,vUv+d*uGl1*2.5).rgb),1.); } r1/=8.; r2/=8.;
             float glow=smoothstep(uGw*.4,uGw,r1-sur);   // uGw (C.glowMin): how much brighter than its surroundings a light's own glow must be; glints on fabric have none   // Didyk offset feature only: the slope test also rejected real lamps (their phone glow is wide and flat)
-            pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,sur))*uEn*le*glow*(1.-smoothstep(.06,.2,texture(uAreaW,vUv).r)); }   // not on a screen or window: over a wide window a lamp is a speck, a lit screen still fills a big share (his video test 5: stars on monitor corners)   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
+            pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,sur))*uEn*le*glow*(1.-smoothstep(.06,.2,texture(uAreaW,vUv).r))*(1.-smoothstep(.15,.4,texture(uArea,vUv).r)); }   // and not inside a big lit patch (a white window on his screen, video test 6)   // not on a screen or window: over a wide window a lamp is a speck, a lit screen still fills a big share (his video test 5: stars on monitor corners)   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
                                           // so only the real lights pass, whatever their size on screen
-          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || cm, uAreaW: C.starEnergy ? E.blur(cm, 45 * sc, null, .25) : cm, uGl1: 12 * sc * q, uGw: C.glowMin ?? .15 }, "tmp", q);
+          { vec3 w=texture(uA,vUv).rgb; float mx=max(w.r,max(w.g,w.b)); pk*=smoothstep(.85,.95,lum(w))*smoothstep(.3,.45,min(w.r,min(w.g,w.b))/max(mx,1e-3)); }   // a star needs a bright light that is whitish (even a sodium lamp keeps ~half its blue); a screen's green/blue tile is one colour (video test 6)
+          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || SURC, uSurC: SURC, uAreaW: C.starEnergy ? E.blur(cm, 45 * sc, null, .25) : cm, uGl1: 12 * sc * q, uGw: C.glowMin ?? .15, uGl: C.glowLegacy ?? .1 }, "tmp", q);
       // crowding: a lone lamp or glint is one peak; a screen full of text is hundreds packed together. Where peaks crowd,
       // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
       const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);
-      const H = E.run(`uniform sampler2D uDn; uniform float uCrowd; void main(){ o=vec4(texture(uA,vUv).rgb*(1.-smoothstep(uCrowd*.3,uCrowd,texture(uDn,vUv).r)),1.); }`, { uA: H0, uDn: dens, uCrowd: C.starEnergy ? 99 : (T.crowd ?? .06) }, "tmp", q);
+      // wide crowding (every look, both star systems): a screen or a lit sign is many light specks packed into one area (each
+      // icon, line of text); a lamp is one lone speck. Over a 40 px window a lamp's own blob is a small share, a screen's
+      // specks a big one, so packed specks make no stars (video test 6: stars on his dark-UI monitor in five looks)
+      const densW = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 40 * sc, null, .25);
+      const H = E.run(`uniform sampler2D uDn,uDw; uniform float uCrowd,uCw; void main(){ o=vec4(texture(uA,vUv).rgb*(1.-smoothstep(uCrowd*.3,uCrowd,texture(uDn,vUv).r))*(1.-smoothstep(uCw*.4,uCw,texture(uDw,vUv).r)),1.); }`, { uA: H0, uDn: dens, uDw: densW, uCw: C.crowdW ?? .25, uCrowd: C.starEnergy ? 99 : (T.crowd ?? .06) }, "tmp", q);
       // One point per light: a phone clips a lamp to a flat white blob, but in the real scene its core is hundreds of times
       // brighter than its rim, so the visible spikes come from that core alone and are as thin as the etched lines make them.
       // Gather each blob's light (a small blur sums its area), keep only the brightest texel of each blob (a local maximum)
@@ -816,7 +829,8 @@ const OPT = (() => {
             vec2 ae=texelFetch(uAe,ivec2(0),0).rg; c*=1.2*clamp(ae.g/max(ae.r,1e-4),.5,2.); vec2 f=gl_FragCoord.xy+uT*vec2(13.,7.);
             vec3 sd=mix(uNz,uNzN,uGain)*sqrt(c*(.00008+uGk*uGain)+pow(uRd+uGr*uGain,2.));   // night terms fitted to his PICT night frames (very clean: flat-area noise ~0.7)   // daylight: the camera's own noise reduction leaves very little                    // shot (grows with the light) + read noise, more at high gain
             c+=sd*vec3(gs(f),gs(f+19.),gs(f+37.));
-            float sat=smoothstep(.93,.99,max(c.r,max(c.g,c.b))); c=enc(clamp(c,0.,1.)); c=uHasLut>.5?lut(c):c; o=vec4(mix(c,vec3(1.),sat),1.); }`,   // a saturated photosite reads full white (his PICT lamps: cores 0.99 out to 4 px; the colour table alone stopped at ~0.9)
+            float sat=smoothstep(.93,.99,dot(c,vec3(.299,.587,.114)));   // a photosite well full of LIGHT (all colours), not one channel: a blue screen panel at B .94 went solid white (video test 6)
+             c=enc(clamp(c,0.,1.)); c=uHasLut>.5?lut(c):c; o=vec4(mix(c,vec3(1.),sat),1.); }`,   // a saturated photosite reads full white (his PICT lamps: cores 0.99 out to 4 px; the colour table alone stopped at ~0.9)
         { uA: L, uAe: aeNew, uN: [W0, H0], uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 25) % 211, uGain: gain, uBl: C.lensBlur ?? 1.0, uNz: C.noiseK ?? 3.5, uNzN: C.noiseNight ?? .8, uGk: C.gainShot ?? .0002, uGr: C.gainRead ?? .0006, uRd: C.readNoise ?? .0002, uInv: curveInv(E), uCmax: CMAX }, "tmp", [W0, H0]);
       // 2. in-camera sharpening (light halos on edges), then brightness + colour (YCbCr); high gain drains the colour
       const ycc = E.run(`uniform float uGain,uSh,uCd; void main(){ ivec2 p=ivec2(gl_FragCoord.xy), m=ivec2(uRes)-1; vec3 a=texelFetch(uA,p,0).rgb;
