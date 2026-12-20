@@ -250,6 +250,8 @@ const OPT = (() => {
       const real = typeof DEPTH !== "undefined" && DEPTH.tex, Dc = real ? DEPTH.crop : [0, 0, 1, 1];   // Dc: where the picture sits on the depth map
       const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); float sub=1.-.6*smoothstep(.15,.75,length(p)); float ground=clamp(1.08-vUv.y*1.15,0.,1.);   // subject bump + ground plane: bottom near, top far (sky)
           o=vec4(vec3(max(sub*mix(.55,1.,ground),ground)),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
+      if (OPT.showDepth) return E.run(`uniform sampler2D uD; uniform vec4 uDc; void main(){ float v=texture(uD,uDc.xy+vUv*uDc.zw).r; o=vec4(v,v,v,1.); }`,   // debug: the depth map itself (white = near)
+        { uD: D, uDc: Dc }, target);
       if (D && C.flashPow > 0) L = E.run(`uniform sampler2D uD; uniform float uFp,uAmb; uniform vec4 uDc; void main(){ vec3 e0=texture(uA,vUv).rgb, e=e0*uAmb; float v=texture(uD,uDc.xy+vUv*uDc.zw).r;
           float dist=1./(v*.92+.08); vec3 alb=e/(dot(e,vec3(.3,.59,.11))*.7+.08); alb=mix(vec3(dot(alb,vec3(.3,.59,.11))),alb,.6); alb=alb/max(1.,max(alb.r,max(alb.g,alb.b)));   // a surface reflects at most all the light in each colour   // surface colour, from what the ambient light shows (dark colours are uncertain: held back)
           float surf=1.-smoothstep(.45,.9,dot(e0,vec3(.3,.59,.11)));   // sky, lamps and screens give off light: they bounce no flash back

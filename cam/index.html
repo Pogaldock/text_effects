@@ -21,7 +21,7 @@
   .ic svg { width: 24px; height: 24px; }
   #lookName { font-size: 13px; opacity: .9; max-width: 40vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #recTime { color: #e22; font-variant-numeric: tabular-nums; display: none; }
-  #fps { font-size: 10px; opacity: .35; }
+  #fps { font-size: 10px; opacity: .35; pointer-events: auto; }
   #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 0 max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
   #zoomBar { display: flex; align-items: center; justify-content: center; position: relative; height: 52px; padding-right: 56px; }
   .pill { display: flex; gap: 2px; background: #2a2a2acc; border-radius: 28px; padding: 4px; }
@@ -58,7 +58,7 @@
 <div id="stage"><canvas id="cv"></canvas></div>
 <div id="focus"></div><div id="evInd"></div>
 <div id="top">
-  <span id="recTime">0:00</span><span id="fps"></span><span style="flex:1"></span>
+  <span id="recTime">0:00</span><span id="fps" onclick="OPT.showDepth=!OPT.showDepth"></span><span style="flex:1"></span>
   <button id="torch" class="ic" style="display:none" aria-label="Torch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
   <button id="lookName" class="ic"></button>
   <button id="gear" class="ic" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
@@ -223,7 +223,7 @@ function loop() {
       if (PREV.ft > 40 && PREV.long > 480) PREV.long -= 20; else if (PREV.ft < 30 && PREV.long < 1080) PREV.long += 10; }
     frames++;
     const now = performance.now();
-    if (NATIVE && now - fpsT > 1000) { $("fps").textContent = (NATIVE.stats.fps || 0) + " fps · " + (NATIVE.stats.ms || 0).toFixed(1) + " ms" + (NATIVE.stats.diag ? " · " + NATIVE.stats.diag : "") + " · heat " + (NATIVE.stats.thermal || 0) + " · " + PREV.long;
+    if (NATIVE && now - fpsT > 1000) { $("fps").textContent = (NATIVE.stats.fps || 0) + " fps · " + (NATIVE.stats.ms || 0).toFixed(1) + " ms" + (NATIVE.stats.diag ? " · " + NATIVE.stats.diag : "") + " · heat " + (NATIVE.stats.thermal || 0) + " · " + PREV.long + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0 || S.kit.water > 0) ? " · " + DEPTH.status + (OPT.showDepth ? " · SHOWING DEPTH (tap here)" : " · tap here to see depth") : "");
       $("fps").style.whiteSpace = "normal"; $("fps").style.maxWidth = "60vw"; frames = 0; fpsT = now; }
     if (now - fpsT > 1000) { FPSLOG.push([Math.round(now), Math.round(frames * 1000 / (now - fpsT)), w, h, !!rec, S.preset]); if (FPSLOG.length > 300) FPSLOG.shift(); $("fps").textContent = Math.round(frames * 1000 / (now - fpsT)) + " fps" + (S.kit && (S.kit.dof > 0 || S.kit.flashPow > 0 || S.kit.water > 0) ? " · " + DEPTH.status : ""); frames = 0; fpsT = now; }
     if (rec) { const s = Math.floor((now - recStart) / 1000); $("recTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
