@@ -273,3 +273,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Depth looks: snap the depth estimate to the photo's edges (joint bilateral, refineDepth) before using it; raw MiDaS edges are soft and offset, so the flash lit the wall beside a head.
 - Taste feed (wall "for you"): Rowan never picks blank or junk images. "Blank picks" were MY download bug: GIFs read from their first frame (often black/empty). Read animated images from their most detailed frame, transparency on grey. Never filter his picks by content guesses: a CLIP "screenshot / error page / text" filter removed real picks (web 1.0 screenshots, error-window aesthetic, memes, minimal graphics are his taste). Only drop failed downloads (non-image answers, near-uniform decodes), and show a contact sheet of anything dropped.
 - More looks from his picks: Game Boy Camera/Printer (dither boards), Night vision/White phosphor (CCTV/night-vision board), Aura (his "heat map" picks are mostly aura glow, not real thermal).
+
+### Lens angle fitting (2026-12-20)
+- Measure fisheye angle with the great-circle plumb-line test: edge points -> view directions; a straight world line gives directions on one plane (smallest/middle singular value). Scores that unbend to a flat image (line straightness, Hough length) are biased toward stronger unbending because edge ends get stretched.
+- Drop no-signal frames first (static/dropouts: vertical contrast > 1.5x horizontal): their horizontal streaks are straight in the raw frame and skew any fit.
+- Box specs lie: C03 "160 deg" measures as edge angle .92 (~130 deg diagonal) on his DVR clips. A curved facade is not a plumb line.
+- Narrow source = fake fisheye: wide lens looks must run on the ultra-wide (.6x), bending a 1x picture adds no view.
+- His C03 frames: runner job analog-frames on C:\Users\Symbioze\Desktop\vids for isaac (55 clips, 2 fps); artifact from run 50515437861.
