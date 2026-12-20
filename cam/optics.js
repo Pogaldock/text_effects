@@ -65,6 +65,8 @@ const OPT = (() => {
     // night vision (from the CCTV / night-vision picks): image intensifier tube
     "Night vision": { lens: { ca: 0, dist: .2, soft: .5, vig: 0 }, hdr: 20, glare: 0, halo: 0, star: null, sensor: "nvg", pal: 0, grain: [1, 0], photons: 0, share: .8 },
     "White phosphor": { lens: { ca: 0, dist: .2, soft: .5, vig: 0 }, hdr: 20, glare: 0, halo: 0, star: null, sensor: "nvg", pal: 1, grain: [1, 0], photons: 0, share: .8 },
+    // security camera at night (from the CCTV picks): IR illuminator, black and white, compression, time stamp
+    "CCTV night": { lens: { ca: .2, dist: 1.6, soft: .5, vig: .4 }, hdr: 10, glare: .05, halo: .05, star: null, sensor: "cctv", grain: [1, 0], photons: 0, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
@@ -144,7 +146,7 @@ const OPT = (() => {
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
     infrared: { veg: ["leaves glow in infrared", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier", "gbcam", "nvg"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier", "gbcam", "nvg", "cctv"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -615,6 +617,37 @@ const OPT = (() => {
           vec3 b=(texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
+    } else if (C.sensor === "cctv") {
+      // security camera in night mode: the IR-cut filter flips out and a ring of 850 nm LEDs around the lens lights the scene.
+      // That light falls off with the square of distance (near things glare, the back of the room is black); skin, fabric and
+      // leaves reflect near-infrared strongly and go pale; the sensor is read as black and white. Then the recorder: H.264 at a
+      // low bitrate (detail inside 8x8 blocks averaged away, edges kept), and the camera's own date/time stamp.
+      const D = typeof DEPTH !== "undefined" ? DEPTH.tex : null;
+      const Dr = D ? refineDepth(E, L, D, DEPTH.crop, sc) : null;
+      const ir = E.run(`uniform sampler2D uD; uniform float uHasD; void main(){ vec3 c=max(texture(uA,vUv).rgb,0.); float lum=dot(c,vec3(.3,.59,.11));
+          float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.); float refl=clamp(c.r*1.1+chl*c.g*2.+lum*.4,0.,1.6);   // near-infrared reflectance
+          float v=uHasD>.5?texture(uD,vUv).r:clamp(1.1-vUv.y*.9,0.,1.)*.7+.15; float dist=1./(v*.92+.08);
+          vec2 q=vUv-.5; float beam=exp(-dot(q,q)*3.);                                 // the LED ring's beam: strongest in the middle
+          float e=refl*beam*4./(dist*dist)+lum*.12;                                   // IR light + a little ambient (the camera runs high gain)
+          e=e/(1.+e); o=vec4(vec3(pow(e,.8)),1.); }`, { uA: L, uD: Dr, uHasD: Dr ? 1 : 0 }, "tmp", .5);
+      const blk = E.run(`uniform vec2 uSrc; void main(){ vec4 a=vec4(0); for(int j=0;j<4;j++) for(int i=0;i<4;i++) a+=texture(uA,vUv+(vec2(i,j)-1.5)*2./uSrc); o=a/16.; }`,
+        { uA: ir, uSrc: [E.w * .5, E.h * .5] }, "tmp", 1 / 16);   // one texel = the average of a 16x16-pixel macroblock (8x8 at the half-size IR picture)
+      const now = new Date(), st = [now.getFullYear() % 100, now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()];
+      y = E.run(`uniform sampler2D uBlk; uniform float uSt[6],uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+          // 3x5 pixel digits for the time stamp (bit rows packed per digit)
+          float dig(int d,ivec2 p){ int g[10]=int[10](31599,9362,29671,29391,23497,31183,31215,29330,31727,31695); if(p.x<0||p.x>2||p.y<0||p.y>4) return 0.;
+            return float((g[d]>>((4-p.y)*3+(2-p.x)))&1); }
+          void main(){ vec3 a=texture(uA,vUv).rgb, b=texture(uBlk,vUv).rgb; float edge=length(a-texture(uA,vUv+vec2(1.5,0)/uRes).rgb)+length(a-texture(uA,vUv+vec2(0,1.5)/uRes).rgb);
+            b=texture(uBlk,(floor(vUv*uRes/16.)+.5)*16./uRes).rgb;                              // flat per macroblock
+            float v=mix(b.r,a.r,max(.6,smoothstep(.03,.1,edge)));                               // fine texture lost, shapes and edges kept                                         // low bitrate: flat areas blocky, edges kept
+            v+=(h(floor(vUv*uRes/2.)+fract(uT)*37.)-.5)*.05;                                     // sensor noise at high gain
+            float sz=max(2.,floor(uRes.x/180.)); ivec2 cell=ivec2(floor((vUv*uRes-vec2(uRes.x*.04,uRes.y*.93))/sz));
+            int ch=cell.x/4; ivec2 pp=ivec2(cell.x-ch*4,4-cell.y); float txt=0.;
+            // "YY-MM-DD HH:MM:SS": 17 characters, 4 cells each
+            if(cell.y>=0&&cell.y<5&&ch>=0&&ch<17){ int k=ch/3, r=ch-k*3; if(r<2){ int n=int(uSt[k]); int d=r==0?n/10:n-(n/10)*10; txt=dig(d,pp); }
+              else if(pp.x==1&&(pp.y==1||pp.y==3)&&(k==3||k==4)) txt=1.; else if(pp.y==2&&pp.x<3&&(k==0||k==1)) txt=1.; }
+            v=mix(v,1.,txt);
+            o=vec4(vec3(clamp(v,0.,1.)),1.); }`, { uA: ir, uBlk: blk, uSt: st, uT: t });
     } else if (C.sensor === "nvg") {
       // night-vision goggle (Gen 2/3 image-intensifier tube). Photocathode: sensitive into near-infrared (leaves, skin and
       // fabric reflect it strongly, so they glow). Microchannel plate: ~30000x gain with automatic brightness control (bright
