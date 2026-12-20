@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0.069], gmid: 1, gcol: .3, photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { wide: 1, breakups: 8, lut: "ref_c03", fish: .89, lens: { ca: .6, dist: 0, soft: .1, vig: .2 }, hdr: 8, glare: .03, halo: 0, star: null, sensor: "analog", range: .4, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { wide: 1, breakups: 3, fadeK: 1200, fadeRho: .25, lut: "ref_c03", fish: .89, lens: { ca: .6, dist: 0, soft: .1, vig: .2 }, hdr: 8, glare: .03, halo: 0, star: null, sensor: "analog", range: .4, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0.1], gmid: 1, gcol: 0.15, photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0.117], gmid: 1, gcol: .3, photons: 70, share: 0.8 },
@@ -178,10 +178,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ fadeK: C.fadeK, fadeRho: C.fadeRho, dvr: C.dvr, dvrQ: C.dvrQ, aeTarget: C.aeTarget, aeK: C.aeK, awb: C.awb, breakups: C.breakups, glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ breakups: f.breakups, glareOver: f.glareOver, psfVary: f.psfVary, psfGain: f.psfGain, psfCore: f.psfCore, glareN: f.glareN, psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ ...f, breakups: f.breakups, glareOver: f.glareOver, psfVary: f.psfVary, psfGain: f.psfGain, psfCore: f.psfCore, glareN: f.glareN, psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -202,17 +202,28 @@ const OPT = (() => {
   // Signal: a base level set by range, slow drift, and random fades (each 0.1-1.5 s, 6-22 dB deep) like flying behind a
   // body, tree or wall. 
   const hh = x => { const v = Math.sin(x * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
-  function analogLink(t, range, perMin) {
+  // multipath fading of the 5.8 GHz link (Rician: one direct path plus reflections off walls, body, ground that add and
+  // cancel as anything moves): a fresh channel gain every frame, correlated with the frames before (AR(1), rho), so the
+  // picture is clean most frames and spits bursts of sparkles in the dips. K = direct / reflected power. Fitted to his room
+  // DVR clips (VIDE0034, 0061): sparkle counts swing far more than chance (dispersion 70-100) and decorrelate within a few frames
+  function fade(frame, K, rho) {
+    const gn = (n, s) => { const a = Math.max(hh(n * 1.37 + s), 1e-6), b = hh(n * 2.11 + s + .5); return Math.sqrt(-2 * Math.log(a)) * Math.cos(6.2832 * b); };
+    let gr = 0, gi = 0; for (let k = 0; k < 8; k++) { const w = Math.pow(rho, k); gr += w * gn(frame - k, .17); gi += w * gn(frame - k, .61); }
+    const sc = Math.sqrt(1 - rho * rho) * Math.sqrt(1 / (2 * (K + 1))), los = Math.sqrt(K / (K + 1));
+    return (los + gr * sc) ** 2 + (gi * sc) ** 2;   // mean 1
+  }
+  function analogLink(t, range, perMin, K, rho) {
     // fitted to six DVR recordings: clean most of the time; breakups 1-17 per minute (more at range), mostly 0.05-0.35 s,
     // now and then a long one (0.6-3 s), and the signal flickers frame to frame inside a breakup
     const frame = Math.floor(t * 30) % 997, sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-    let cnr = 34 - 14 * range + 1.5 * Math.sin(t * .7) + Math.sin(t * 2.3 + 1);   // mostly clean, a light noise floor
+    let cnr = 34 - 14 * range + (K != null ? 0 : 1.5 * Math.sin(t * .7) + Math.sin(t * 2.3 + 1));   // with fading on, the fading is the variation   // mostly clean, a light noise floor
     const w = .25, i0 = Math.floor(t / w), pr = perMin != null ? perMin / 240 : .004 + .05 * range * range * range;   // perMin: breakups a minute (his C03 DVR clips: 9-16)   // a little breakup by default; range pushes it up
     for (let i = i0 - 14; i <= i0 + 1; i++) if (hh(i) < pr) {
       const long = hh(i + .11) < (perMin != null ? .05 : .15), d = long ? .6 + 2.4 * hh(i + .7) : (perMin != null ? .03 + .3 * Math.pow(hh(i + .7), 3) : .05 + .3 * Math.pow(hh(i + .7), 2)), c = (i + hh(i + .3)) * w;   // his DVR: median 1-2 frames, 90% under ~.35 s
       const env = sm(c - .04, c, t) * (1 - sm(c + d, c + d + .06, t));
       if (env > 0) cnr -= env * (6 + 14 * Math.pow(hh(i + .9), 2)) * (.45 + .9 * hh(frame + i * 7.3));   // mostly shallow; deep ones are rare   // flicker frame to frame
     }
+    if (K != null) cnr *= fade(Math.floor(t * 30), K, rho ?? .4);
     return { cnr, frame, kill: sm(3, 6, cnr), jit: 3 * sm(8, 3, cnr), roll: 0, lost: sm(2, -2, cnr) };
   }
   // fisheye angle at the frame edge: the C03's own (fish) where the phone sees that wide, otherwise as much as fills the frame:
@@ -648,7 +659,7 @@ const OPT = (() => {
       //     low-passed to 1.6 MHz, colour gain -> the goggles' DVR: one 240-line field stretched to the screen.
       // Everything the eye reads as "analog" comes out of this by itself: tall thin brightness streaks at the colour
       // carrier frequency, coloured blobs, clicks near the FM threshold, colour drifting and snow as the signal sinks.
-      const rf = analogLink(t, C.range ?? .5, C.breakups); if (C.cnrFix != null) { rf.cnr = C.cnrFix; rf.kill = 1; rf.lost = 0; rf.jit = 0; }   // cnrFix: tests only
+      const rf = analogLink(t, C.range ?? .5, C.breakups, C.fadeK, C.fadeRho); if (C.cnrFix != null) { rf.cnr = C.cnrFix; rf.kill = 1; rf.lost = 0; rf.jit = 0; }   // cnrFix: tests only
       const asp = E.w / E.h;   // the C03 makes a 4:3 picture (240 lines a field, 1204 samples a line); a phone frame shows a crop of it,
       // blown up to fill the screen the way a DVR clip is cropped for a reel: in portrait ~240 lines over the whole height (thick,
       // visible scan lines, dot crawl and streaks at their real size), in landscape fewer lines and the full line width
@@ -675,7 +686,7 @@ const OPT = (() => {
           float gk=uAnG>=0.?uAnG:clamp((.16/(ym+.004)-1.)/4.,0.,1.); uAg=1.+gk*.3;                           // gain above unity, 0..1
           vec2 uv=vUv; vec3 c=px(uv);
           vec2 d1=vec2(3./uFmN.x,0.), d2=vec2(0.,1./uFmN.y); vec3 nb=(px(uv+d1)+px(uv-d1)+px(uv+d2)+px(uv-d2))*.25;
-          c=c+(c-nb)*4.2;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
+          c=c+vec3(dot(c-nb,vec3(.299,.587,.114)))*4.2;   // edge enhancement on brightness only (camera DSPs' aperture correction works on Y; sharpening RGB turned grain into colour speckle)                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
           if(uFmHasLut>.5){ c=lut(clamp(c,0.,1.)); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
           c=min(c*1.06,1.); c=mix(c,vec3(1.),smoothstep(.93,.98,max(c.r,max(c.g,c.b))));  // a saturated photosite reads full white in every channel (his clips blow 0.4-3% of the frame to 255)
                                                                       // white level: bright skies and lamps clip
@@ -735,7 +746,13 @@ const OPT = (() => {
       if (C.dvr !== 0) { const r16 = v => Math.max(16, Math.round(v / 16) * 16), asp2 = E.w / E.h;
         const W1 = r16(asp2 < 4 / 3 ? 640 * asp2 / (4 / 3) : 640), H1 = r16(asp2 < 4 / 3 ? 480 : 480 * (4 / 3) / asp2);
         // each field line written twice (line doubling, as the DVR does)
-        const yc = E.run(`uniform float uNL; void main(){ vec3 c=texture(uA,vec2(vUv.x,(floor(vUv.y*uNL)+.5)/uNL)).rgb; float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,.564*(c.b-Y)+.5,.713*(c.r-Y)+.5,1.); }`, { uA: y, uNL: NL }, "tmp", [W1, H1]);
+        // the goggle decoder's colour output filter (as in ntsc-rs: I to 1.3 MHz, Q to 0.6 MHz; decoder chips low-pass both
+        // colour channels after demodulation): receiver noise that lands in the colour band is smoothed into faint smears
+        // instead of per-pixel colour speckle (his room DVR clips: colour speckle 0.3-0.4, brightness grain 1.4-5)
+        const yc = E.run(`uniform float uNL,uCs,uCo; void main(){ float v=(floor(vUv.y*uNL)+.5)/uNL; vec3 c=texture(uA,vec2(vUv.x,v)).rgb; float Y=dot(c,vec3(.299,.587,.114));
+            vec2 C=vec2(0); float w=0.; for(int i=-8;i<=8;i++){ float fi=float(i), g=exp(-.5*fi*fi/9.); for(int j=0;j<2;j++){ vec3 q=texture(uA,vec2(vUv.x+fi*uCs,v-float(j)/uNL)).rgb; float qy=dot(q,vec3(.299,.587,.114)); C+=g*vec2(.564*(q.b-qy),.713*(q.r-qy)); w+=g; } }   // j: the PAL delay line averages the colour of two neighbouring lines
+            C/=w; float m=length(C); C*=smoothstep(uCo*.5,uCo*1.5,m);   // chroma coring: decoder chips zero colour below a small threshold, so noise on greys vanishes and real colours pass
+            o=vec4(Y,C+.5,1.); }`, { uA: y, uNL: NL, uCs: (C.chromaLP ?? 1) / NS, uCo: C.coring ?? .02 }, "tmp", [W1, H1]);
         y = mjpeg(E, yc, W1, H1, [2, 1], null, C.dvrQ ?? 2); }
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
