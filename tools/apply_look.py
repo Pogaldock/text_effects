@@ -36,7 +36,7 @@ RENDER = """async([src,look,W,amount,t,ev,zoom,extra,warm])=>{
   const gl=E.gl, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,toCanvas(im,W,H)); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); E.params(gl.TEXTURE_2D,true);
   const kit={...OPT.flat(OPT.CAMS[look]),...extra};
-  for(let k=0;k<(warm?3:1);k++){ E.w=W;E.h=H;cv.width=W;cv.height=H;E.scale=W/1080; OPT.sceneEV=ev; OPT.zoom=zoom;
+  for(let k=0;k<(warm?3:1);k++){ E.w=W;E.h=H;cv.width=W;cv.height=H;E.scale=W/1080; OPT.sceneEV=ev; OPT.zoom=zoom; E.freeAll();   /* reuse scratch buffers: without this every frame allocated new ones (~50 MB/frame, filled his RAM) */
     OPT.render(E,tex,kit,amount,t+k/30,null); }
   gl.deleteTexture(tex); return cv.toDataURL('image/png'); }"""
 
