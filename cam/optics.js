@@ -47,18 +47,8 @@ const OPT = (() => {
     // #28: teal and amber film with the dirt of a real negative (different on every shot)
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
-    // thermal camera (from the Heat Map picks): surfaces glow by temperature, not by the light on them
-    "Thermal cam": { lens: { ca: 0, dist: .2, soft: 0, vig: .2 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "thermal", pal: 0, grain: [1, 0], photons: 0, share: .8 },
-    "Thermal rainbow": { lens: { ca: 0, dist: .2, soft: 0, vig: .2 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "thermal", pal: 1, grain: [1, 0], photons: 0, share: .8 },
-    // slit scan (from the motion-blur / time-smear picks): every line of the picture is a different moment
-    "Slit scan": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, hdr: 20, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, .05], gmid: 1, photons: 0, share: .8, scan: 2.5, scanDir: 0 },
-    "Time strip": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, hdr: 20, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, .05], gmid: 1, photons: 0, share: .8, scan: 4, scanDir: 1 },
-    // solarised print (from the X-ray / negative-glow picks): the Sabattier effect, a darkroom process
-    "Solarized": { lens: { ca: .3, dist: .3, soft: .3, vig: .3 }, hdr: 20, glare: .1, halo: .15, star: null, sensor: "sabattier", reflash: 1, grain: [1.2, .06], gmid: 1, photons: 0, share: .8, mono: true },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
-    // aura camera (from the heat-map / aura picks): coloured light around the sitter, on instant film
-    "Aura": { aura: 1.8, lens: { ca: .5, dist: .3, soft: .6, vig: .6 }, hdr: 15, glare: .15, halo: .2, star: null, sensor: "film", lut: "ref_soft_focus_dream", grain: [1.1, .05], gmid: 1, photons: 0, share: .8 },
     // Game Boy Camera (from the dither / pixel-art picks): 128 px, edge-enhancing sensor, 4 dithered shades
     "Game Boy Camera": { lens: { ca: 0, dist: .2, soft: 0, vig: 0 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "gbcam", pal: 0, grain: [1, 0], photons: 0, share: .8 },
     "Game Boy Printer": { lens: { ca: 0, dist: .2, soft: 0, vig: 0 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "gbcam", pal: 1, grain: [1, 0], photons: 0, share: .8 },
