@@ -393,14 +393,20 @@ const OPT = (() => {
       // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
       // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
       const SUR = C.starEnergy ? E.blur(L, 45 * sc, null, .125) : null;   // the wide surroundings of every point
-      const H0 = E.run(`uniform sampler2D uArea,uCm,uSur; uniform float uPre,uThr,uR,uEn; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+      const H0 = E.run(`uniform sampler2D uArea,uCm,uSur; uniform float uPre,uThr,uR,uEn,uGl1; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
           void main(){ vec3 e=texture(uA,vUv).rgb*uPre; float le=lum(e), ring=0.;
           for(int i=0;i<8;i++){ float a=float(i)*.785398; vec2 d=vec2(cos(a),sin(a))/uRes;
             ring=max(ring,lum(texture(uA,vUv+d*uR).rgb)); ring=max(ring,lum(texture(uA,vUv+d*uR*2.2).rgb)); }
           ring*=uPre; float pk=max(le-ring*1.05,0.)*smoothstep(0.,.4,le-uThr)*(1.-smoothstep(.04,.15,texture(uArea,vUv).r));   // not inside big bright areas (a lit screen, a window)
-          if(uEn>0.) pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,lum(texture(uSur,vUv).rgb)))*uEn*le;   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
+          if(uEn>0.){ float sur=lum(texture(uSur,vUv).rgb), r1=0., r2=0.;
+            // Didyk et al. 2008 (surrounding slope + offset): a real light carries the phone lens's own glow, brighter than the
+            // surroundings just outside it and falling off with distance; screen text or a lit edge drops straight to its background
+            for(int i=0;i<8;i++){ float a=float(i)*.785398+.39; vec2 d=vec2(cos(a),sin(a))/uRes;
+              r1+=min(lum(texture(uA,vUv+d*uGl1).rgb),1.); r2+=min(lum(texture(uA,vUv+d*uGl1*2.5).rgb),1.); } r1/=8.; r2/=8.;
+            float glow=smoothstep(.03,.12,r1-sur)*smoothstep(-.01,.04,r1-r2);
+            pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,sur))*uEn*le*glow; }   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
                                           // so only the real lights pass, whatever their size on screen
-          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || cm }, "tmp", q);
+          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || cm, uGl1: 12 * sc * q }, "tmp", q);
       // crowding: a lone lamp or glint is one peak; a screen full of text is hundreds packed together. Where peaks crowd,
       // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
       const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);
@@ -716,18 +722,18 @@ const OPT = (() => {
           vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
             return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
           float gs(vec2 p){ float a=max(nh(p),1e-5), b=nh(p+71.3); return sqrt(-2.*log(a))*cos(6.2832*b); }
-          uniform float uBl,uNz; void main(){ vec2 d=1./uN; vec3 c=vec3(0); float ws=0.;   // the cheap lens + anti-alias filter: a soft spot about uBl photosites wide
+          uniform float uBl,uNz,uNzN,uGk,uGr,uRd; void main(){ vec2 d=1./uN; vec3 c=vec3(0); float ws=0.;   // the cheap lens + anti-alias filter: a soft spot about uBl photosites wide
             for(int j=-3;j<=3;j++) for(int i=-3;i<=3;i++){ vec2 q=vec2(i,j)*.67; float w=exp(-dot(q,q)/(2.*uBl*uBl)); c+=w*texture(uA,vUv+q*d).rgb; ws+=w; } c/=ws;
             c*=1.2; vec2 f=gl_FragCoord.xy+uT*vec2(13.,7.);
-            vec3 sd=uNz*sqrt(c*(.00008+.008*uGain)+pow(.0012+.015*uGain,2.));   // daylight: the camera's own noise reduction leaves very little                    // shot (grows with the light) + read noise, more at high gain
+            vec3 sd=mix(uNz,uNzN,uGain)*sqrt(c*(.00008+uGk*uGain)+pow(uRd+uGr*uGain,2.));   // night terms fitted to his PICT night frames (very clean: flat-area noise ~0.7)   // daylight: the camera's own noise reduction leaves very little                    // shot (grows with the light) + read noise, more at high gain
             c+=sd*vec3(gs(f),gs(f+19.),gs(f+37.));
             c=enc(clamp(c,0.,1.)); o=vec4(uHasLut>.5?lut(c):c,1.); }`,
-        { uA: L, uN: [W0, H0], uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 25) % 211, uGain: gain, uBl: C.lensBlur ?? 1.0, uNz: C.noiseK ?? 3.5, uInv: curveInv(E), uCmax: CMAX }, "tmp", [W0, H0]);
+        { uA: L, uN: [W0, H0], uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 25) % 211, uGain: gain, uBl: C.lensBlur ?? 1.0, uNz: C.noiseK ?? 3.5, uNzN: C.noiseNight ?? .8, uGk: C.gainShot ?? .0002, uGr: C.gainRead ?? .0006, uRd: C.readNoise ?? .0002, uInv: curveInv(E), uCmax: CMAX }, "tmp", [W0, H0]);
       // 2. in-camera sharpening (light halos on edges), then brightness + colour (YCbCr); high gain drains the colour
-      const ycc = E.run(`uniform float uGain,uSh; void main(){ ivec2 p=ivec2(gl_FragCoord.xy), m=ivec2(uRes)-1; vec3 a=texelFetch(uA,p,0).rgb;
+      const ycc = E.run(`uniform float uGain,uSh,uCd; void main(){ ivec2 p=ivec2(gl_FragCoord.xy), m=ivec2(uRes)-1; vec3 a=texelFetch(uA,p,0).rgb;
           vec3 b=(texelFetch(uA,clamp(p+ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p+ivec2(0,1),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(0,1),ivec2(0),m),0).rgb)*.25;
-          vec3 c=a+(a-b)*(uSh); float Y=dot(c,vec3(.299,.587,.114)); vec2 cc=vec2(.564*(c.b-Y),.713*(c.r-Y))*mix(1.,.3,uGain);
-          o=vec4(Y,cc+.5,1.); }`, { uA: raw, uGain: gain, uSh: C.sharpen ?? 1.4 }, "tmp", [W0, H0]);
+          vec3 c=a+(a-b)*(uSh); float Y=dot(c,vec3(.299,.587,.114)); vec2 cc=vec2(.564*(c.b-Y),.713*(c.r-Y))*mix(1.,uCd,uGain);   // his PICT: saturation 51 by day, 41 at night (fitted)
+          o=vec4(Y,cc+.5,1.); }`, { uA: raw, uGain: gain, uSh: C.sharpen ?? 1.4, uCd: C.nightColour ?? .6 }, "tmp", [W0, H0]);
       // 3. colour kept at a quarter of the pixels (4:2:0, as in his files)
       const chr = E.run(`void main(){ ivec2 p=ivec2(gl_FragCoord.xy)*2; vec2 c=(texelFetch(uA,p,0).gb+texelFetch(uA,p+ivec2(1,0),0).gb+texelFetch(uA,p+ivec2(0,1),0).gb+texelFetch(uA,p+ivec2(1,1),0).gb)*.25;
           o=vec4(.5,c,1.); }`, { uA: ycc }, "tmp", [W0 / 2, H0 / 2]);
