@@ -341,7 +341,7 @@ const OPT = (() => {
     if (C.aura > 0) {
       const D = typeof DEPTH !== "undefined" ? DEPTH.tex : null, Dc = D ? DEPTH.crop : [0, 0, 1, 1];
       const M = E.run(`uniform sampler2D uD; uniform vec4 uDc; uniform float uHasD; void main(){ vec3 c=max(texture(uA,vUv).rgb,0.); float lum=dot(c,vec3(.3,.59,.11))+.003;
-          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(.04,.14,lum);
+          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(-.05,.02,(c.g-c.b)/(c.g+c.b+.01))*smoothstep(.04,.14,lum);
           float near=uHasD>.5?texture(uD,uDc.xy+vUv*uDc.zw).r:0.; o=vec4(near,skin,0.,1.); }`, { uA: L, uD: D, uDc: Dc, uHasD: D ? 1 : 0 }, "tmp", .25);
       const Mw = E.blur(M, 30 * sc, null, .25);
       const Mr = E.run(`void main(){ float lo=1., hi=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++){ float v=texture(uA,(vec2(i,j)+.5)/8.).r; lo=min(lo,v); hi=max(hi,v); } o=vec4(lo,hi,0.,1.); }`, { uA: M }, "tmp", [1, 1]);   // depth range in view
@@ -520,7 +520,7 @@ const OPT = (() => {
           float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.)*smoothstep(-.02,.05,(c.g-c.b*.9)/lum);   // chlorophyll signature
           float veg=smoothstep(.02,.2,chl), sky=smoothstep(.08,.35,(c.b-c.r)/(c.b+c.r+.01));
           float warm=smoothstep(.1,.5,(c.r-c.g)/(c.r+c.g+.01));            // iron-oxide reds (brick, earth, rust) reflect strongly in infrared
-          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(.04,.14,lum)*(1.-veg);   // skin under any light: red well above green, lit (dark hair stays out)   // skin: red well above green, green and blue about equal (hair and brick have green clearly above blue)   // skin reflects ~1.3x its red in near-infrared: on the film it goes pale, never olive
+          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(-.05,.02,(c.g-c.b)/(c.g+c.b+.01))*smoothstep(.04,.14,lum)*(1.-veg);   // skin under any light: red well above green, lit (dark hair stays out)   // skin: red well above green, green and blue about equal (hair and brick have green clearly above blue)   // skin reflects ~1.3x its red in near-infrared: on the film it goes pale, never olive
           float nir=c.r*(1.+.35*warm+.35*skin)*mix(1.,.3,sky)+veg*c.g*uVeg;           // a grey stays grey (infrared ~ red for neutral surfaces)
           vec3 f=vec3(nir,c.r,c.g);                                              // IR -> red, red -> green, green -> blue
           f=f/(1.+f*.2)*1.2; vec3 s=enc(clamp(f,0.,1.));
@@ -723,7 +723,7 @@ const OPT = (() => {
       const D = typeof DEPTH !== "undefined" ? DEPTH.tex : null, Dc = D ? DEPTH.crop : [0, 0, 1, 1];
       // what each point is: g = skin, b = bright light, a = brightness (for faint surface structure)
       const T = E.run(`void main(){ vec3 c=max(texture(uA,vUv).rgb,0.); float lum=dot(c,vec3(.3,.59,.11))+.003;
-          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(.04,.14,lum);
+          float skin=smoothstep(.14,.3,(c.r-c.g)/(c.r+c.g+.01))*(1.-smoothstep(.38,.55,abs(c.g-c.b)/(c.g+c.b+.01)))*smoothstep(-.05,.02,(c.g-c.b)/(c.g+c.b+.01))*smoothstep(.04,.14,lum);
           float sky=smoothstep(.08,.35,(c.b-c.r)/(c.b+c.r+.01))*smoothstep(.35,.8,lum);
           o=vec4(sky,skin,smoothstep(1.1,2.5,lum),min(lum,1.5)); }`, { uA: L }, "tmp", .5);
       const W = E.blur(T, 40 * sc, null, .25), S = E.blur(T, 9 * sc, null, .25);   // W: wide neighbourhood; S: how deep inside a patch of skin   // neighbourhood: how much skin / bright light is around (body under clothes; lamp vs window)
