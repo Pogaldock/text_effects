@@ -15,7 +15,9 @@ const NATIVE = window.symbioze ? (() => {
     if (m.type === "stats") N.stats = m;
     if (m.type === "expo") N.expo = m;
     if (m.type === "depthGrid") { N.depth = m; N.depthStatus = m.status; }   // live depth from the app (32x32 grid for tap-to-focus)
-    if (m.type === "depth") N.depthStatus = m.status;   // the camera's ISO and shutter time: how bright the scene really is
+    if (m.type === "depth") N.depthStatus = m.status;
+    if (m.type === "lookError") { N.lookErr = m.error; N.lookErrT = Date.now(); }   // a look failed in the app: it showed the plain camera instead
+    if (m.type === "crashed") { N.crashed = m.error; if (typeof msg === "function") msg("The app crashed last time: " + m.error.split("\n")[0], 9000); }   // the camera's ISO and shutter time: how bright the scene really is
     (N.handlers[m.type] || []).forEach(f => f(m)); };
   N.on = (t, f) => (N.handlers[t] = N.handlers[t] || []).push(f);
   N.once = t => new Promise(r => { const f = m => { N.handlers[t] = N.handlers[t].filter(x => x !== f); r(m); }; N.on(t, f); });
