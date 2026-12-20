@@ -295,3 +295,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Anchor per-light effects on a centroid of that light's own neighbourhood, never on argmax (hops between pixels) or on a whole-cell centroid (lands between two lamps).
 - Per-light detections get a frame-to-frame hold (same light within 2% of frame: ease; otherwise snap). Test any per-light effect on video, not stills.
 - Box shutters on phone frames: frames arrive unevenly, so a shutter longer than ~1 frame shows discrete ghost copies. Cap camera looks at 1/30 s unless the look is a deliberate long exposure.
+
+### Spencer, Shirley, Zimmerman & Greenberg 1995, read in full (clip-fetch book-texts)
+- p.3: ray lines (ciliary corona) are brighter the smaller the source; on bigger sources the lines from each point superimpose into bloom. Simpson 1953: sources much larger than 20 arcmin show no significant flare lines.
+- p.4-5: PSF P = a*delta + k*f(theta); Vos components f0 Gaussian, f1 ~ (theta+.02)^-3, f2 ~ (theta+.02)^-2; perceived scattered share ~10%.
+- p.6-7: flare-line detail = random antialiased radial lines of random intensity, renormalised so every small neighbourhood averages 1, multiplied onto the smooth PSF (keeps the macroscopic falloff).
+- p.7: apply the filter only to I - Imax (light above display white); contract the filter radius for dim pixels for speed.
+- Ritschel et al. 2009 text arrived (47 KB) but not yet read. Hullin et al. 2011 failed (PdfStreamError) - re-request or open in Chrome.

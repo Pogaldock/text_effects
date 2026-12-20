@@ -448,7 +448,8 @@ const OPT = (() => {
                 vec4 c=texelFetch(uGr,ivec2(i,j),0); if(c.z<=0.) continue;
                 vec2 d=(vUv-c.xy)*vec2(uAsp,1.)/uExt; if(abs(d.x)>1.||abs(d.y)>1.) continue;
                 float a=((c.x-.5)*.6+(c.y-.5)*.4)*uVary;   // smooth across the glass: a lamp drifting a pixel never spins its rays (a hash of the position did: flicker) d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // a smudge differs across the glass (each lamp crosses its own patch); a filter's engraving is one fixed pattern (uVary 0)
-                float pt=1.-smoothstep(.006,.02,c.w); if(pt<=0.) continue;   // rays only from point-like lights: on a big bright area (a screen, a window) a dirty lens's rays overlap into plain haze, which the glow stage already makes
+                float pt=1.-smoothstep(.003,.012,c.w);   // Spencer et al. 1995 p.3 (Simpson 1953): sources much over 20 arcmin (~0.5% of a portrait frame's height) show no flare lines - their rays overlap into bloom. Clipped blobs read a little bigger than the lamp itself, hence the soft range
+                if(pt<=0.) continue;   // rays only from point-like lights: on a big bright area (a screen, a window) a dirty lens's rays overlap into plain haze, which the glow stage already makes
                 vec3 lin=pow(vec3(10.),texture(uPsf,d*.5+.5).rgb*7.-7.)*pt*smoothstep(1.,.55,length(d))*smoothstep(0.,uCore,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
                 vec3 col=texture(uH,c.xy).rgb; col=col/max(dot(col,vec3(.3,.59,.11)),1e-4);
                 acc+=lin*c.z*col; } }
