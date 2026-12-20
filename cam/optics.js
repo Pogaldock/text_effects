@@ -442,7 +442,7 @@ const OPT = (() => {
       // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
       // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
       const SUR = C.starEnergy ? E.blur(L, 45 * sc, null, .125) : null;   // the wide surroundings of every point
-      const H0 = E.run(`uniform sampler2D uArea,uCm,uSur; uniform float uPre,uThr,uR,uEn,uGl1,uGw; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+      const H0 = E.run(`uniform sampler2D uArea,uCm,uSur,uAreaW; uniform float uPre,uThr,uR,uEn,uGl1,uGw; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
           void main(){ vec3 e=texture(uA,vUv).rgb*uPre; float le=lum(e), ring=0.;
           for(int i=0;i<8;i++){ float a=float(i)*.785398; vec2 d=vec2(cos(a),sin(a))/uRes;
             ring=max(ring,lum(texture(uA,vUv+d*uR).rgb)); ring=max(ring,lum(texture(uA,vUv+d*uR*2.2).rgb)); }
@@ -453,9 +453,9 @@ const OPT = (() => {
             for(int i=0;i<8;i++){ float a=float(i)*.785398+.39; vec2 d=vec2(cos(a),sin(a))/uRes;
               r1+=min(lum(texture(uA,vUv+d*uGl1).rgb),1.); r2+=min(lum(texture(uA,vUv+d*uGl1*2.5).rgb),1.); } r1/=8.; r2/=8.;
             float glow=smoothstep(uGw*.4,uGw,r1-sur);   // uGw (C.glowMin): how much brighter than its surroundings a light's own glow must be; glints on fabric have none   // Didyk offset feature only: the slope test also rejected real lamps (their phone glow is wide and flat)
-            pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,sur))*uEn*le*glow; }   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
+            pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,sur))*uEn*le*glow*(1.-smoothstep(.06,.2,texture(uAreaW,vUv).r)); }   // not on a screen or window: over a wide window a lamp is a speck, a lit screen still fills a big share (his video test 5: stars on monitor corners)   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
                                           // so only the real lights pass, whatever their size on screen
-          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || cm, uGl1: 12 * sc * q, uGw: C.glowMin ?? .15 }, "tmp", q);
+          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || cm, uAreaW: C.starEnergy ? E.blur(cm, 45 * sc, null, .25) : cm, uGl1: 12 * sc * q, uGw: C.glowMin ?? .15 }, "tmp", q);
       // crowding: a lone lamp or glint is one peak; a screen full of text is hundreds packed together. Where peaks crowd,
       // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
       const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);

@@ -36,7 +36,7 @@ RENDER = """async([src,look,W,amount,t,ev,zoom,extra,warm])=>{
   const gl=E.gl, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,toCanvas(im,W,H)); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); E.params(gl.TEXTURE_2D,true);
   const kit={...OPT.flat(OPT.CAMS[look]),...extra};
-  for(let k=0;k<(warm?3:1);k++){ E.w=W;E.h=H;cv.width=W;cv.height=H;E.scale=W/1080; OPT.sceneEV=ev; OPT.zoom=zoom; E.freeAll();   /* reuse scratch buffers: without this every frame allocated new ones (~50 MB/frame, filled his RAM) */
+  for(let k=0;k<(warm?3:1);k++){ E.w=W;E.h=H;cv.width=W;cv.height=H;E.scale=W/1080; OPT.sceneEV=ev; OPT.zoom=zoom; OPT.gain=window.__gain||1; E.freeAll();   /* reuse scratch buffers: without this every frame allocated new ones (~50 MB/frame, filled his RAM) */
     OPT.render(E,tex,kit,amount,t+k/30,null); }
   gl.deleteTexture(tex); return cv.toDataURL('image/png'); }"""
 
@@ -46,7 +46,7 @@ RENDER_RAW = """async([b64,W,H,look,amount,t,ev,zoom,extra,warm])=>{
   const gl=E.gl, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,px); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); E.params(gl.TEXTURE_2D,true);
   const kit={...OPT.flat(OPT.CAMS[look]),...extra};
-  for(let k=0;k<(warm?3:1);k++){ E.w=W;E.h=H;cv.width=W;cv.height=H;E.scale=W/1080; OPT.sceneEV=ev; OPT.zoom=zoom; E.freeAll(); OPT.render(E,tex,kit,amount,t+k/30,null); }
+  for(let k=0;k<(warm?3:1);k++){ E.w=W;E.h=H;cv.width=W;cv.height=H;E.scale=W/1080; OPT.sceneEV=ev; OPT.zoom=zoom; OPT.gain=window.__gain||1; E.freeAll(); OPT.render(E,tex,kit,amount,t+k/30,null); }
   gl.deleteTexture(tex); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   const out=new Uint8Array(W*H*4); gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,out);
   const row=W*4, fl=new Uint8Array(W*H*4); for(let y=0;y<H;y++) fl.set(out.subarray((H-1-y)*row,(H-y)*row),y*row);
@@ -80,7 +80,7 @@ def main():
     ap.add_argument("--look", default="Analog goggles"); ap.add_argument("--width", type=int, default=1080)
     ap.add_argument("--amount", type=float, default=1); ap.add_argument("--night", action="store_true")
     ap.add_argument("--ev", type=float); ap.add_argument("--zoom", type=float, default=.6)
-    ap.add_argument("--set", default="{}"); ap.add_argument("--fps", type=float); ap.add_argument("--list", action="store_true")
+    ap.add_argument("--set", default="{}"); ap.add_argument("--fps", type=float); ap.add_argument("--gain", type=float, default=1); ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
     ev = a.ev if a.ev is not None else (3 if a.night else 12)
     from playwright.sync_api import sync_playwright
@@ -91,6 +91,7 @@ def main():
         pg.goto(f"http://127.0.0.1:{port}/cam/"); looks = pg.evaluate(SETUP)
         if a.list or not a.input:
             print("\n".join(looks)); return
+        pg.evaluate(f"window.__gain={a.gain}")   # --gain G: input exposed G times darker, as the app's meter does (bright lights recovered above white)
         if a.look not in looks: sys.exit(f"unknown look {a.look!r}; --list shows them")
         extra = json.loads(open(a.set[1:], encoding='utf-8-sig').read() if a.set.startswith('@') else a.set)   # --set @file.json: Windows PowerShell strips quotes from JSON arguments
         run = lambda src, t, warm: pg.evaluate(RENDER, [src, a.look, a.width, a.amount, t, ev, a.zoom, extra, warm])
