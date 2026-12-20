@@ -45,6 +45,7 @@ SHIFT = {"Photon hand": .25, "Night flash": .3, "Star filter": .15, "Lens ghosts
 names['Lomo fisheye']='ref_lomo_fisheye'; SHIFT['Lomo fisheye']=.5
 names['Analog C03']='ref_c03'   # measured from 516 clean C03 DVR frames: full tone, a little of the colour shift
 TONE={'Analog C03':1.0}; SATMAX={}; SHIFT['Analog C03']=.4
+names['Digicam movie']='ref_digicam'; TONE['Digicam movie']=1.0; SHIFT['Digicam movie']=.6   # his PICT clips: full tone curve, most of the colour
 for k,v in names.items():
     im=lut(k, tone=TONE.get(k,.85), shift=SHIFT.get(k, 1.0), satmax=SATMAX.get(k,1.5)); cv2.imwrite(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)),'../../cam/optics/%s.png'%v), im[...,::-1])
     print(v, im[0,0], im[16,16*32+16], im[31,31*32+31])

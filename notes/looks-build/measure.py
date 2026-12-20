@@ -1,7 +1,7 @@
 import cv2, numpy as np, glob, json, sys
 R='/home/claude/clip-fetch/refs-cam/'
 def load(i):
-    f=glob.glob(R+'%02d.*'%i)[0]
+    f=i if isinstance(i,str) else glob.glob(R+'%02d.*'%i)[0]   # a path = one of his own video frames (refs-cam/pict)
     if f.endswith('gif'):
         cap=cv2.VideoCapture(f); ok,im=cap.read()
     else: im=cv2.imread(f, cv2.IMREAD_COLOR)
@@ -23,6 +23,7 @@ def stats(ims):
 
 # Which references each look is measured from (refs-cam numbers). Rerun: python3 measure.py groups
 GROUPS = {
+    "Digicam movie": sorted(glob.glob(R+'pict/*.jpg')),   # his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris): day frames
     "Lomo fisheye": [97, 98, 99, 103],   # his fisheye picks (the full-frame ones: the round ones would count their black surround as colour)
     "Disposable": [5, 8, 12, 64, 66, 67], "35mm point & shoot": [13, 20, 50, 58, 59, 60, 61, 62], "Faded print": [10, 26, 43], "Sunlit film": [21, 28, 41],
     "Night flash": [52, 53, 54, 55, 56, 57], "Shallow focus": [16, 41], "Slow shutter": [29, 30, 20], "Dusty film": [15, 16, 49],

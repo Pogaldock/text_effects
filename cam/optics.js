@@ -46,6 +46,9 @@ const OPT = (() => {
     "Double exposure": { multi: 1, lens: { ca: .5, dist: .6, soft: .5, vig: .7 }, hdr: 14, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_print", grain: [1.2, 0], photons: 70, share: .8 },
     // #28: teal and amber film with the dirt of a real negative (different on every shot)
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
+    // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
+    // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .5, 280], starMin: .3, starEnergy: 2.2, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -131,12 +134,12 @@ const OPT = (() => {
     depth: { dof: ["depth of field (AI depth)", 0, 2], focusAt: ["focus distance (-1 auto, far..near)", -1, 1], flashPow: ["on-camera flash", 0, 3], ambient: ["ambient light (stops)", -5, 0] },
     lens: { aura: ["aura camera: coloured light around the sitter", 0, 2], circ: ["circular fisheye: image circle size", 0, 1.2], fish: ["fisheye: angle at the frame edge (C03 = .89: great-circle plumb-line fit, 509 straight edges, 1860 scene frames of his DVR clips, 95% range .88-.90)", 0, 1.3], defocus: ["defocus", 0, 2], ca: ["colour fringing", 0, 3], dist: ["barrel distortion", 0, 3], soft: ["edge softness", 0, 3], vig: ["vignette", 0, 2] },
     light: { hdr: ["light energy", 0, 60], glare: ["veiling glare", 0, 1], halo: ["soft-focus halo", 0, 1] },
-    stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
+    stars: { star: ["star shape", ["none", "star6", "star8", "cross4", "smudge"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1], scan: ["slit scan: seconds per sweep", 0, 8], scanDir: ["slit scan direction (0 rows, 1 columns)", 0, 1] },
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
     infrared: { veg: ["leaves glow in infrared", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier", "gbcam", "nvg", "cctv"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier", "gbcam", "nvg", "cctv", "digicam"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -146,10 +149,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -360,7 +363,7 @@ const OPT = (() => {
           vec2 o2=vec2(cos(a),sin(a))*rr*uR/uRes; vec3 c=texture(uA,vUv+o2).rgb; acc+=c; ws+=1.; } o=vec4(acc/ws,1.); }`, { uA: L, uR: r * sm }, "tmp", sm);
     }
     // 3b. shutter: light integrated over time (real motion blur from real movement)
-    const shutter = C.shutter || 0;
+    const shutter = C.shutter || (C.autoShutter ? C.autoShutter * (OPT.sceneEV == null ? .3 : Math.min(1, Math.max(0, (8 - OPT.sceneEV) / 4))) : 0);   // auto exposure: longer in the dark
     if (shutter > 0) L = integrate(E, L, shutter, C.flash || 0, t); else accFresh = true;
     if (C.scan > 0) L = slitScan(E, L, C.scan / Math.max(k, .1), C.scanDir || 0, t); else scanFresh = true;
     // 4. glass scatter: veiling glare (long tails) and the soft-focus halo around a sharp core
@@ -385,16 +388,18 @@ const OPT = (() => {
       const T = (typeof window !== "undefined" && window.__ST) || {}, thr = T.thr ?? .6, pkf = T.pk ?? 1;
       // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
       // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
-      const H0 = E.run(`uniform sampler2D uArea; uniform float uPre,uThr,uR; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+      const H0 = E.run(`uniform sampler2D uArea; uniform float uPre,uThr,uR,uEn; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
           void main(){ vec3 e=texture(uA,vUv).rgb*uPre; float le=lum(e), ring=0.;
           for(int i=0;i<8;i++){ float a=float(i)*.785398; vec2 d=vec2(cos(a),sin(a))/uRes;
             ring=max(ring,lum(texture(uA,vUv+d*uR).rgb)); ring=max(ring,lum(texture(uA,vUv+d*uR*2.2).rgb)); }
           ring*=uPre; float pk=max(le-ring*1.05,0.)*smoothstep(0.,.4,le-uThr)*(1.-smoothstep(.04,.15,texture(uArea,vUv).r));   // not inside big bright areas (a lit screen, a window)
-          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q }, "tmp", q);
+          if(uEn>0.) pk=max(le-uEn,0.);   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
+                                          // so only the real lights pass, whatever their size on screen
+          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0 }, "tmp", q);
       // crowding: a lone lamp or glint is one peak; a screen full of text is hundreds packed together. Where peaks crowd,
       // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
       const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);
-      const H = E.run(`uniform sampler2D uDn; uniform float uCrowd; void main(){ o=vec4(texture(uA,vUv).rgb*(1.-smoothstep(uCrowd*.3,uCrowd,texture(uDn,vUv).r)),1.); }`, { uA: H0, uDn: dens, uCrowd: T.crowd ?? .06 }, "tmp", q);
+      const H = E.run(`uniform sampler2D uDn; uniform float uCrowd; void main(){ o=vec4(texture(uA,vUv).rgb*(1.-smoothstep(uCrowd*.3,uCrowd,texture(uDn,vUv).r)),1.); }`, { uA: H0, uDn: dens, uCrowd: C.starEnergy ? 99 : (T.crowd ?? .06) }, "tmp", q);
       // One point per light: a phone clips a lamp to a flat white blob, but in the real scene its core is hundreds of times
       // brighter than its rim, so the visible spikes come from that core alone and are as thin as the etched lines make them.
       // Gather each blob's light (a small blur sums its area), keep only the brightest texel of each blob (a local maximum)
@@ -402,21 +407,27 @@ const OPT = (() => {
       const Hs = E.blur(H, 2.5 * sc, null, q);
       const H1 = E.run(`uniform float uMin; void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)), m=0.;
           for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ if(x==0&&y==0) continue; m=max(m,dot(texture(uA,vUv+vec2(x,y)/uRes).rgb,vec3(.3,.59,.11))); }
-          o=vec4(l>m&&l>uMin?c*9.:vec3(0),1.); }`, { uA: Hs, uMin: T.min ?? .12 }, "tmp", q);   // uMin: only a real light (a lamp, the sun, a glint) gathers enough; screen text and dim peaks make none   // x9: the 3x3-ish area the blur spread, put back into one texel
+          o=vec4(l>m&&l>uMin?c*9.:vec3(0),1.); }`, { uA: Hs, uMin: T.min ?? C.starMin ?? .12 }, "tmp", q);   // uMin: only a real light (a lamp, the sun, a glint) gathers enough; screen text and dim peaks make none   // x9: the 3x3-ish area the blur spread, put back into one texel
       const len = C.star[2] / 1080 * E.h * q;   // spike length in half-res texels
       let sum = null;
-      for (let d = 0; d < dirs; d++) {
-        const ang = d * Math.PI / dirs + .35, dir = [Math.cos(ang), Math.sin(ang)];
+      // "smudge": not a filter but a dirty / micro-scratched front lens (his PICT digicam clips): every grease streak or
+      // scratch scatters light at right angles to itself, so the rays come at a few fixed, uneven angles with uneven
+      // strength and length, the same for every lamp in the shot (the streaks are on the glass, not in the scene)
+      const SMUDGE = [[.21, 1, 1], [.74, .55, .7], [1.12, .8, .9], [1.63, .45, .55], [2.15, .9, 1], [2.71, .5, .65]];   // angle (rad), strength, length
+      const rays = C.star[0] === "smudge" ? SMUDGE : Array.from({ length: dirs }, (_, d) => [d * Math.PI / dirs + .35, 1, 1]);
+      for (const [ang, wgt, lf] of rays) {
+        const dir = [Math.cos(ang), Math.sin(ang)];
         let st = H1, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
         for (const step of [1, 3, 9, 27, 81]) {
-          if (step * 2 > len) break;
+          if (step * 2 > len * lf) break;
           st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
               for(int i=-3;i<=3;i++){ float fi=float(i); float w=1./(1.+abs(fi)*1.1);
                 vec2 o2=uD*fi*uS/uRes; acc.r+=texture(uA,vUv+o2*1.025).r*w; acc.g+=texture(uA,vUv+o2).g*w; acc.b+=texture(uA,vUv+o2*.975).b*w; ws+=w; }
               o=vec4(acc/ws,1.); }`, { uA: st, uD: dir, uS: step }, "tmp", q);
           line = line ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: line, uB: st }, "tmp", q) : st;
         }
-        sum = sum ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: sum, uB: line }, "tmp", q) : line;
+        sum = sum ? E.run(`uniform float uW; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb*uW,1.); }`, { uA: sum, uB: line, uW: wgt }, "tmp", q)
+          : wgt === 1 ? line : E.run(`uniform float uW; void main(){ o=vec4(texture(uA,vUv).rgb*uW,1.); }`, { uA: line, uW: wgt }, "tmp", q);
       }
       // the bright core of each glint blooms a little too (the filter's own scatter)
       const core = E.blur(H, 4 * sc, null, .5);
@@ -472,7 +483,7 @@ const OPT = (() => {
     }
     // 6. sensor / film
     let y;
-    if (C.sensor === "screen" || C.sensor === "ccd" || C.sensor === "analog" || C.sensor === "infrared") L = addLight();
+    if (C.sensor === "screen" || C.sensor === "ccd" || C.sensor === "analog" || C.sensor === "infrared" || C.sensor === "digicam") L = addLight();
     if (C.sensor === "screen") {
       // Re-photographing a screen, simulated as the actual setup:
       // 1. the scene is shown on an LCD: each screen pixel = R, G, B vertical stripes with a black matrix between them,
@@ -621,6 +632,27 @@ const OPT = (() => {
           vec3 b=(texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
+    } else if (C.sensor === "digicam") {
+      // 2000s compact digital camera in movie mode (his PICT00xx.AVI clips: 720x480 Motion-JPEG): a small CCD read at about
+      // half the frame's pixels (fine detail soft), the camera's tone + colour (measured from his clips: lifted black floor
+      // ~16/255, punchy mids, hard-clipped whites), its edge sharpening (light halos), colour stored at half resolution, and
+      // the gain noise of auto exposure in the dark. Night smear and lamp rays are added by the shutter and star stages.
+      const lt = C.lut ? load(E, C.lut) : null;
+      const half = E.run(`void main(){ vec2 d=.5/uRes; o=vec4((texture(uA,vUv+vec2(-d.x,-d.y)).rgb+texture(uA,vUv+d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25,1.); }`, { uA: L }, "tmp", .66);
+      y = E.run(ENC + `uniform sampler2D uLut; uniform float uHasLut,uT,uGain;
+          float nh(vec2 p){ vec3 q=fract(vec3(mod(floor(p),4096.).xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+          vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
+            return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
+          vec3 px(vec2 uv){ vec3 c=enc(clamp(texture(uA,uv).rgb*1.2,0.,1.)); return uHasLut>.5?lut(c):c; }   // exposed a little hot: skies and lamps clip hard like his clips
+          void main(){ vec2 d=vec2(1.)/uRes; vec3 a=px(vUv);
+            vec3 b=(px(vUv+vec2(d.x,0))+px(vUv-vec2(d.x,0))+px(vUv+vec2(0,d.y))+px(vUv-vec2(0,d.y)))*.25;
+            vec3 s=a+(a-b)*1.6;                                                          // in-camera sharpening: light halos on edges
+            vec2 q=(floor(vUv*uRes/vec2(2.,1.))+.5)*vec2(2.,1.)/uRes; vec3 c=px(q);      // colour at half horizontal resolution (MJPEG 4:2:2)
+            float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
+            vec3 o3=vec3(Y)+(c-Yc)*mix(1.,.3,uGain);                                     // high gain in the dark: the camera drains colour to hide colour noise
+            float n=(nh(gl_FragCoord.xy+uT*13.)-.5)*(.012+.05*uGain);                    // read noise + gain noise in the dark
+            o=vec4(clamp(o3+n,0.,1.),1.); }`, { uA: half, uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 30) % 211,
+          uGain: OPT.sceneEV == null ? .3 : Math.min(1, Math.max(0, (9 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX }, "tmp", .66);
     } else if (C.sensor === "cctv") {
       // security camera in night mode: the IR-cut filter flips out and a ring of 850 nm LEDs around the lens lights the scene.
       // That light falls off with the square of distance (near things glare, the back of the room is black); skin, fabric and
