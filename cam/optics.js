@@ -481,12 +481,16 @@ const OPT = (() => {
         // each cell passes on ALL its light, placed at that light's centre, with its spread: no picking of a "best" lamp, no
         // thresholds. A lamp crossing a cell border splits smoothly between the two cells and both copies sit on the lamp, so
         // the sum never jumps (this is a coarse convolution: the established way, e.g. FFT bloom, is a full convolution)
-        const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG, cs=1./16./uG; float tot=0.; vec2 m1=vec2(0), m2=vec2(0); vec3 col=vec3(0);
-            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)*cs; float l=dot(texture(uA,uv).rgb,vec3(.3,.59,.11));
+        // a lit screen or window is rebuilt as above-white light like a lamp, but it is a big slab: over a wide window (45 px)
+        // a lamp is a speck while a screen fills a large share, so light inside big bright areas makes no star (video test 5:
+        // star-filter stars all over his monitor / inbox)
+        const AREAW = E.blur(cm, 45 * sc, null, .25);
+        const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; uniform sampler2D uAw; void main(){ vec2 c0=floor(vUv*uG)/uG, cs=1./16./uG; float tot=0.; vec2 m1=vec2(0), m2=vec2(0); vec3 col=vec3(0);
+            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)*cs; float l=dot(texture(uA,uv).rgb,vec3(.3,.59,.11))*(1.-smoothstep(.06,.2,texture(uAw,uv).r));
               tot+=l; m1+=uv*l; m2+=uv*uv*l; }
             vec2 cen=tot>0.?m1/tot:c0+.5/uG, vr=tot>0.?max(m2/tot-cen*cen,0.):vec2(0);
             float r=1.4*sqrt(vr.x*(uSrc.x/uSrc.y)*(uSrc.x/uSrc.y)+vr.y);   // spread of the cell's light (frame heights): a lamp is a dot, a screen is a slab
-            o=vec4(cen,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,r); }`, { uA: H, uG: [GX, GY], uSrc: [540, 540 * E.h / E.w], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
+            o=vec4(cen,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,r); }`, { uA: H, uAw: AREAW, uG: [GX, GY], uSrc: [540, 540 * E.h / E.w], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
         // hold: a steady lamp keeps a steady star. Each cell's lamp is compared with last frame's: the same lamp (moved under
         // ~2% of the frame) settles toward the new reading; a different or moved lamp is taken at once
         if (E.rt && !C.noHold) {
