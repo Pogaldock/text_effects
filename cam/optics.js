@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .5, 280], starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .35, 170], starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -418,7 +418,12 @@ const OPT = (() => {
       const rays = C.star[0] === "smudge" ? SMUDGE : Array.from({ length: dirs }, (_, d) => [d * Math.PI / dirs + .35, 1, 1]);
       for (const [ang, wgt, lf] of rays) {
         const dir = [Math.cos(ang), Math.sin(ang)];
-        let st = H1, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
+        // smudge: each lamp's light crosses its own patch of the front glass (the patch moves with the lamp's place in the
+        // frame), so each lamp meets a different mix of streaks: this ray strong for one lamp, faint or missing for another
+        const src = C.star[0] === "smudge" ? E.run(`uniform float uDi; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+            float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
+            void main(){ float v=vn(vUv*vec2(3.,4.)+uDi*7.13); o=vec4(texture(uA,vUv).rgb*smoothstep(.3,.9,v)*1.6,1.); }`, { uA: H1, uDi: ang }, "tmp", q) : H1;
+        let st = src, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
         for (const step of [1, 3, 9, 27, 81]) {
           if (step * 2 > len * lf) break;
           st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
@@ -430,6 +435,10 @@ const OPT = (() => {
         sum = sum ? E.run(`uniform float uW; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb*uW,1.); }`, { uA: sum, uB: line, uW: wgt }, "tmp", q)
           : wgt === 1 ? line : E.run(`uniform float uW; void main(){ o=vec4(texture(uA,vUv).rgb*uW,1.); }`, { uA: line, uW: wgt }, "tmp", q);
       }
+      // a ray is only seen while it is brighter than what lies behind it: faint tails vanish, so bright lamps get long rays
+      // and dim ones short stubs (soft knee, not a hard cut)
+      if (C.star[0] === "smudge") sum = E.blur(sum, 2 * sc, null, q);   // the camera's own low resolution softens the rays
+      if (C.star[0] === "smudge") sum = E.run(`void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)); o=vec4(c*smoothstep(.004,.03,l),1.); }`, { uA: sum }, "tmp", q);
       // the bright core of each glint blooms a little too (the filter's own scatter)
       const core = E.blur(H, 4 * sc, null, .5);
       sum = E.run(`uniform sampler2D uCo; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uCo,vUv).rgb*1.5,1.); }`, { uA: sum, uCo: core }, "tmp", q);
