@@ -385,6 +385,10 @@ window.headless = {
     if (vq.get("smooth") === "1") { S.params[S.effect] = { ...(S.params[S.effect] || {}), stepFps: 0 }; }   // smooth motion (no choppy frame holds)
     const fp = vq.get("fin"); if (fp && FINISH_PRESETS[fp]) FIN = { ...FINISH_DEF, ...FINISH_PRESETS[fp], on: FINISH_PRESETS[fp].on !== false, preset: fp };
   } else selectFx(S.effect, fromHash);
+  // handoff from Sigilware's shirt studio: the design arrives as the image every effect runs on
+  if (new URLSearchParams(location.search).get("handoff") === "1") {
+    try { const d = localStorage.getItem("symbioze.handoff.image"); if (d) { const im = new Image(); im.onload = () => { setImage(im, "sigilware-design.png"); msg("Effects now run on your Sigilware design."); }; im.src = d; } } catch (e) {}
+  }
   renderFinish();
   requestAnimationFrame(loop);
 })();
