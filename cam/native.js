@@ -104,7 +104,7 @@ function nativeTrack(facing) {
       for (const k of ["zoom", "exposureCompensation", "exposureMode", "focusMode", "torch", "processing", "pointsOfInterest"]) if (a[k] !== undefined) st[k] = a[k];
       const m = { type: "cam", facing, zoom: st.zoom, ev: st.exposureCompensation, torch: st.torch, aeLock: st.exposureMode === "manual",
         focus: a.pointsOfInterest ? { x: a.pointsOfInterest[0].x, y: a.pointsOfInterest[0].y } : (a.focusMode === "continuous" ? "auto" : undefined),
-        processing: st.processing, fps: S.fps, probe: true };
+        processing: st.processing, fps: S.fps, probe: false };   // probe off: black flicker on build 28 (video test 7), until fixed
       NATIVE.send(m); return Promise.resolve(); },
     stop() {}
   };
