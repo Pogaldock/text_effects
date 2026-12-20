@@ -318,3 +318,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 ### Test renders can silently go stale (Dec 20)
 - The local test server (port 8765) died and the render harness failed quietly, so three "tuning" runs measured the same old images and showed "no change".
 - Rule: never throw away the harness's output. Check that each output file's time is newer than the edit before reading any numbers from it. If the numbers don't move at all after an edit, suspect the pipeline before the physics.
+
+## Method rule (2026-12-20 audit): measure, don't eyeball
+- Stars/highlight changes are checked with `tools/star_regress.py`, not by looking at one frame after each tweak. It renders each star look on 3 desk frames (screen must stay unchanged: p99.5 diff < 25) and a night street frame (lamp ring must change: > 40), on vs stars+HDR off.
+- Before tuning a parameter, confirm it actually reaches the shader: sweep it once and check the number moves. `starThr` had no effect in energy mode for weeks because that branch overwrote `pk` without the threshold; tuning around it was the circling.
+- Find where an artefact comes from by isolating layers (show only the star layer, dump a pass), not by stacking more gates.
+- CCD smear now comes only from lights ~15x past white (column max, not sum): one line per real lamp, as on real CCD night video.
+- Root causes fixed in this audit: energy-mode stars ignored `starThr` (white taskbar icons seeded stars, mirrored by ghosts); Digicam/HD camcorder "saturated photosite -> white" fired on one full channel (blue screen panels went white), now luminance; CCD column smear unbounded (lit strip = white bars), now saturates.
