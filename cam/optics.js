@@ -395,11 +395,19 @@ const OPT = (() => {
       // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
       const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);
       const H = E.run(`uniform sampler2D uDn; uniform float uCrowd; void main(){ o=vec4(texture(uA,vUv).rgb*(1.-smoothstep(uCrowd*.3,uCrowd,texture(uDn,vUv).r)),1.); }`, { uA: H0, uDn: dens, uCrowd: T.crowd ?? .06 }, "tmp", q);
+      // One point per light: a phone clips a lamp to a flat white blob, but in the real scene its core is hundreds of times
+      // brighter than its rim, so the visible spikes come from that core alone and are as thin as the etched lines make them.
+      // Gather each blob's light (a small blur sums its area), keep only the brightest texel of each blob (a local maximum)
+      // and give it the whole blob's energy: a bigger lamp = more energy = longer, brighter spikes, never wider ones.
+      const Hs = E.blur(H, 2.5 * sc, null, q);
+      const H1 = E.run(`void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)), m=0.;
+          for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ if(x==0&&y==0) continue; m=max(m,dot(texture(uA,vUv+vec2(x,y)/uRes).rgb,vec3(.3,.59,.11))); }
+          o=vec4(l>m?c*9.:vec3(0),1.); }`, { uA: Hs }, "tmp", q);   // x9: the 3x3-ish area the blur spread, put back into one texel
       const len = C.star[2] / 1080 * E.h * q;   // spike length in half-res texels
       let sum = null;
       for (let d = 0; d < dirs; d++) {
         const ang = d * Math.PI / dirs + .35, dir = [Math.cos(ang), Math.sin(ang)];
-        let st = H, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
+        let st = H1, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
         for (const step of [1, 3, 9, 27, 81]) {
           if (step * 2 > len) break;
           st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
