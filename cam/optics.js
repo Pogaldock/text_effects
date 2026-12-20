@@ -50,6 +50,9 @@ const OPT = (() => {
     // thermal camera (from the Heat Map picks): surfaces glow by temperature, not by the light on them
     "Thermal cam": { lens: { ca: 0, dist: .2, soft: 0, vig: .2 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "thermal", pal: 0, grain: [1, 0], photons: 0, share: .8 },
     "Thermal rainbow": { lens: { ca: 0, dist: .2, soft: 0, vig: .2 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "thermal", pal: 1, grain: [1, 0], photons: 0, share: .8 },
+    // slit scan (from the motion-blur / time-smear picks): every line of the picture is a different moment
+    "Slit scan": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, hdr: 20, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, .05], gmid: 1, photons: 0, share: .8, scan: 2.5, scanDir: 0 },
+    "Time strip": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, hdr: 20, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, .05], gmid: 1, photons: 0, share: .8, scan: 4, scanDir: 1 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
@@ -57,6 +60,27 @@ const OPT = (() => {
   // the sensor integrating light while the shutter is open: a real box shutter, the average of every frame that arrived
   // during the open time (up to 12 kept frames), so movement smears evenly like a long exposure, not a fading comet trail
   let ring = [], ringT = [];
+  // slit scan (rolling readout slowed to seconds): the sensor is read one line at a time and the line sweeps down the frame
+  // (or across it). Each line holds the moment it was read, so anything moving while the line passes is stretched, bent or
+  // doubled, as in strip/finish-line cameras and time-slice photography. Two persistent buffers (ping-pong): the lines the
+  // readout passed since the last frame take the new picture, every other line keeps the moment it was read.
+  let scanBuf = [], scanPos = 0, scanT = 0, scanFresh = true;
+  function slitScan(E, L, secs, dir, t) {
+    if (scanFresh || !scanBuf.length || scanBuf[0].w !== E.w || scanBuf[0].h !== E.h) {
+      scanBuf.forEach(r => E.freeRT ? E.freeRT(r) : (E.gl.deleteTexture(r.tex), E.gl.deleteFramebuffer(r.fb)));
+      scanBuf = [E.rt(E.w, E.h), E.rt(E.w, E.h), E.rt(E.w, E.h)]; E.run(`void main(){ o=texture(uA,vUv); }`, { uA: L }, scanBuf[0]); E.run(`void main(){ o=texture(uA,vUv); }`, { uA: L }, scanBuf[2]); scanPos = 0; scanT = t; scanFresh = false;
+    }
+    const dt = Math.min(Math.max(t - scanT, 0), .25); scanT = t;
+    const p0 = scanPos, p1 = p0 + dt / secs; scanPos = p1 % 1;
+    // between two camera frames the scene is taken as moving smoothly: a line read part-way through gets the mix of the
+    // previous and the new frame at that moment (no staircase from the camera's 30 frames a second)
+    const out = E.run(`uniform sampler2D uPrevScan,uLastF; uniform float uP0,uP1,uDir; void main(){
+        float y=uDir>.5?vUv.x:1.-vUv.y;                       // position along the sweep (rows from the top, or columns from the left)
+        float a=fract(uP0), d=uP1-uP0, u=y>=a?y-a:y+1.-a; bool hit=u<d;
+        o=hit?mix(texture(uLastF,vUv),texture(uA,vUv),clamp(u/max(d,1e-5),0.,1.)):texture(uPrevScan,vUv); }`, { uA: L, uPrevScan: scanBuf[0], uLastF: scanBuf[2], uP0: p0, uP1: p1, uDir: dir }, scanBuf[1]);
+    E.run(`void main(){ o=texture(uA,vUv); }`, { uA: L }, scanBuf[2]);
+    [scanBuf[0], scanBuf[1]] = [scanBuf[1], scanBuf[0]]; return out;
+  }
   function integrate(E, L, shutter, flash, t) {
     if (accFresh || !ring.length || ring[0].w !== E.w || ring[0].h !== E.h) {
       ring.forEach(r => E.freeRT ? E.freeRT(r) : (E.gl.deleteTexture(r.tex), E.gl.deleteFramebuffer(r.fb))); ring = []; ringT = []; accFresh = false;
@@ -95,7 +119,7 @@ const OPT = (() => {
     lens: { fish: ["fisheye: angle at the frame edge (C03 = .91)", 0, 1.3], defocus: ["defocus", 0, 2], ca: ["colour fringing", 0, 3], dist: ["barrel distortion", 0, 3], soft: ["edge softness", 0, 3], vig: ["vignette", 0, 2] },
     light: { hdr: ["light energy", 0, 60], glare: ["veiling glare", 0, 1], halo: ["soft-focus halo", 0, 1] },
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
-    time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1] },
+    time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1], scan: ["slit scan: seconds per sweep", 0, 8], scanDir: ["slit scan direction (0 rows, 1 columns)", 0, 1] },
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
     infrared: { veg: ["leaves glow in infrared", 0, 2] },
@@ -109,10 +133,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -287,6 +311,7 @@ const OPT = (() => {
     // 3b. shutter: light integrated over time (real motion blur from real movement)
     const shutter = C.shutter || 0;
     if (shutter > 0) L = integrate(E, L, shutter, C.flash || 0, t); else accFresh = true;
+    if (C.scan > 0) L = slitScan(E, L, C.scan / Math.max(k, .1), C.scanDir || 0, t); else scanFresh = true;
     // 4. glass scatter: veiling glare (long tails) and the soft-focus halo around a sharp core
     // (the combine happens in the finishing pass below: the wide blurs are cheap, the full-size pass is what costs)
     // diffusion filter (Pro-Mist style): a fine haze in front of the lens throws a wide soft bloom, mostly from bright areas
@@ -675,5 +700,5 @@ const OPT = (() => {
       { uA: yin, uL: lat, uLs: lat ? [lat.w, lat.h] : [1, 1], uPh: phOn ? 1 : 0, uGs: gsPx, uN, uShare: share, uMono: C.mono ? 1 : 0, uEv: Math.pow(2, C.ev || 0), uT,
         uSoft: phOn ? .55 * sc : 0, uGsz: gs, uGa: ga * k, uGm: C.gmid || 0, uGc: C.gcol ?? .5, uGb: C.gblk ?? .35, uGp: C.gsteep || 1, uT2: Math.floor(t * 24) % 997, uFg: FG, uRd: rd, uBd: (C.border || 0) * Math.min(1, k), uPol: C.pol ? 1 : 0 }, target);
   }
-  return { shot: 0, near: null, zoom: 1, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; } };
+  return { shot: 0, near: null, zoom: 1, CURVE, CAMS, CTRL, flat, render, preload, reset() { accFresh = true; scanFresh = true; } };
 })();
