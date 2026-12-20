@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .1, halo: .12, star: ["smudge", .35, 120], psf: "psf_dirty", starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .9, halo: .35, glareOver: 1, star: ["smudge", .35, 120], psf: "psf_dirty", starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .033, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -149,10 +149,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ glareOver: C.glareOver || 0, psfVary: C.psfVary, psfGain: C.psfGain, psfCore: C.psfCore, glareN: C.glareN ?? 2.7, psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ psfVary: f.psfVary, psfGain: f.psfGain, psfCore: f.psfCore, glareN: f.glareN, psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ glareOver: f.glareOver, psfVary: f.psfVary, psfGain: f.psfGain, psfCore: f.psfCore, glareN: f.glareN, psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -372,8 +372,12 @@ const OPT = (() => {
     // (dim areas scatter too, but their haze is lost under the picture itself). Built tiny, added in the colour pass.
     const MS = C.mist > 0 ? { t: E.blur(E.run(`void main(){ vec3 e=texture(uA,vUv).rgb; float l=dot(e,vec3(.3,.59,.11)); o=vec4(e*smoothstep(.35,1.2,l),1.); }`, { uA: L }, "tmp", .25), 38 * sc, null, .25), k: C.mist * k } : null;
     let GL = null;
-    if (C.glare > 0 || C.halo > 0) GL = { g1: E.blur(L, 6 * sc, null, .5), g2: E.blur(L, 24 * sc, null, .25), g3: E.blur(L, 70 * sc, null, .125),
-      h1: E.blur(L, 9 * sc, null, .5), h2: E.blur(L, 26 * sc, null, .25), gl: Math.min(.5, C.glare * k * .22), ha: Math.min(.45, C.halo * k * .5) };
+    // glareOver: only light brighter than white spreads (Spencer et al. 1995 apply glare to I - Imax; game bloom thresholds the
+    // same way). The glow at the share of light a lens scatters is only visible around lights far brighter than the picture's
+    // white: a bulb glows, a lit screen or a white wall at normal exposure barely does
+    const GS = C.glareOver ? E.run(`void main(){ o=vec4(max(texture(uA,vUv).rgb-1.,0.),1.); }`, { uA: L }, "tmp", .5) : L;
+    if (C.glare > 0 || C.halo > 0) GL = { g1: E.blur(GS, 6 * sc, null, .5), g2: E.blur(GS, 24 * sc, null, .25), g3: E.blur(GS, 70 * sc, null, .125),
+      h1: E.blur(GS, 9 * sc, null, .5), h2: E.blur(GS, 26 * sc, null, .25), over: C.glareOver ? 1 : 0, gl: Math.min(.5, C.glare * k * .22), ha: Math.min(.45, C.halo * k * .5) };
     // 5. aperture diffraction, as a real convolution: every pixel's light energy spreads along the spike directions set by the
     //    blade count, falling off like the real pattern (~1/distance) and spreading wider for red than blue. No sprites: a
     //    lamp makes long bright spikes in its own colour, a dim glint short faint ones, a long bright edge a smear of streaks.
@@ -418,16 +422,16 @@ const OPT = (() => {
       const PSF = C.psf ? load(E, C.psf) : null; let PSFSUM = null;
       if (PSF) {
         const GX = E.w >= E.h ? 12 : 7, GY = E.w >= E.h ? 7 : 12;
-        let gridUse = null; const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG; vec4 best=vec4(0); float tot=0.;
-            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)/16./uG; vec3 h=texture(uA,uv).rgb; float l=dot(h,vec3(.3,.59,.11));
-              tot+=l; if(l>best.w) best=vec4(uv,0.,l); }
-            float n=0.; vec2 cen=vec2(0); float wsum=0.; tot=0.; vec2 cs=1./16./uG;
-            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)*cs; vec2 dd=(uv-best.xy)/cs; if(dot(dd,dd)>20.) continue;   // only this lamp: a second lamp in the cell can't pull the star between them
-              float l=dot(texture(uA,uv).rgb,vec3(.3,.59,.11)); tot+=l;
-              float w=max(l-best.w*.5,0.); n+=step(best.w*.5,l); cen+=uv*w; wsum+=w; }
-            if(wsum>0.) best.xy=cen/wsum;   // anchor on the light's centre, not its single brightest pixel (that hops frame to frame: flicker)
-            float r=sqrt(n/256./(uG.x*uG.y)*(uSrc.x/uSrc.y)/3.1416);   // how big the light is (radius, in frame heights): a lamp is a dot, a screen is a slab
-            o=vec4(best.xy,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,r); }`, { uA: H, uG: [GX, GY], uSrc: [E.w * q, E.h * q], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
+        let gridUse = null;
+        // each cell passes on ALL its light, placed at that light's centre, with its spread: no picking of a "best" lamp, no
+        // thresholds. A lamp crossing a cell border splits smoothly between the two cells and both copies sit on the lamp, so
+        // the sum never jumps (this is a coarse convolution: the established way, e.g. FFT bloom, is a full convolution)
+        const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG, cs=1./16./uG; float tot=0.; vec2 m1=vec2(0), m2=vec2(0); vec3 col=vec3(0);
+            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)*cs; float l=dot(texture(uA,uv).rgb,vec3(.3,.59,.11));
+              tot+=l; m1+=uv*l; m2+=uv*uv*l; }
+            vec2 cen=tot>0.?m1/tot:c0+.5/uG, vr=tot>0.?max(m2/tot-cen*cen,0.):vec2(0);
+            float r=1.4*sqrt(vr.x*(uSrc.x/uSrc.y)*(uSrc.x/uSrc.y)+vr.y);   // spread of the cell's light (frame heights): a lamp is a dot, a screen is a slab
+            o=vec4(cen,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,r); }`, { uA: H, uG: [GX, GY], uSrc: [540, 540 * E.h / E.w], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
         // hold: a steady lamp keeps a steady star. Each cell's lamp is compared with last frame's: the same lamp (moved under
         // ~2% of the frame) settles toward the new reading; a different or moved lamp is taken at once
         if (E.rt && !C.noHold) {
@@ -444,9 +448,8 @@ const OPT = (() => {
                 vec4 c=texelFetch(uGr,ivec2(i,j),0); if(c.z<=0.) continue;
                 vec2 d=(vUv-c.xy)*vec2(uAsp,1.)/uExt; if(abs(d.x)>1.||abs(d.y)>1.) continue;
                 float a=((c.x-.5)*.6+(c.y-.5)*.4)*uVary;   // smooth across the glass: a lamp drifting a pixel never spins its rays (a hash of the position did: flicker) d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // a smudge differs across the glass (each lamp crosses its own patch); a filter's engraving is one fixed pattern (uVary 0)
-                vec3 lin=vec3(0); float rr=c.w/uExt;   // an extended light = many points: its PSF is the PSF averaged over its area, so a screen's rays smear into a soft glow and only small lamps keep sharp spikes
-                for(int k=0;k<9;k++){ float an=float(k)*2.39996, rd=rr*sqrt((float(k)+.5)/9.); vec2 dk=d+(k==0?vec2(0):vec2(cos(an),sin(an))*rd);
-                  lin+=pow(vec3(10.),texture(uPsf,dk*.5+.5).rgb*7.-7.); } lin=lin/9.*smoothstep(1.,.55,length(d))*smoothstep(0.,uCore,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
+                float pt=1.-smoothstep(.006,.02,c.w); if(pt<=0.) continue;   // rays only from point-like lights: on a big bright area (a screen, a window) a dirty lens's rays overlap into plain haze, which the glow stage already makes
+                vec3 lin=pow(vec3(10.),texture(uPsf,d*.5+.5).rgb*7.-7.)*pt*smoothstep(1.,.55,length(d))*smoothstep(0.,uCore,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
                 vec3 col=texture(uH,c.xy).rgb; col=col/max(dot(col,vec3(.3,.59,.11)),1e-4);
                 acc+=lin*c.z*col; } }
               o=vec4(acc,1.); }`, { uGr: gridUse || grid, uPsf: PSF.t, uH: H, uG: [GX, GY], uExt: (C.star[2] || 170) / 1080 * 1.6, uAsp: E.w / E.h, uCore: C.psfCore ?? .25, uVary: C.psfVary ?? 1 }, "tmp", q);
@@ -508,16 +511,16 @@ const OPT = (() => {
       GH = { t: ghB, k: C.ghosts * k * .12 };
     }
     // glare, halo, star spikes and lens ghosts were built small; they are added here, inside the next full-size pass
-    const LIGHT = `uniform sampler2D uG1,uG2,uG3,uH1,uH2,uSt,uGh,uMs; uniform float uGl,uHa,uStr,uGk,uMk; uniform vec3 uGw;
+    const LIGHT = `uniform sampler2D uG1,uG2,uG3,uH1,uH2,uSt,uGh,uMs; uniform float uGl,uHa,uStr,uGk,uMk,uGo; uniform vec3 uGw;
       vec3 light(vec2 uv){ vec3 e=texture(uA,uv).rgb;
         if(uGl+uHa>0.){ vec3 gl=texture(uG1,uv).rgb*uGw.x+texture(uG2,uv).rgb*uGw.y+texture(uG3,uv).rgb*uGw.z; vec3 ha=texture(uH1,uv).rgb*.6+texture(uH2,uv).rgb*.4;
-          e=e*(1.-uGl-uHa)+gl*uGl+ha*uHa; }   // energy-conserving: a fraction of every pixel's light lands in the tail / halo
+          if(uGo>.5){ vec3 ov=max(e-1.,0.); e=e-ov*(uGl+uHa)+gl*uGl+ha*uHa; } else e=e*(1.-uGl-uHa)+gl*uGl+ha*uHa; }   // energy-conserving: a fraction of every pixel's light lands in the tail / halo
         if(uStr>0.) e+=texture(uSt,uv).rgb*uStr; if(uGk>0.) e+=texture(uGh,uv).rgb*uGk; if(uMk>0.) e=e*(1.-uMk*.15)+texture(uMs,uv).rgb*uMk; return e; }`;
     // glare spread: a power law 1/theta^n built from three blurs (6, 24, 70 px). A Gaussian of width s stands for the
     // distances around s, so its weight is s^(2-n). Measured camera glare (Talvala et al. 2007) has a central lobe that
     // "falls off rapidly" and a very dim scene-wide wash: n ~ 2.7 (the old fixed .5/.3/.2 made a milky fog everywhere)
     const gn = C.glareN ?? 2.7, gw = [6, 24, 70].map(s => Math.pow(s, 2 - gn)), gws = gw[0] + gw[1] + gw[2];
-    const lightU = { uGw: gw.map(v => v / gws), uG1: GL && GL.g1, uG2: GL && GL.g2, uG3: GL && GL.g3, uH1: GL && GL.h1, uH2: GL && GL.h2, uGl: GL ? GL.gl : 0, uHa: GL ? GL.ha : 0,
+    const lightU = { uGw: gw.map(v => v / gws), uG1: GL && GL.g1, uG2: GL && GL.g2, uG3: GL && GL.g3, uH1: GL && GL.h1, uH2: GL && GL.h2, uGo: GL ? GL.over : 0, uGl: GL ? GL.gl : 0, uHa: GL ? GL.ha : 0,
       uSt: ST && ST.t, uStr: ST ? ST.k : 0, uGh: GH && GH.t, uGk: GH ? GH.k : 0, uMs: MS && MS.t, uMk: MS ? MS.k : 0 };
     for (const n in lightU) if (lightU[n] === null || lightU[n] === false) lightU[n] = null;
     const addLight = () => (GL || ST || GH || MS) ? E.run(LIGHT + `void main(){ o=vec4(light(vUv),1.); }`, { uA: L, ...lightU }) : L;
