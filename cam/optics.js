@@ -9,7 +9,7 @@ const OPT = (() => {
   const CAMS = {
     "Disposable": { lens: { ca: 1.2, dist: 1, soft: 1.2, vig: 1.1 }, hdr: 14, glare: .25, halo: 0, star: null, sensor: "film", lut: "ref_disposable", grain: [1, 0.069], gmid: 1, gcol: .3, photons: 60, share: 0.75, leak: .25 },
     "Infrared film": { lens: { ca: .4, dist: .4, soft: .4, vig: .5 }, hdr: 20, glare: .2, halo: .15, star: null, sensor: "infrared", veg: 1, grain: [1, 0], photons: 90, share: .8 },
-    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .92, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 8, glare: .12, halo: .05, star: ["star6", 2.2, 140], sensor: "analog", range: .3, grain: [1, 0], photons: 0, share: .8 },
+    "Analog goggles": { wide: 1, lut: "ref_c03", fish: .92, lens: { ca: .6, dist: 0, soft: .15, vig: .2 }, hdr: 8, glare: .12, halo: .05, star: ["star6", 2.2, 140], sensor: "analog", range: .2, grain: [1, 0], photons: 0, share: .8 },
     "2004 CCD": { lens: { ca: .8, dist: .6, soft: .6, vig: .5 }, hdr: 30, glare: 0, halo: 0, star: null, sensor: "ccd", grain: [.45, 0], photons: 60, share: 0.25, smear: 1 },
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0.1], gmid: 1, gcol: 0.15, photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0.117], gmid: 1, gcol: .3, photons: 70, share: 0.8 },
@@ -552,13 +552,17 @@ const OPT = (() => {
           float gk=uAnG>=0.?uAnG:clamp((.16/(ym+.004)-1.)/4.,0.,1.); uAg=1.+gk*.3;                           // gain above unity, 0..1
           vec2 uv=vUv; vec3 c=px(uv);
           vec2 d1=vec2(3./uFmN.x,0.), d2=vec2(0.,1./uFmN.y); vec3 nb=(px(uv+d1)+px(uv-d1)+px(uv+d2)+px(uv-d2))*.25;
-          c=c+(c-nb)*1.7;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
+          c=c+(c-nb)*3.4;                                                                 // the C03's hard sharpening (outlines ~1-2 DVR pixels)
           if(uFmHasLut>.5){ c=lut(clamp(c,0.,1.)); float m=dot(c,vec3(.299,.587,.114)); c=m+(c-m)/1.5; }   // camera colour; /1.5: the decoder's colour gain gives it back
           c=min(c*1.06,1.);                                                               // white level: bright skies and lamps clip
           float Y=dot(c,vec3(.299,.587,.114)); vec2 uvc=vec2(.493*(c.b-Y),.877*(c.r-Y));
-          Y=mix(Y,.3+(Y-.4)*.42,gk); uvc*=mix(1.,.52,gk); uvc+=vec2(-.012,.01)*gk;   // fitted to the C03's night DVR: WDR squeezes the whole frame into a narrow, lifted band (5-95% of pixels: 44-121 of 255), washed olive colour   // the noise floor of a gained-up CCD-style sensor: brown-green blacks                                                // AGC: lifted blacks, flatter tones
+          Y=mix(Y,.3+(Y-.4)*.42,gk); uvc*=mix(1.,.52,gk); uvc+=vec2(-.012,.01)*gk;
+          // tone and colour fitted to 378 scene frames of his own C03 DVR clips (vids for isaac, 55 clips): deep shadows
+          // (5% of pixels below 54/255, median 126, 95% below 212) and stronger colour than the night-only fit gave
+          { float a=clamp(Y,0.,1.); Y = a<.408 ? a*.52 : a<.588 ? .212+(a-.408)*1.567 : a<.867 ? .494+(a-.588)*1.208 : .831+(a-.867)*1.12; }
+          uvc=uvc*1.32+vec2(-.003,-.004);                                                   // slight green cast of his C03 (green above red+blue)   // fitted to the C03's night DVR: WDR squeezes the whole frame into a narrow, lifted band (5-95% of pixels: 44-121 of 255), washed olive colour   // the noise floor of a gained-up CCD-style sensor: brown-green blacks                                                // AGC: lifted blacks, flatter tones
           vec2 cell=vec2(floor(gl_FragCoord.x/2.),gl_FragCoord.y)+uAnT*vec2(17.,29.);
-          Y+=(nh(gl_FragCoord.xy+uAnT*13.)-.5)*(.012+.035*gk);                              // sensor noise grows with the gain
+          Y+=(nh(gl_FragCoord.xy+uAnT*13.)-.5)*(.006+.035*gk);                              // sensor noise grows with the gain
           uvc+=(vec2(nh(cell),nh(cell+71.))-.5)*.07*gk;                                    // colour noise: the camera's weak chroma at high gain
           o=vec4(Y,uvc,1.); }`,
         { uA: L, uAvg: avg, uAnT: Math.floor(t * 30) % 512, uAnG: OPT.sceneEV == null ? -1 : Math.min(1, Math.max(0, (8 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
