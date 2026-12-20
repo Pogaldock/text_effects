@@ -281,3 +281,4 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Narrow source = fake fisheye: wide lens looks must run on the ultra-wide (.6x), bending a 1x picture adds no view.
 - His C03 frames: runner job analog-frames on C:\Users\Symbioze\Desktop\vids for isaac (55 clips, 2 fps); artifact from run 50515437861.
 - Strength < 100% faded the plain camera picture under the processed one; for looks that bend geometry (fish/circ/dist) that is a double image. Bending looks now scale their own stages instead. Bisect a phone-only bug by reverting to the last known-good state first, not by guessing one change at a time.
+- Cam page caching: GitHub Pages caches 10 min and the app can resume an old page. Run tools/bump_cam.sh before every cam commit (stamps ?v= on every local script).
