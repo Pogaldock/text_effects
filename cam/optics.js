@@ -116,6 +116,35 @@ const OPT = (() => {
     return E.run(`uniform sampler2D uS; uniform float uF; void main(){ o=vec4(texture(uS,vUv).rgb*(1.-uF*.5)+texture(uA,vUv).rgb*uF,1.); }`, { uA: L, uS: mean, uF: flash });
   }
 
+  // Motion-JPEG recording (his PICT digicam files and the goggles' DVR files are both MJPEG): input = brightness + colour
+  // (Y, Cb+.5, Cr+.5) on the recorder's own pixel grid. Colour is kept at 1/sx x 1/sy of the pixels, then every 8x8 block
+  // goes through the DCT, is quantised with the standard JPEG tables (Annex K) times a scale (fixed, or from the frame's
+  // detail like a rate control: det = |laplacian| map at 1/4 size), and is decoded back. Separable 8-tap passes: cheap.
+  const JDCT = `uniform float uCol,uInv; const float PI16=.19634954;   // pi/16
+      float al(int k){ return k==0?.35355339:.5; }
+      void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int k=uCol>.5?p.y%8:p.x%8; ivec2 b=uCol>.5?ivec2(p.x,p.y-k):ivec2(p.x-k,p.y), st=uCol>.5?ivec2(0,1):ivec2(1,0);
+        vec3 acc=vec3(0); for(int n=0;n<8;n++){ vec3 v=texelFetch(uA,b+st*n,0).rgb-(uInv<.5&&uCol<.5?vec3(.5):vec3(0));   // level shift once, before the first (row) pass
+          acc+= uInv>.5 ? al(n)*v*cos(float(2*k+1)*float(n)*PI16) : v*cos(float(2*n+1)*float(k)*PI16); }
+        o=vec4(uInv>.5?acc+(uCol>.5?vec3(0):vec3(.5)):acc*al(k),1.); }`;
+  const JQL = [16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99];
+  const JQC = [17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99].concat(Array(32).fill(99));
+  const JQUANT = Q => `const float QT[64]=float[64](${Q.map(v => v.toFixed(1)).join(",")}); uniform sampler2D uDet; uniform float uFix;
+      void main(){ ivec2 p=ivec2(gl_FragCoord.xy); float sc=uFix;
+        if(sc<=0.){ float d=0.; for(int j=0;j<4;j++) for(int i=0;i<4;i++) d+=texture(uDet,(vec2(i,j)+.5)/4.).r; d/=16.; sc=clamp(.5+max(d-10.,0.)*.25,.25,2.); }   // his PICT rate control (fit on 760 frames)
+        float q=max(1.,floor(QT[(p.y%8)*8+p.x%8]*sc+.5))/255.;
+        o=vec4(floor(texelFetch(uA,p,0).rgb/q+.5)*q,1.); }`;
+  function mjpeg(E, ycc, W0, H0, sub, det, fix) {
+    const cw = W0 / sub[0], ch = H0 / sub[1];
+    const chr = E.run(`uniform vec2 uSub; void main(){ ivec2 p=ivec2(gl_FragCoord.xy)*ivec2(uSub); vec2 c=vec2(0); for(int j=0;j<2;j++) for(int i=0;i<2;i++) if(float(i)<uSub.x&&float(j)<uSub.y) c+=texelFetch(uA,p+ivec2(i,j),0).gb;
+        o=vec4(.5,c/(uSub.x*uSub.y),1.); }`, { uA: ycc, uSub: sub }, "tmp", [cw, ch]);
+    const run = (src, dims, Q) => {
+      let a = E.run(JDCT, { uA: src, uCol: 0, uInv: 0 }, "tmp", dims); a = E.run(JDCT, { uA: a, uCol: 1, uInv: 0 }, "tmp", dims);
+      a = E.run(JQUANT(Q), { uA: a, uDet: det, uFix: fix }, "tmp", dims);
+      a = E.run(JDCT, { uA: a, uCol: 1, uInv: 1 }, "tmp", dims); return E.run(JDCT, { uA: a, uCol: 0, uInv: 1 }, "tmp", dims); };
+    const yj = run(ycc, [W0, H0], JQL), cj = run(chr, [cw, ch], JQC);
+    return E.run(`uniform sampler2D uChr; void main(){ float Y=texelFetch(uA,ivec2(gl_FragCoord.xy),0).r; vec2 c=texture(uChr,vUv).gb-.5;
+        o=vec4(clamp(vec3(Y+1.402*c.y, Y-.344*c.x-.714*c.y, Y+1.772*c.x),0.,1.),1.); }`, { uA: yj, uChr: cj }, "tmp", [W0, H0]);
+  }
   function load(E, name) {
     if (tex[name] !== undefined) return tex[name];
     if (E.imageTex) return tex[name] = { t: E.imageTex("optics/" + name + ".png"), w: 1024, h: 32 };   // the app loads it natively
@@ -648,7 +677,7 @@ const OPT = (() => {
           uvc=uvc*1.32+vec2(-.003,-.004);                                                   // slight green cast of his C03 (green above red+blue)   // fitted to the C03's night DVR: WDR squeezes the whole frame into a narrow, lifted band (5-95% of pixels: 44-121 of 255), washed olive colour   // the noise floor of a gained-up CCD-style sensor: brown-green blacks                                                // AGC: lifted blacks, flatter tones
           vec2 cell=vec2(floor(gl_FragCoord.x/2.),gl_FragCoord.y)+uAnT*vec2(17.,29.);
           Y+=(nh(gl_FragCoord.xy+uAnT*13.)-.5)*(.006+.035*gk);                              // sensor noise grows with the gain
-          uvc+=(vec2(nh(cell),nh(cell+71.))-.5)*.07*gk;                                    // colour noise: the camera's weak chroma at high gain
+          uvc+=(vec2(nh(cell),nh(cell+71.))-.5)*.035*gk;                                    // colour noise: the camera's weak chroma at high gain
           o=vec4(Y,uvc,1.); }`,
         { uA: L, uAvg: avg, uAnT: Math.floor(t * 30) % 512, uAnG: OPT.sceneEV == null ? -1 : Math.min(1, Math.max(0, (8 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
       // 2. the camera's composite encoder (brightness notched at the colour carrier, so fine detail is not read as colour),
@@ -684,13 +713,20 @@ const OPT = (() => {
             C+=d*vec2(sin(w),cos(w))*hc; wc+=hc; }
           Y=Y/wy+Dl/wl; C=C/wc*2.*uFmCg*uFmKill;
           vec3 rgb=vec3(Y+C.y/.877, Y-.299/.587*C.y/.877-.114/.587*C.x/.493, Y+C.x/.493);
-          o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: link, uFmN: [NS, NL], uFmF: rf.frame, uFmKill: lk, uFmCg: 1.5, uFmYc: C.yc ?? .46 }, "tmp", [NS, NL]);
+          o=vec4(clamp(rgb,0.,1.),1.); }`, { uA: link, uFmN: [NS, NL], uFmF: rf.frame, uFmKill: lk, uFmCg: 1.5, uFmYc: C.yc ?? .78 }, "tmp", [NS, NL]);
       // the goggles' DVR stores one field and blends neighbouring lines when it stretches it to the frame (measured: noise holds over ~2 lines)
       y = E.run(`void main(){ vec2 d=vec2(0,1./uRes.y); o=vec4(texture(uA,vUv-d).rgb*.12+texture(uA,vUv).rgb*.76+texture(uA,vUv+d).rgb*.12,1.); }`, { uA: y }, "tmp", [NS, NL]);
       if (rf.lost > 0) y = E.run(`uniform float uFmLost,uFmF; float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
           void main(){ vec3 c=texture(uA,vUv).rgb; float ln=floor(vUv.y*uRes.y); float L=2.+10.*hs(vec3(ln,uFmF,29.));
             float sn=smoothstep(.35,.65,hs(vec3(floor(vUv.x*uRes.x/L),ln,uFmF+23.))); o=vec4(mix(c,vec3(sn*.85)+dot(c,vec3(.3,.59,.11))*.3,uFmLost),1.); }`,
           { uA: y, uFmLost: rf.lost, uFmF: rf.frame }, "tmp", [NS, NL]);
+      // the goggles' DVR: Motion-JPEG 640x480 (the field line-doubled), colour 4:2:2, standard tables x2 in almost every
+      // frame (read from his VIDE00xx.AVI files: 2.0 in 2,600 of 2,900 sampled frames). Portrait: a crop of that frame.
+      if (C.dvr !== 0) { const r16 = v => Math.max(16, Math.round(v / 16) * 16), asp2 = E.w / E.h;
+        const W1 = r16(asp2 < 4 / 3 ? 640 * asp2 / (4 / 3) : 640), H1 = r16(asp2 < 4 / 3 ? 480 : 480 * (4 / 3) / asp2);
+        // each field line written twice (line doubling, as the DVR does)
+        const yc = E.run(`uniform float uNL; void main(){ vec3 c=texture(uA,vec2(vUv.x,(floor(vUv.y*uNL)+.5)/uNL)).rgb; float Y=dot(c,vec3(.299,.587,.114)); o=vec4(Y,.564*(c.b-Y)+.5,.713*(c.r-Y)+.5,1.); }`, { uA: y, uNL: NL }, "tmp", [W1, H1]);
+        y = mjpeg(E, yc, W1, H1, [2, 1], null, C.dvrQ ?? 2); }
     } else if (C.sensor === "ccd") {
       // CCD: overexposed charge spills along its whole column while the sensor is read out
       const col = E.run(`void main(){ float s=0.; for(int i=0;i<48;i++){ vec3 c=texture(uA,vec2(vUv.x,(float(i)+.5)/48.)).rgb; s+=max(dot(c,vec3(.3,.59,.11))-5.,0.); } o=vec4(s/48.,0,0,1); }`, { uA: L }, "tmp", .25);
@@ -734,34 +770,11 @@ const OPT = (() => {
           vec3 b=(texelFetch(uA,clamp(p+ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p+ivec2(0,1),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(0,1),ivec2(0),m),0).rgb)*.25;
           vec3 c=a+(a-b)*(uSh); float Y=dot(c,vec3(.299,.587,.114)); vec2 cc=vec2(.564*(c.b-Y),.713*(c.r-Y))*mix(1.,uCd,uGain);   // his PICT: saturation 51 by day, 41 at night (fitted)
           o=vec4(Y,cc+.5,1.); }`, { uA: raw, uGain: gain, uSh: C.sharpen ?? 1.4, uCd: C.nightColour ?? .6 }, "tmp", [W0, H0]);
-      // 3. colour kept at a quarter of the pixels (4:2:0, as in his files)
-      const chr = E.run(`void main(){ ivec2 p=ivec2(gl_FragCoord.xy)*2; vec2 c=(texelFetch(uA,p,0).gb+texelFetch(uA,p+ivec2(1,0),0).gb+texelFetch(uA,p+ivec2(0,1),0).gb+texelFetch(uA,p+ivec2(1,1),0).gb)*.25;
-          o=vec4(.5,c,1.); }`, { uA: ycc }, "tmp", [W0 / 2, H0 / 2]);
       // 4. how busy the frame is (decides the compression, as the camera's rate control did)
       const det = E.run(`void main(){ vec2 d=1./uRes; float c=texture(uA,vUv).r; float l=4.*c-texture(uA,vUv+vec2(d.x,0)).r-texture(uA,vUv-vec2(d.x,0)).r-texture(uA,vUv+vec2(0,d.y)).r-texture(uA,vUv-vec2(0,d.y)).r;
           o=vec4(abs(l)*255.,0,0,1); }`, { uA: ycc }, "tmp", [W0 / 4, H0 / 4]);
-      // 5. JPEG: 8x8 blocks -> DCT (rows, then columns) -> quantise with the standard tables x the frame's scale -> inverse DCT
-      const DCT = `uniform float uCol,uInv; const float PI16=.19634954;   // pi/16
-          float al(int k){ return k==0?.35355339:.5; }
-          void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int k=uCol>.5?p.y%8:p.x%8; ivec2 b=uCol>.5?ivec2(p.x,p.y-k):ivec2(p.x-k,p.y), st=uCol>.5?ivec2(0,1):ivec2(1,0);
-            vec3 acc=vec3(0); for(int n=0;n<8;n++){ vec3 v=texelFetch(uA,b+st*n,0).rgb-(uInv<.5&&uCol<.5?vec3(.5):vec3(0));   // level shift once, before the first (row) pass
-              acc+= uInv>.5 ? al(n)*v*cos(float(2*k+1)*float(n)*PI16) : v*cos(float(2*n+1)*float(k)*PI16); }
-            o=vec4(uInv>.5?acc+(uCol>.5?vec3(0):vec3(.5)):acc*al(k),1.); }`;
-      const QL = [16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99];
-      const QC = [17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99].concat(Array(32).fill(99));
-      const QUANT = Q => `const float QT[64]=float[64](${Q.map(v => v.toFixed(1)).join(",")}); uniform sampler2D uDet; uniform float uFix;
-          void main(){ ivec2 p=ivec2(gl_FragCoord.xy); float d=0.; for(int j=0;j<4;j++) for(int i=0;i<4;i++) d+=texture(uDet,(vec2(i,j)+.5)/4.).r; d/=16.;
-            float sc=uFix>0.?uFix:clamp(.5+max(d-10.,0.)*.25,.25,2.); float q=max(1.,floor(QT[(p.y%8)*8+p.x%8]*sc+.5))/255.;
-            o=vec4(floor(texelFetch(uA,p,0).rgb/q+.5)*q,1.); }`;
-      const jpeg = (src, dims, Q) => {
-        let a = E.run(DCT, { uA: src, uCol: 0, uInv: 0 }, "tmp", dims); a = E.run(DCT, { uA: a, uCol: 1, uInv: 0 }, "tmp", dims);
-        a = E.run(QUANT(Q), { uA: a, uDet: det, uFix: C.jpegFix || 0 }, "tmp", dims);
-        a = E.run(DCT, { uA: a, uCol: 1, uInv: 1 }, "tmp", dims); return E.run(DCT, { uA: a, uCol: 0, uInv: 1 }, "tmp", dims); };
-      // the DCT works on values around 0: brightness is shifted by .5 inside; colour is already centred on .5
-      const yj = jpeg(ycc, [W0, H0], QL), cj = jpeg(chr, [W0 / 2, H0 / 2], QC);
-      // 6. decode: colour upsampled from its quarter grid, back to RGB
-      y = E.run(`uniform sampler2D uChr; void main(){ float Y=texelFetch(uA,ivec2(gl_FragCoord.xy),0).r; vec2 c=texture(uChr,vUv).gb-.5;
-          o=vec4(clamp(vec3(Y+1.402*c.y, Y-.344*c.x-.714*c.y, Y+1.772*c.x),0.,1.),1.); }`, { uA: yj, uChr: cj }, "tmp", [W0, H0]);
+      // 5. Motion-JPEG as in his files: colour 4:2:0, 8x8 DCT, standard tables x the rate-control scale, decode
+      y = mjpeg(E, ycc, W0, H0, [2, 2], det, C.jpegFix || 0);
     } else if (C.sensor === "cctv") {
       // security camera in night mode: the IR-cut filter flips out and a ring of 850 nm LEDs around the lens lights the scene.
       // That light falls off with the square of distance (near things glare, the back of the room is black); skin, fabric and
