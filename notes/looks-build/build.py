@@ -42,6 +42,7 @@ for n in ["Photon hand","Photon ghost","Disposable","35mm point & shoot","Faded 
 # References dominated by one subject colour (green foliage, pink flowers, green smoke) would tint every photo with that
 # subject: for those, keep the tone and saturation, take only a little of the colour shift.
 SHIFT = {"Photon hand": .25, "Night flash": .3, "Star filter": .15, "Lens ghosts": .15, "Sun glints": .2, "Soft focus dream": .2, "Night haze": .2, "Shallow focus": .3, "Dusty film": .3, "Sunlit film": .5, "Blossom haze": .6, "Night 800T": .6}
+names['Lomo fisheye']='ref_lomo_fisheye'; SHIFT['Lomo fisheye']=.5
 names['Analog C03']='ref_c03'   # measured from 516 clean C03 DVR frames: full tone, a little of the colour shift
 TONE={'Analog C03':1.0}; SATMAX={}; SHIFT['Analog C03']=.4
 for k,v in names.items():

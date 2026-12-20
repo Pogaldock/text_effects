@@ -56,7 +56,7 @@ const OPT = (() => {
     // solarised print (from the X-ray / negative-glow picks): the Sabattier effect, a darkroom process
     "Solarized": { lens: { ca: .3, dist: .3, soft: .3, vig: .3 }, hdr: 20, glare: .1, halo: .15, star: null, sensor: "sabattier", reflash: 1, grain: [1.2, .06], gmid: 1, photons: 0, share: .8, mono: true },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
-    "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_disposable", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
+    "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
