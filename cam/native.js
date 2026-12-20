@@ -14,6 +14,8 @@ const NATIVE = window.symbioze ? (() => {
     if (m.type === "caps") { N.caps = m; N.cw = m.camW; N.ch = m.camH; N.ready = true; }
     if (m.type === "stats") N.stats = m;
     if (m.type === "expo") N.expo = m;
+    if (m.type === "probe") N.probe = { k: m.k, w: m.w, h: m.h, t: Date.now() };   // dark probe frame (16x shorter exposure) is on the GPU as texture "probe"
+    if (m.type === "probeCaps") N.probeCaps = m;
     if (m.type === "depthGrid") { N.depth = m; N.depthStatus = m.status; }   // live depth from the app (32x32 grid for tap-to-focus)
     if (m.type === "depth") N.depthStatus = m.status;
     if (m.type === "lookError") { N.lookErr = m.error; N.lookErrT = Date.now(); }   // a look failed in the app: it showed the plain camera instead
@@ -102,7 +104,7 @@ function nativeTrack(facing) {
       for (const k of ["zoom", "exposureCompensation", "exposureMode", "focusMode", "torch", "processing", "pointsOfInterest"]) if (a[k] !== undefined) st[k] = a[k];
       const m = { type: "cam", facing, zoom: st.zoom, ev: st.exposureCompensation, torch: st.torch, aeLock: st.exposureMode === "manual",
         focus: a.pointsOfInterest ? { x: a.pointsOfInterest[0].x, y: a.pointsOfInterest[0].y } : (a.focusMode === "continuous" ? "auto" : undefined),
-        processing: st.processing, fps: S.fps };
+        processing: st.processing, fps: S.fps, probe: true };
       NATIVE.send(m); return Promise.resolve(); },
     stop() {}
   };

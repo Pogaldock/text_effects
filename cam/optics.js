@@ -68,6 +68,9 @@ const OPT = (() => {
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
+  // dark probe frame from the app (texture "probe"); in the browser or for an imported video there is none, so the rules stay
+  const probeU = () => { const p = typeof NATIVE !== "undefined" && NATIVE && NATIVE.probe; let imp = false; try { imp = importing; } catch (e) {} const on = !!(p && Date.now() - p.t < 1500 && !imp);
+    return { uPr: on ? { k: "probe" } : null, uPk: on ? p.k : 1, uHasPr: on ? 1 : 0 }; };
   // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
   // the sensor integrating light while the shutter is open: a real box shutter, the average of every frame that arrived
   // during the open time (up to 12 kept frames), so movement smears evenly like a long exposure, not a fading comet trail
@@ -280,7 +283,7 @@ const OPT = (() => {
     //   only a little past it: clip mask -> how much of the neighbourhood is clipped -> energy given back by how small the spot is.
     const soft = C.lens.soft * k, cm = E.run(`void main(){ vec3 s=texture(uA,vUv).rgb; o=vec4(vec3(smoothstep(.97,.995,max(s.r,max(s.g,s.b)))),1.); }`, { uA: src }, "tmp", .25);
     const area = E.blur(cm, 14 * sc, null, .25), b2 = soft > 0 ? E.blur(src, 4 * soft * sc, null, .5) : src;
-    let L = E.run(`uniform sampler2D uB2,uAr,uCv; uniform float uCA,uDist,uVig,uK,uR1,uHdr,uGain,uSc,uHa;
+    let L = E.run(`uniform sampler2D uB2,uAr,uCv; uniform float uCA,uDist,uVig,uK,uR1,uHdr,uGain,uSc,uHa,uPk,uHasPr; uniform sampler2D uPr;
         float cv(float v){ float f=clamp(v,0.,1.)*255.; int i=int(f); float a=texelFetch(uCv,ivec2(i,0),0).r, b=texelFetch(uCv,ivec2(min(i+1,255),0),0).r; return mix(a,b,fract(f)); }
         uniform float uFish,uFov,uCirc,uLam;
         // fisheye (uFish = angle at the frame edge, radians; uFov = tan of the phone's own half-angle at this zoom): the output
@@ -312,9 +315,12 @@ const OPT = (() => {
           // channel, its white text is 1-2 px strokes: neither gets the big boost (video test 6: stars on his monitor in five looks)
           float halo=0.; if(cl>0.){ halo=1.; vec2 px=1./uRes; for(int i=0;i<4;i++){ vec2 d=vec2(i<2?1.:-1.,(i==0||i==2)?1.:-1.)*px; vec3 q=lensAt(vUv+d); halo=min(halo,smoothstep(.84,.92,dot(q,vec3(.299,.587,.114)))); }
             halo*=smoothstep(.86,.93,dot(lensAt(vUv),vec3(.299,.587,.114))); }
-          o=vec4(l*(1.+cl*(uHdr*small*small*small*halo+.3)),1.); }`,
+          float boost=uHdr*small*small*small*halo;
+          if(uHasPr>.5){ float pr=0.; vec2 pp=vec2(vUv.x,1.-vUv.y), pd=1./vec2(textureSize(uPr,0)); for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) pr=max(pr,texture(uPr,pp+vec2(i,j)*pd).r);
+            boost=max(pow(pr,2.2)*uPk-1.,0.); }   // measured, not guessed: the dark probe frame (16x shorter) says how far past white this spot really is (a screen ~0, a lamp tens)
+          o=vec4(l*(1.+cl*(boost+.3)),1.); }`,
       { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
-        uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1, uSc: sc, uHa: C.hdrArea ?? .3,
+        uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1, uSc: sc, uHa: C.hdrArea ?? .3, ...probeU(),
         uFish: C.fish ? fishEdge(C.fish, E) : 0, uLam: fishLam(), uCirc: C.circ || 0, uFov: .8 / (OPT.zoom || 1) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
     // 3c. something between the scene and the lens, or around the scene:
     //  - textured glass (hammered / reeded / frosted): each point of the picture is seen through a bump of the glass, so the
