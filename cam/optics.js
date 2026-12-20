@@ -703,7 +703,7 @@ const OPT = (() => {
         { uA: L, uAvg: avg, uAnT: Math.floor(t * 30) % 512, uAnG: OPT.sceneEV == null ? -1 : Math.min(1, Math.max(0, (8 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX, uAeT: C.aeTarget ?? .5, uAeK: C.aeK ?? .9, uWb: C.awb ?? .6, uFmN: [NS, NL], uLut: c03 ? c03.t : null, uFmHasLut: c03 ? 1 : 0 }, "tmp", [NS, NL]);
       // 2. the camera's composite encoder (brightness notched at the colour carrier, so fine detail is not read as colour),
       //    the FM link, receiver noise, the demodulator
-      const link = E.run(`uniform float uFmVar,uFmF,uFmJit,uBl; uniform vec2 uFmN;
+      let link = E.run(`uniform float uFmVar,uFmF,uFmJit,uBl; uniform vec2 uFmN;
         float hs(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
         vec2 g2(float n,float l){ float a=max(hs(vec3(n,l,uFmF)),1e-6), b=hs(vec3(n,l,uFmF+5.)); return sqrt(-2.*log(a))*vec2(cos(6.2832*b),sin(6.2832*b)); }
         vec2 vn(float n,float l){ return g2(n,l)*sqrt(uFmVar*.5); }     // receiver noise, flat across the IF band (matched to the footage)
@@ -718,8 +718,15 @@ const OPT = (() => {
           float dphi=k*(comp(nn,l)*2.-1.);
           vec2 z1=vec2(1,0)+vn(n,l), z0=vec2(1,0)+vn(n-1.,l);
           vec2 pr=vec2(z1.x*z0.x+z1.y*z0.y, z1.y*z0.x-z1.x*z0.y);                      // z[n] * conj(z[n-1])
-          float vid=((dphi+atan(pr.y,pr.x))/k+1.)*.5;
-          o=vec4(vid,0,0,1); }`, { uA: cam, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2, uBl: BL }, "tmp", [NS, NL]);
+          float vid=((dphi+atan(pr.y,pr.x))/k+1.)*.5, clean=(dphi/k+1.)*.5;
+          o=vec4(vid,clean,0,1); }`, { uA: cam, uFmVar: (28.6 / 16.5) / cnr, uFmF: rf.frame, uFmN: [NS, NL], uFmJit: rf.jit * 2, uBl: BL }, "tmp", [NS, NL]);
+      // pre-emphasis in the camera/VTX + de-emphasis in the goggles (BetaFPV's block diagrams: camera -> pre-emphasis -> RTC6705).
+      // The two cancel for the picture; the noise picked up on the way only meets the de-emphasis, which cuts its high
+      // frequencies (FM noise rises with frequency), so far less noise lands in the colour band and fine grain.
+      // noise' = lowpass(noise) + r * (noise - lowpass(noise)); lowpass ~1.5 MHz (sigma 2 samples at 22.9 MS/s); r = C.deemph
+      if (C.deemph !== 0) link = E.run(`uniform float uR; void main(){ float dx=1./uRes.x; float lp=0., w=0.;
+          for(int i=-6;i<=6;i++){ float fi=float(i), g=exp(-.5*fi*fi/4.); vec2 t=texture(uA,vUv+vec2(fi*dx,0.)).rg; lp+=g*(t.r-t.g); w+=g; }
+          vec2 c=texture(uA,vUv).rg; float n=c.r-c.g; lp/=w; o=vec4(c.g+lp+uR*(n-lp),0,0,1); }`, { uA: link, uR: C.deemph ?? .2 }, "tmp", [NS, NL]);
       y = E.run(`uniform vec2 uFmN; uniform float uFmF,uFmKill,uFmCg,uFmYc;
         void main(){ float l=floor(vUv.y*uFmN.y), n0=floor(vUv.x*uFmN.x); float dx=1./uFmN.x;
           float Y=0., wy=0.; vec2 C=vec2(0); float wc=0.;
