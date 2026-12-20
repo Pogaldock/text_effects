@@ -240,8 +240,11 @@ const OPT = (() => {
   // the C03's bend, scaled to how much of its picture the phone is showing: on the ultra-wide (zoom .6) the full measured
   // bend (division model, lambda -.33 at the corner); zoomed in, or on the selfie camera (about the main camera's angle),
   // the phone sees the middle of the fisheye picture, which is nearly straight: lambda falls with the square of the zoom
-  function fishLam() { const z = Math.max(1, (OPT.zoom || 1) / .6 * (OPT.facing === "user" ? 1.1 : 1)); return -.33 / (z * z); }
-  function fishEdge(fish, E) { const rc = Math.hypot(1, E.h / E.w), tf = .8 / (OPT.zoom || 1); return Math.min(fish, Math.atan(rc * tf) / rc); }
+  // fisheye looks bend whatever the phone shows as if it were the ultra-wide view: zooming gives a fisheye of the zoomed
+  // view (his choice), not a fading bend with stretched edges (the bend used to follow the phone's real, narrower field of view)
+  const FISHZ = () => Math.max(.6, Math.min(1, OPT.facing === "user" ? .66 : .6));
+  function fishLam() { const z = Math.max(1, FISHZ() / .6 * (OPT.facing === "user" ? 1.1 : 1)); return -.33 / (z * z); }
+  function fishEdge(fish, E) { const rc = Math.hypot(1, E.h / E.w), tf = .8 / FISHZ(); return Math.min(fish, Math.atan(rc * tf) / rc); }
   function curveInv(E) { if (invTex) return invTex; if (E.dataTex) return invTex = E.dataTex("curveInv", 1024, 1, INV); const gl = E.gl; invTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, invTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1024, 1, 0, gl.RED, gl.FLOAT, INV); E.params(gl.TEXTURE_2D, false); return invTex; }
   const ENC = `uniform sampler2D uInv; uniform float uCmax;
@@ -321,7 +324,7 @@ const OPT = (() => {
           o=vec4(l*(1.+cl*(boost+.3)),1.); }`,
       { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
         uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1, uSc: sc, uHa: C.hdrArea ?? .3, ...probeU(),
-        uFish: C.fish ? fishEdge(C.fish, E) : 0, uLam: fishLam(), uCirc: C.circ || 0, uFov: .8 / (OPT.zoom || 1) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
+        uFish: C.fish ? fishEdge(C.fish, E) : 0, uLam: fishLam(), uCirc: C.circ || 0, uFov: .8 / (C.circ || C.fish ? FISHZ() : (OPT.zoom || 1)) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
     // 3c. something between the scene and the lens, or around the scene:
     //  - textured glass (hammered / reeded / frosted): each point of the picture is seen through a bump of the glass, so the
     //    ray is bent by the local slope of the surface (refraction, n~1.5). Done as a displacement by the slope of a smooth
