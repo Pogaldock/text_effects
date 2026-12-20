@@ -62,6 +62,9 @@ const OPT = (() => {
     // Game Boy Camera (from the dither / pixel-art picks): 128 px, edge-enhancing sensor, 4 dithered shades
     "Game Boy Camera": { lens: { ca: 0, dist: .2, soft: 0, vig: 0 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "gbcam", pal: 0, grain: [1, 0], photons: 0, share: .8 },
     "Game Boy Printer": { lens: { ca: 0, dist: .2, soft: 0, vig: 0 }, hdr: 0, glare: 0, halo: 0, star: null, sensor: "gbcam", pal: 1, grain: [1, 0], photons: 0, share: .8 },
+    // night vision (from the CCTV / night-vision picks): image intensifier tube
+    "Night vision": { lens: { ca: 0, dist: .2, soft: .5, vig: 0 }, hdr: 20, glare: 0, halo: 0, star: null, sensor: "nvg", pal: 0, grain: [1, 0], photons: 0, share: .8 },
+    "White phosphor": { lens: { ca: 0, dist: .2, soft: .5, vig: 0 }, hdr: 20, glare: 0, halo: 0, star: null, sensor: "nvg", pal: 1, grain: [1, 0], photons: 0, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
@@ -141,7 +144,7 @@ const OPT = (() => {
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
     infrared: { veg: ["leaves glow in infrared", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier", "gbcam"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier", "gbcam", "nvg"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -612,6 +615,32 @@ const OPT = (() => {
           vec3 b=(texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
+    } else if (C.sensor === "nvg") {
+      // night-vision goggle (Gen 2/3 image-intensifier tube). Photocathode: sensitive into near-infrared (leaves, skin and
+      // fabric reflect it strongly, so they glow). Microchannel plate: ~30000x gain with automatic brightness control (bright
+      // scenes are held down, so everything sits in a narrow band). Few photons per frame in the dark: the picture is a
+      // sparkle of single photon events (scintillation). Any bright source spreads into a halo of fixed size (electrons
+      // bouncing at the input), the fibre-optic output shows a faint honeycomb, and the eyepiece is round. Phosphor:
+      // P43 green (pal 0) or white phosphor (pal 1).
+      const N = E.run(`void main(){ vec3 c=max(texture(uA,vUv).rgb,0.); float lum=dot(c,vec3(.3,.59,.11));
+          float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.); float nir=c.r*1.2+chl*c.g*2.5+lum*.3;   // what the photocathode sees
+          o=vec4(nir,0.,0.,1.); }`, { uA: L }, "tmp", .5);
+      const nm = E.run(`void main(){ float s=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++) s+=texture(uA,(vec2(i,j)+.5)/8.).r; o=vec4(s/64.,0.,0.,1.); }`, { uA: N }, "tmp", [1, 1]);   // ABC: the tube's average current
+      const halo = E.blur(E.run(`void main(){ float v=texture(uA,vUv).r; o=vec4(vec3(max(v-1.2,0.)),1.); }`, { uA: N }, "tmp", .25), 18 * sc, null, .25);
+      y = E.run(`uniform sampler2D uN,uHl,uM; uniform float uPal,uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+          void main(){ float n=texture(uN,vUv).r, m=texture(uM,vec2(.5)).r;
+            float g=.42/max(m,.002);                                           // automatic brightness control
+            float v=n*g; v=v/(1.+v*.6);                                       // the plate saturates gently
+            v+=texture(uHl,vUv).r*g*1.4;                                       // halos around lights
+            float photons=mix(40.,600.,clamp(m*8.,0.,1.));                    // dark scene: few photons per pixel per frame
+            vec2 px=floor(vUv*uRes/1.5); float r=h(px+fract(uT*7.13)*311.);
+            v=max(v+(r-.5)*sqrt(v/photons)*3.+step(.9985,h(px*1.3+fract(uT*3.1)*97.))*.6,0.);   // scintillation + bright single events
+            vec2 hc=vUv*uRes/(3.5*uRes.x/1080.); hc.y*=1.1547; vec2 hf=fract(hc+vec2(floor(hc.y)*.5,0.))-.5;
+            v*=1.-.06*smoothstep(.3,.5,length(hf));                            // fibre-optic honeycomb
+            vec2 q=(vUv-.5)*vec2(uRes.x/uRes.y,1.); float rr=length(q)/.52; v*=smoothstep(1.,.93,rr)*(1.-.25*rr*rr);   // round eyepiece
+            vec3 ph=uPal<.5?vec3(.5,1.,.32):vec3(.92,.95,1.);                  // P43 yellow-green or white phosphor
+            float vv=clamp(v,0.,1.2); vec3 c=vv*ph*.95; c=mix(c,vec3(vv),smoothstep(.75,1.2,vv)*.45);   // bright phosphor runs toward white
+            o=vec4(c,1.); }`, { uN: N, uHl: halo, uM: nm, uPal: C.pal || 0, uT: t });
     } else if (C.sensor === "gbcam") {
       // Game Boy Camera (1998): Mitsubishi M64282FP "artificial retina" sensor, 128x112 pixels. The chip itself enhances
       // edges (each pixel minus a share of its neighbours, done in the analogue readout), the cartridge sets exposure, then
