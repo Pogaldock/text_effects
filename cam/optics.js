@@ -663,7 +663,7 @@ const OPT = (() => {
       y = E.run(`uniform sampler2D uN,uHl,uM; uniform float uPal,uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
           void main(){ float n=texture(uN,vUv).r, m=texture(uM,vec2(.5)).r;
             float g=.42/max(m,.002);                                           // automatic brightness control
-            float v=n*g; v=v/(1.+v*.6);                                       // the plate saturates gently
+            float v=n*g; v=v/(1.+v*1.1)*1.5;                                  // the microchannel plate saturates softly: bright skin stays textured
             v+=texture(uHl,vUv).r*g*1.4;                                       // halos around lights
             float photons=mix(40.,600.,clamp(m*8.,0.,1.));                    // dark scene: few photons per pixel per frame
             vec2 px=floor(vUv*uRes/1.5); float r=h(px+fract(uT*7.13)*311.);
