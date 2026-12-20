@@ -547,7 +547,9 @@ const OPT = (() => {
         vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
           return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
         float uAg;
-        vec3 px(vec2 uv){ return enc(clamp(texture(uA,uv).rgb*uAg,0.,1.)); }
+        vec3 px(vec2 uv){ vec2 h=.5/vec2(720.,uFmN.y*2.);                                    // the C03 sensor: ~720 x 480 photosites, each averages
+          vec3 a=texture(uA,uv+vec2(-h.x,-h.y)).rgb+texture(uA,uv+vec2(h.x,-h.y)).rgb+texture(uA,uv+vec2(-h.x,h.y)).rgb+texture(uA,uv+h).rgb;   // the light over its own area
+          return enc(clamp(a*.25*uAg,0.,1.)); }
         void main(){ float ym=0.; for(int i=0;i<3;i++) for(int j=0;j<3;j++){ vec3 a=texture(uAvg,vec2(.2+.3*float(i),.2+.3*float(j))).rgb; ym+=dot(a,vec3(.299,.587,.114)); } ym/=9.;
           float gk=uAnG>=0.?uAnG:clamp((.16/(ym+.004)-1.)/4.,0.,1.); uAg=1.+gk*.3;                           // gain above unity, 0..1
           vec2 uv=vUv; vec3 c=px(uv);
