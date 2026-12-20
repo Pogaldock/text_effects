@@ -283,3 +283,4 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Strength < 100% faded the plain camera picture under the processed one; for looks that bend geometry (fish/circ/dist) that is a double image. Bending looks now scale their own stages instead. Bisect a phone-only bug by reverting to the last known-good state first, not by guessing one change at a time.
 - Cam page caching: GitHub Pages caches 10 min and the app can resume an old page. Run tools/bump_cam.sh before every cam commit (stamps ?v= on every local script).
 - Grain/noise comparisons across different scenes are dominated by scene texture: measure the plain input too before 'fixing' noise.
+- Look settings persist in localStorage (S.kit); a changed built-in look only applied after re-tapping it. Now stamped (S.kitFrom) and reloaded on startup when the definition changes.
