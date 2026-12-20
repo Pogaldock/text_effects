@@ -41,6 +41,18 @@ RENDER = """async([src,look,W,amount,t,ev,zoom,extra,warm])=>{
   gl.deleteTexture(tex); return cv.toDataURL('image/png'); }"""
 
 
+RENDER_RAW = """async([b64,W,H,look,amount,t,ev,zoom,extra,warm])=>{
+  const bin=atob(b64), px=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) px[i]=bin.charCodeAt(i);
+  const gl=E.gl, tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,px); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false); E.params(gl.TEXTURE_2D,true);
+  const kit={...OPT.flat(OPT.CAMS[look]),...extra};
+  for(let k=0;k<(warm?3:1);k++){ E.w=W;E.h=H;cv.width=W;cv.height=H;E.scale=W/1080; OPT.sceneEV=ev; OPT.zoom=zoom; E.freeAll(); OPT.render(E,tex,kit,amount,t+k/30,null); }
+  gl.deleteTexture(tex); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  const out=new Uint8Array(W*H*4); gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,out);
+  const row=W*4, fl=new Uint8Array(W*H*4); for(let y=0;y<H;y++) fl.set(out.subarray((H-1-y)*row,(H-y)*row),y*row);
+  let s=''; for(let i=0;i<fl.length;i+=32768) s+=String.fromCharCode.apply(null,fl.subarray(i,i+32768)); return btoa(s); }"""
+
+
 def serve():
     h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ROOT)
     class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -92,23 +104,25 @@ def main():
         elif inp.lower().endswith(IMG):
             run(data_url(inp), 1, True)                       # first pass loads the look's colour tables and lens patterns
             save_png(run(data_url(inp), 1, True), a.output); print("saved", a.output)
-        else:                                                  # video
-            tmp = tempfile.mkdtemp()
-            try:
-                fps = a.fps or float(eval(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
-                                                       "-of", "csv=p=0", inp], capture_output=True, text=True).stdout.strip() or "30"))
-                subprocess.run(["ffmpeg", "-v", "error", "-i", inp, "-vf", f"fps={fps}", os.path.join(tmp, "f%06d.png")], check=True)
-                fr = sorted(x for x in os.listdir(tmp) if x.startswith("f"))
-                run(data_url(os.path.join(tmp, fr[0])), 0, True)
-                for k, f in enumerate(fr):
-                    save_png(run(data_url(os.path.join(tmp, f)), k / fps, False), os.path.join(tmp, "o" + f[1:]))
-                    if k % 25 == 0: print(f"frame {k + 1}/{len(fr)}", flush=True)
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", str(fps), "-i", os.path.join(tmp, "o%06d.png"), "-i", inp,
-                                "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "veryfast",
-                                "-c:a", "aac", "-shortest", a.output], check=True)
-                print("saved", a.output)
-            finally:
-                shutil.rmtree(tmp, ignore_errors=True)
+        else:                                                  # video: frames stream through memory (no temp files: Defender scanned each PNG and pegged his CPU)
+            pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,width,height",
+                                 "-of", "json", inp], capture_output=True, text=True).stdout
+            st = json.loads(pr)["streams"][0]; num, den = st["r_frame_rate"].split("/")
+            fps = a.fps or float(num) / float(den); W = a.width; H = int(round(W * st["height"] / st["width"] / 2)) * 2; n = W * H * 4
+            dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", inp, "-vf", f"fps={fps},scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], stdout=subprocess.PIPE)
+            enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-framerate", str(fps), "-i", "-",
+                                    "-i", inp, "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "veryfast",
+                                    "-c:a", "aac", "-shortest", a.output], stdin=subprocess.PIPE)
+            k = 0
+            while True:
+                buf = dec.stdout.read(n)
+                if len(buf) < n: break
+                b64 = base64.b64encode(buf).decode()
+                if k == 0: pg.evaluate(RENDER_RAW, [b64, W, H, a.look, a.amount, 0, ev, a.zoom, extra, True])   # loads the look's tables first
+                enc.stdin.write(base64.b64decode(pg.evaluate(RENDER_RAW, [b64, W, H, a.look, a.amount, k / fps, ev, a.zoom, extra, False])))
+                if k % 25 == 0: print(f"frame {k + 1}", flush=True)
+                k += 1
+            enc.stdin.close(); enc.wait(); dec.wait(); print("saved", a.output, f"({k} frames)")
         if errs: print("page errors:", errs[:3], file=sys.stderr)
         b.close()
 
