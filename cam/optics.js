@@ -593,16 +593,18 @@ const OPT = (() => {
       GH = { t: ghB, k: C.ghosts * k * .12 };
     }
     // glare, halo, star spikes and lens ghosts were built small; they are added here, inside the next full-size pass
-    const LIGHT = `uniform sampler2D uG1,uG2,uG3,uH1,uH2,uSt,uGh,uMs; uniform float uGl,uHa,uStr,uGk,uMk,uGo; uniform vec3 uGw;
+    const LIGHT = `uniform sampler2D uG1,uG2,uG3,uH1,uH2,uSt,uGh,uMs; uniform float uGl,uHa,uStr,uGk,uMk,uGo,uCi; uniform vec3 uGw;
       vec3 light(vec2 uv){ vec3 e=texture(uA,uv).rgb;
         if(uGl+uHa>0.){ vec3 gl=texture(uG1,uv).rgb*uGw.x+texture(uG2,uv).rgb*uGw.y+texture(uG3,uv).rgb*uGw.z; vec3 ha=texture(uH1,uv).rgb*.6+texture(uH2,uv).rgb*.4;
           if(uGo>.5){ vec3 ov=max(e-1.,0.); e=e-ov*(uGl+uHa)+gl*uGl+ha*uHa; } else e=e*(1.-uGl-uHa)+gl*uGl+ha*uHa; }   // energy-conserving: a fraction of every pixel's light lands in the tail / halo
-        if(uStr>0.) e+=texture(uSt,uv).rgb*uStr; if(uGk>0.) e+=texture(uGh,uv).rgb*uGk; if(uMk>0.) e=e*(1.-uMk*.15)+texture(uMs,uv).rgb*uMk; return e; }`;
+        if(uStr>0.) e+=texture(uSt,uv).rgb*uStr; if(uGk>0.) e+=texture(uGh,uv).rgb*uGk; if(uMk>0.) e=e*(1.-uMk*.15)+texture(uMs,uv).rgb*uMk;
+        if(uCi>0.){ vec2 c=(uv-.5)*2.; float asp=uRes.y/uRes.x; float rn=length(vec2(c.x,c.y*asp))/(uCi*min(1.,asp)); e*=smoothstep(1.,.96,rn); }   // a circular fisheye: no glare or flare outside its image circle (no light lands there)
+        return e; }`;
     // glare spread: a power law 1/theta^n built from three blurs (6, 24, 70 px). A Gaussian of width s stands for the
     // distances around s, so its weight is s^(2-n). Measured camera glare (Talvala et al. 2007) has a central lobe that
     // "falls off rapidly" and a very dim scene-wide wash: n ~ 2.7 (the old fixed .5/.3/.2 made a milky fog everywhere)
     const gn = C.glareN ?? 2.7, gw = [6, 24, 70].map(s => Math.pow(s, 2 - gn)), gws = gw[0] + gw[1] + gw[2];
-    const lightU = { uGw: gw.map(v => v / gws), uG1: GL && GL.g1, uG2: GL && GL.g2, uG3: GL && GL.g3, uH1: GL && GL.h1, uH2: GL && GL.h2, uGo: GL ? GL.over : 0, uGl: GL ? GL.gl : 0, uHa: GL ? GL.ha : 0,
+    const lightU = { uCi: C.circ || 0, uGw: gw.map(v => v / gws), uG1: GL && GL.g1, uG2: GL && GL.g2, uG3: GL && GL.g3, uH1: GL && GL.h1, uH2: GL && GL.h2, uGo: GL ? GL.over : 0, uGl: GL ? GL.gl : 0, uHa: GL ? GL.ha : 0,
       uSt: ST && ST.t, uStr: ST ? ST.k : 0, uGh: GH && GH.t, uGk: GH ? GH.k : 0, uMs: MS && MS.t, uMk: MS ? MS.k : 0 };
     for (const n in lightU) if (lightU[n] === null || lightU[n] === false) lightU[n] = null;
     const addLight = () => (GL || ST || GH || MS) ? E.run(LIGHT + `void main(){ o=vec4(light(vUv),1.); }`, { uA: L, ...lightU }) : L;
