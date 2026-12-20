@@ -14,7 +14,7 @@ const OPT = (() => {
     "35mm point & shoot": { lens: { ca: .6, dist: 1, soft: .8, vig: .8 }, hdr: 14, glare: .15, halo: 0, star: null, sensor: "film", lut: "ref_35mm_point_shoot", grain: [1, 0.1], gmid: 1, gcol: 0.15, photons: 90, share: 0.8 },
     "Faded print": { lens: { ca: .5, dist: 1, soft: 1, vig: .7 }, hdr: 8, glare: .2, halo: .15, star: null, sensor: "film", lut: "ref_faded_print", grain: [1, 0.117], gmid: 1, gcol: .3, photons: 70, share: 0.8 },
     "Soft focus dream": { lens: { ca: .6, dist: 1, soft: .4, vig: .6 }, hdr: 40, glare: .35, halo: .55, star: ["star6", 1.0, 110], sensor: "film", lut: "ref_soft_focus_dream", grain: [1, 0.04], gmid: 1, gcol: .3, photons: 140, share: 0.85 },
-    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], psf: "psf_star4", psfGain: 600, psfCore: .03, psfVary: 0, sensor: "film", lut: "ref_star_filter", grain: [1, 0.071], gmid: 1, gcol: .3, photons: 140, share: 0.85 },
+    "Star filter": { lens: { ca: .3, dist: .5, soft: .2, vig: .4 }, hdr: 40, glare: .25, halo: .3, star: ["cross4", .7, 170], psf: "psf_star4", psfGain: 300, psfCore: .03, psfVary: 0, sensor: "film", lut: "ref_star_filter", grain: [1, 0.071], gmid: 1, gcol: .3, photons: 140, share: 0.85 },
     // from his refs: sunlit film scans (sprinklers, field, wet hair), saturated, warm highlights, teal shadows
     "Sunlit film": { lens: { ca: .5, dist: .6, soft: .5, vig: .6 }, hdr: 30, glare: .12, halo: .1, star: null, sensor: "film", lut: "ref_sunlit_film", grain: [1, 0], photons: 110, share: 0.8 },
     // the running man / dogs / motorbike: a slow shutter that really integrates light over time, then the flash freezes the last instant
@@ -418,28 +418,38 @@ const OPT = (() => {
       const PSF = C.psf ? load(E, C.psf) : null; let PSFSUM = null;
       if (PSF) {
         const GX = E.w >= E.h ? 12 : 7, GY = E.w >= E.h ? 7 : 12;
-        const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG; vec4 best=vec4(0); float tot=0.;
+        let gridUse = null; const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG; vec4 best=vec4(0); float tot=0.;
             for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)/16./uG; vec3 h=texture(uA,uv).rgb; float l=dot(h,vec3(.3,.59,.11));
               tot+=l; if(l>best.w) best=vec4(uv,0.,l); }
-            float n=0.; vec2 cen=vec2(0); float wsum=0.;
-            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)/16./uG; float l=dot(texture(uA,uv).rgb,vec3(.3,.59,.11));
+            float n=0.; vec2 cen=vec2(0); float wsum=0.; tot=0.; vec2 cs=1./16./uG;
+            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)*cs; vec2 dd=(uv-best.xy)/cs; if(dot(dd,dd)>20.) continue;   // only this lamp: a second lamp in the cell can't pull the star between them
+              float l=dot(texture(uA,uv).rgb,vec3(.3,.59,.11)); tot+=l;
               float w=max(l-best.w*.5,0.); n+=step(best.w*.5,l); cen+=uv*w; wsum+=w; }
             if(wsum>0.) best.xy=cen/wsum;   // anchor on the light's centre, not its single brightest pixel (that hops frame to frame: flicker)
             float r=sqrt(n/256./(uG.x*uG.y)*(uSrc.x/uSrc.y)/3.1416);   // how big the light is (radius, in frame heights): a lamp is a dot, a screen is a slab
             o=vec4(best.xy,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,r); }`, { uA: H, uG: [GX, GY], uSrc: [E.w * q, E.h * q], uEs: T.es ?? (C.psfGain || 60) }, "tmp", [GX, GY]);
+        // hold: a steady lamp keeps a steady star. Each cell's lamp is compared with last frame's: the same lamp (moved under
+        // ~2% of the frame) settles toward the new reading; a different or moved lamp is taken at once
+        if (E.rt && !C.noHold) {
+          if (!OPT._gridPrev || OPT._gridPrev.w !== GX || OPT._gridPrev.h !== GY || OPT._gridE !== E) { OPT._gridPrev = E.rt(GX, GY); OPT._gridE = E; OPT._gridFresh = true; }
+          const held = E.run(`uniform sampler2D uPv; uniform float uFr; void main(){ vec4 a=texture(uA,vUv), b=texture(uPv,vUv);
+              float same=(uFr<.5&&b.z>0.&&a.z>0.&&distance(a.xy,b.xy)<.02)?1.:0.;
+              o=same>.5?vec4(mix(a.xy,b.xy,.6),mix(a.z,b.z,.7),mix(a.w,b.w,.7)):a; }`, { uA: grid, uPv: OPT._gridPrev, uFr: OPT._gridFresh ? 1 : 0 }, "tmp", [GX, GY]);
+          E.run(`void main(){ o=texture(uA,vUv); }`, { uA: held }, OPT._gridPrev); OPT._gridFresh = false; gridUse = held;
+        }
         PSFSUM = E.run(`uniform sampler2D uGr,uPsf,uH; uniform vec2 uG; uniform float uExt,uAsp,uCore,uVary;
             float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
             void main(){ vec3 acc=vec3(0);
               for(int j=0;j<12;j++){ if(float(j)>=uG.y) break; for(int i=0;i<12;i++){ if(float(i)>=uG.x) break;
                 vec4 c=texelFetch(uGr,ivec2(i,j),0); if(c.z<=0.) continue;
                 vec2 d=(vUv-c.xy)*vec2(uAsp,1.)/uExt; if(abs(d.x)>1.||abs(d.y)>1.) continue;
-                float a=((c.x-.5)*.6+(c.y-.5)*.4+(hs(c.xy)-.5)*.25)*uVary; d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // a smudge differs across the glass (each lamp crosses its own patch); a filter's engraving is one fixed pattern (uVary 0)
+                float a=((c.x-.5)*.6+(c.y-.5)*.4)*uVary;   // smooth across the glass: a lamp drifting a pixel never spins its rays (a hash of the position did: flicker) d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // a smudge differs across the glass (each lamp crosses its own patch); a filter's engraving is one fixed pattern (uVary 0)
                 vec3 lin=vec3(0); float rr=c.w/uExt;   // an extended light = many points: its PSF is the PSF averaged over its area, so a screen's rays smear into a soft glow and only small lamps keep sharp spikes
                 for(int k=0;k<9;k++){ float an=float(k)*2.39996, rd=rr*sqrt((float(k)+.5)/9.); vec2 dk=d+(k==0?vec2(0):vec2(cos(an),sin(an))*rd);
                   lin+=pow(vec3(10.),texture(uPsf,dk*.5+.5).rgb*7.-7.); } lin=lin/9.*smoothstep(1.,.55,length(d))*smoothstep(0.,uCore,length(d));   // the core and inner haze: the lamp itself + the look's own glow stage, already in the picture
                 vec3 col=texture(uH,c.xy).rgb; col=col/max(dot(col,vec3(.3,.59,.11)),1e-4);
                 acc+=lin*c.z*col; } }
-              o=vec4(acc,1.); }`, { uGr: grid, uPsf: PSF.t, uH: H, uG: [GX, GY], uExt: (C.star[2] || 170) / 1080 * 1.6, uAsp: E.w / E.h, uCore: C.psfCore ?? .25, uVary: C.psfVary ?? 1 }, "tmp", q);
+              o=vec4(acc,1.); }`, { uGr: gridUse || grid, uPsf: PSF.t, uH: H, uG: [GX, GY], uExt: (C.star[2] || 170) / 1080 * 1.6, uAsp: E.w / E.h, uCore: C.psfCore ?? .25, uVary: C.psfVary ?? 1 }, "tmp", q);
       }
       const len = C.star[2] / 1080 * E.h * q;   // spike length in half-res texels
       let sum = PSFSUM;
