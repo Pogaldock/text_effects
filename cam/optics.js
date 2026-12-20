@@ -55,6 +55,8 @@ const OPT = (() => {
     "Time strip": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, hdr: 20, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, .05], gmid: 1, photons: 0, share: .8, scan: 4, scanDir: 1 },
     // solarised print (from the X-ray / negative-glow picks): the Sabattier effect, a darkroom process
     "Solarized": { lens: { ca: .3, dist: .3, soft: .3, vig: .3 }, hdr: 20, glare: .1, halo: .15, star: null, sensor: "sabattier", reflash: 1, grain: [1.2, .06], gmid: 1, photons: 0, share: .8, mono: true },
+    // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
+    "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_disposable", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
@@ -118,7 +120,7 @@ const OPT = (() => {
   // flat controls: one per physical stage, so any combination can be built and saved
   const CTRL = {
     depth: { dof: ["depth of field (AI depth)", 0, 2], focusAt: ["focus distance (-1 auto, far..near)", -1, 1], flashPow: ["on-camera flash", 0, 3], ambient: ["ambient light (stops)", -5, 0] },
-    lens: { fish: ["fisheye: angle at the frame edge (C03 = .91)", 0, 1.3], defocus: ["defocus", 0, 2], ca: ["colour fringing", 0, 3], dist: ["barrel distortion", 0, 3], soft: ["edge softness", 0, 3], vig: ["vignette", 0, 2] },
+    lens: { circ: ["circular fisheye: image circle size", 0, 1.2], fish: ["fisheye: angle at the frame edge (C03 = .91)", 0, 1.3], defocus: ["defocus", 0, 2], ca: ["colour fringing", 0, 3], dist: ["barrel distortion", 0, 3], soft: ["edge softness", 0, 3], vig: ["vignette", 0, 2] },
     light: { hdr: ["light energy", 0, 60], glare: ["veiling glare", 0, 1], halo: ["soft-focus halo", 0, 1] },
     stars: { star: ["star shape", ["none", "star6", "star8", "cross4"]], starAmt: ["star strength", 0, 3], starSize: ["star size", 40, 220] },
     time: { shutter: ["shutter (s)", 0, 1.5], flash: ["rear flash", 0, 1], scan: ["slit scan: seconds per sweep", 0, 8], scanDir: ["slit scan direction (0 rows, 1 columns)", 0, 1] },
@@ -135,10 +137,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -219,10 +221,15 @@ const OPT = (() => {
     const area = E.blur(cm, 14 * sc, null, .25), b2 = soft > 0 ? E.blur(src, 4 * soft * sc, null, .5) : src;
     let L = E.run(`uniform sampler2D uB2,uAr,uCv; uniform float uCA,uDist,uVig,uK,uR1,uHdr,uGain;
         float cv(float v){ float f=clamp(v,0.,1.)*255.; int i=int(f); float a=texelFetch(uCv,ivec2(i,0),0).r, b=texelFetch(uCv,ivec2(min(i+1,255),0),0).r; return mix(a,b,fract(f)); }
-        uniform float uFish,uFov;
+        uniform float uFish,uFov,uCirc;
         // fisheye (uFish = angle at the frame edge, radians; uFov = tan of the phone's own half-angle at this zoom): the output
         // follows an equidistant lens (angle grows evenly with radius) and looks each angle up in the phone's rectilinear picture
-        vec2 warp(vec2 c){ if(uFish<=0.) { float r2=dot(c,c)*.5; return c*(1.+.06*uDist*r2); }
+        vec2 warp(vec2 c){
+          // circular fisheye (Lomo Fisheye, Fisheye Baby 110): an equidistant lens whose whole image circle lands inside the frame;
+          // angle grows evenly with distance from the centre, so the phone's view is bent into the circle and outside it is black
+          if(uCirc>0.){ float asp=uRes.y/uRes.x; vec2 p=vec2(c.x,c.y*asp); float R=uCirc*min(1.,asp); float rn=length(p)/R;
+            float th=atan(uFov), tt=tan(min(rn,1.2)*th)/uFov; vec2 q=rn>1e-4?p/length(p)*tt:p; return vec2(q.x,q.y/asp); }
+          if(uFish<=0.) { float r2=dot(c,c)*.5; return c*(1.+.06*uDist*r2); }
           // the C03's own bend, measured from its DVR footage (division model, lambda about -0.33 at the frame corner): straight lines
           // curve as on the real camera; the phone sees far less than 160 degrees, so the picture is cropped in to keep the frame full
           float asp=uRes.y/uRes.x; vec2 p=vec2(c.x,c.y*asp); float rc=length(vec2(1.,asp)); float rn=length(p)/rc; const float lam=-.33;
@@ -235,6 +242,7 @@ const OPT = (() => {
           a=mix(a,texture(uB2,cc*.5+.5).rgb,clamp(r2*.9*uK,0.,1.));
           vec3 s=a*clamp(1.-.5*uVig*pow(r2,1.2),0.,1.);
           if(uFish>0.) s*=smoothstep(1.02,.99,max(abs(cc.x),abs(cc.y)));   // past the phone's own field of view: nothing (dark, like the lens edge)
+          if(uCirc>0.){ float asp=uRes.y/uRes.x; float rn=length(vec2(c.x,c.y*asp))/(uCirc*min(1.,asp)); s*=smoothstep(1.,.96,rn)*(1.-.45*smoothstep(.55,1.,rn)); }   // the image circle's edge, darkening toward it (cheap glass)
           vec3 l=vec3(cv(s.r),cv(s.g),cv(s.b));
           float mxl=max(l.r,max(l.g,l.b)); if(mxl>1.){ float lm=dot(l,vec3(.3,.59,.11)); l=lm+(l-lm)/mxl; }   // a channel past white: its true value is unknown, so it may not invent hue (bright skin went red when darkened)
           l*=uGain;
@@ -242,7 +250,7 @@ const OPT = (() => {
           o=vec4(l*(1.+cl*(uHdr*small*small*small+.3)),1.); }`,
       { uA: src, uB2: b2, uAr: area, uCv: curve(E), uCA: C.lens.ca * k, uDist: C.lens.dist * k, uVig: C.lens.vig * k, uK: soft > 0 ? Math.min(k, 1.5) : 0,
         uR1: 1.2 * soft * sc, uHdr: C.hdr * k * .3, uGain: OPT.gain || 1,
-        uFish: C.fish ? fishEdge(C.fish, E) : 0, uFov: .8 / (OPT.zoom || 1) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
+        uFish: C.fish ? fishEdge(C.fish, E) : 0, uCirc: C.circ || 0, uFov: .8 / (OPT.zoom || 1) });   // phone: tan(half-angle across the width) ~ .8 at 1x, wider at .6x
     // 3c. something between the scene and the lens, or around the scene:
     //  - textured glass (hammered / reeded / frosted): each point of the picture is seen through a bump of the glass, so the
     //    ray is bent by the local slope of the surface (refraction, n~1.5). Done as a displacement by the slope of a smooth
