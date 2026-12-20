@@ -305,3 +305,6 @@ Read this before every GIF. Add a line every time a check shows my first reading
 
 ### Test outputs (2026-12-20)
 - Anything a test produces goes into ONE file he uploads (video test: recording inside the zip). Never split results across Gallery + Downloads.
+
+### App self-update (2026-12-20)
+- Never pass big files (APK, video) through the WebView bridge as base64: 60 MB ran the app out of memory and crash-looped on every open. Native downloads/streams itself (installUrl). Any auto-retry must remember attempts and stop after one failure.
