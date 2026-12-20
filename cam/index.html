@@ -282,7 +282,7 @@ $("aeaf").onclick = () => { setAuto(!S.auto); msg(S.auto ? "Auto exposure and fo
 function setupControls() {
   const c = track.getCapabilities ? track.getCapabilities() : {}, s = track.getSettings();
   Z.hw = c.zoom ? { min: c.zoom.min, max: c.zoom.max } : null; Z.max = Math.min(40, (Z.hw ? Z.hw.max / Z.hw.min : 1) * 4); Z.min = 1;
-  if (NATIVE && c.zoom) { Z.hw = { min: 1, max: c.zoom.max }; Z.min = c.zoom.min; Z.max = c.zoom.max * 2;  setTimeout(() => lookLens(S.preset), 0); }   // app: zoom = the camera's own ratio, .6 = ultra-wide
+  if (NATIVE && c.zoom) { Z.hw = { min: 1, max: c.zoom.max }; Z.min = c.zoom.min; Z.max = c.zoom.max * 2; }   // app: zoom = the camera's own ratio, .6 = ultra-wide
   zoomUI();
   $("torch").style.display = c.torch ? "" : "none"; $("torch").classList.remove("on");
   renderPro(c, s);
@@ -460,7 +460,7 @@ cv.addEventListener("pointermove", e => { if (!PT.has(e.pointerId)) return; if (
     clearTimeout(ind.t); ind.t = setTimeout(() => ind.style.opacity = 0, 1200); } });
 // swipe left / right: the next / previous look (like changing filters in a phone camera)
 function stepLook(dir) { const L = [...Object.keys(S.mine || {}), ...Object.keys(OPT.CAMS)], i = L.indexOf(S.preset), n = L[(i + dir + L.length) % L.length];
-  S.preset = n; clearDX(); KIT.load(n); lookLens(n); if (S.auto !== false) setAuto(true); save(); renderPresets(); msg(n, 1200); }
+  S.preset = n; clearDX(); KIT.load(n); if (S.auto !== false) setAuto(true); save(); renderPresets(); msg(n, 1200); }
 const ptUp = e => { if (e.type === "pointerup" && axis === "x" && !pinch && PT.size === 1 && Math.abs(e.clientX - x0) > 50) stepLook(e.clientX < x0 ? 1 : -1); clearTimeout(pressTimer);
   PT.delete(e.pointerId);   /* the finger is gone (each touch gets a new id on the phone) */ if (PT.size < 2 && pinch) { pinch.ended = performance.now(); setTimeout(() => pinch = null, 50); } };
 cv.addEventListener("pointerup", ptUp); cv.addEventListener("pointercancel", ptUp);
@@ -507,15 +507,9 @@ function renderKit() {
   $("kitReset").onclick = () => { KIT.load(S.preset); };
 }
 $("kitBtn").onclick = () => { const p = $("kit"), on = p.style.display === "none"; p.style.display = on ? "" : "none"; $("kitBtn").classList.toggle("on", on); renderKit(); };
-// Looks of very wide lenses (the C03's 160 deg fisheye) need the phone's widest view: picking one goes to the ultra-wide (.6x).
-// A fisheye cannot be made from a narrow picture; bending it only changes its shape and adds nothing at the edges.
-function lookLens(n) { const C = OPT.CAMS[n] || (S.mine || {})[n]; if (!C || !C.wide || S.facing === "user") return;
-  if (NATIVE) { if ((Z.min || 1) < 1) setZoom(Z.min); return; }
-  const uw = Object.entries(S.lensInfo || {}).find(([, l]) => l.facing === "environment" && l.z < .85);
-  if (uw && !(track && track.getSettings().deviceId === uw[0])) { S.deviceId = uw[0]; startCamera().catch(e => msg(e.message)); } }
 function renderPresets() {
   $("presets").innerHTML = [...Object.keys(S.mine || {}), ...(Object.keys(S.mine || {}).length ? ["|"] : []), ...Object.keys(OPT.CAMS)].map(k => k === "|" ? `<span style="flex:none;width:1px;background:#fff4;margin:0 4px"></span>` : `<button class="${k === S.preset ? "on" : ""}">${k}</button>`).join("");
-  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; clearDX(); KIT.load(S.preset); lookLens(S.preset); if (S.auto !== false) setAuto(true); save(); renderPresets(); });
+  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => { S.preset = b.textContent; clearDX(); KIT.load(S.preset); if (S.auto !== false) setAuto(true); save(); renderPresets(); });
   $("lookName").textContent = S.preset;
   const on = $("presets").querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
