@@ -289,3 +289,9 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Stars/rays = scattering flare. PSF = |FFT(pupil x dirt)|^2 over the light's spectrum (Wu et al. 2021 arXiv 2011.12485 Sec 4.1 + App A: ~30 dust dots, ~30 polyline scratches with 1-16 bends, random width/opacity, defocus phase; Flare7K arXiv 2210.06570: glare/shimmer/streak components, sodium 560-630 nm). Generator: notes/psf/make_psf.py <name> <seed> <led|hps> <dirt_k>. Stamped per light on a coarse grid (C.psf, C.psfGain). Never hand-place rays.
 - Glare spread: power law, steep central lobe + very dim wide wash (Talvala et al. 2007; Spencer et al. 1995 P = a delta + k/f, f1 ~ (theta+.02)^-3, f2 ~ (theta+.02)^-2, applied only to light above display max). Cheap point-and-shoot ~4 stops more glare than a DSLR.
 - Blocked: Ritschel 2009 (MPI 403) -> queued to paper bot with Spencer 1995 + Hullin 2011.
+
+### Temporal stability of per-light effects (2026-12-20, Rowan: "flickering, looks fake")
+- Never feed a hash/fract(sin()) of a continuously moving value (a light's position, a centroid) into anything visible: sub-pixel motion = new random value every frame. Use smooth functions of position.
+- Anchor per-light effects on a centroid of that light's own neighbourhood, never on argmax (hops between pixels) or on a whole-cell centroid (lands between two lamps).
+- Per-light detections get a frame-to-frame hold (same light within 2% of frame: ease; otherwise snap). Test any per-light effect on video, not stills.
+- Box shutters on phone frames: frames arrive unevenly, so a shutter longer than ~1 frame shows discrete ghost copies. Cap camera looks at 1/30 s unless the look is a deliberate long exposure.
