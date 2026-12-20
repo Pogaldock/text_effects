@@ -80,7 +80,7 @@ def main():
         if a.list or not a.input:
             print("\n".join(looks)); return
         if a.look not in looks: sys.exit(f"unknown look {a.look!r}; --list shows them")
-        extra = json.loads(a.set)
+        extra = json.loads(open(a.set[1:], encoding='utf-8-sig').read() if a.set.startswith('@') else a.set)   # --set @file.json: Windows PowerShell strips quotes from JSON arguments
         run = lambda src, t, warm: pg.evaluate(RENDER, [src, a.look, a.width, a.amount, t, ev, a.zoom, extra, warm])
         inp = a.input
         if os.path.isdir(inp):
