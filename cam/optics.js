@@ -65,6 +65,15 @@ const OPT = (() => {
   // the sensor integrating light while the shutter is open: a running average of linear light over the shutter time
   // the sensor integrating light while the shutter is open: a real box shutter, the average of every frame that arrived
   // during the open time (up to 12 kept frames), so movement smears evenly like a long exposure, not a fading comet trail
+  function refineDepth(E, L, D, Dc, sc) {
+    return E.run(`uniform sampler2D uD; uniform vec4 uDc; uniform float uR; void main(){
+        vec3 c0=texture(uA,vUv).rgb; float c0l=dot(c0,vec3(.3,.59,.11))+.02; float acc=0., ws=0.;
+        for(int j=-3;j<=3;j++) for(int i=-3;i<=3;i++){ vec2 q=vUv+vec2(i,j)*uR/uRes;
+          vec3 c=texture(uA,q).rgb; vec3 dc=(c-c0)/c0l;                                 // colour difference, relative to brightness
+          float w=exp(-dot(dc,dc)*8.)*exp(-float(i*i+j*j)/8.);
+          acc+=texture(uD,uDc.xy+q*uDc.zw).r*w; ws+=w; }
+        float d=acc/ws; o=vec4(d,d,d,1.); }`, { uA: L, uD: D, uDc: Dc, uR: 5 * sc }, "tmp", .5);
+  }
   let ring = [], ringT = [];
   // slit scan (rolling readout slowed to seconds): the sensor is read one line at a time and the line sweeps down the frame
   // (or across it). Each line holds the moment it was read, so anything moving while the line passes is stretched, bent or
@@ -286,7 +295,10 @@ const OPT = (() => {
       // no live depth yet (model still loading, or a photo import): a stand-in where the middle of the frame, where the
       // subject usually is, is near, the ground at the bottom is near and the top (sky, distance) is far. Enough for the flash to light the subject and leave the
       // background dark, and for the focus to hold the middle and let the rest go soft.
-      const real = typeof DEPTH !== "undefined" && DEPTH.tex, Dc = real ? DEPTH.crop : [0, 0, 1, 1];   // Dc: where the picture sits on the depth map
+      let real = typeof DEPTH !== "undefined" && DEPTH.tex, Dc = real ? DEPTH.crop : [0, 0, 1, 1];   // Dc: where the picture sits on the depth map
+      // the depth estimate is soft and a little off at outlines; snap it to the photo's own edges (joint bilateral filter:
+      // each point takes the depth of neighbours that look like it), or the flash lights the wall next to a head as if near
+      if (real) { real = refineDepth(E, L, real, Dc, sc); Dc = [0, 0, 1, 1]; }
       const D = real || E.run(`uniform vec2 uNear; void main(){ vec2 p=(vUv-uNear)*vec2(1.,1.25); float sub=1.-.6*smoothstep(.15,.75,length(p)); float ground=clamp(1.08-vUv.y*1.15,0.,1.);   // subject bump + ground plane: bottom near, top far (sky)
           o=vec4(vec3(max(sub*mix(.55,1.,ground),ground)),1.); }`, { uNear: OPT.near || [.5, .5] }, "tmp", .25);   // tap to put the subject elsewhere
       if (OPT.showDepth) return E.run(`uniform sampler2D uD; uniform vec4 uDc; void main(){ float v=texture(uD,uDc.xy+vUv*uDc.zw).r; o=vec4(v,v,v,1.); }`,   // debug: the depth map itself (white = near)
