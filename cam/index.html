@@ -99,14 +99,14 @@
 </div>
 
 <script src="../lib/mp4-muxer.js"></script>
-<script src="../engine.js?v=20261220111816"></script>
-<script src="../fxlib.js?v=20261220111816"></script>
-<script src="../finish.js?v=20261220111816"></script>
-<script src="optics.js?v=20261220111816"></script>
-<script src="depth.js?v=20261220111816"></script>
-<script src="meter.js?v=20261220111816"></script>
-<script src="calib.js?v=20261220111816"></script>
-<script src="native.js?v=20261220111816"></script>
+<script src="../engine.js?v=20261220112443"></script>
+<script src="../fxlib.js?v=20261220112443"></script>
+<script src="../finish.js?v=20261220112443"></script>
+<script src="optics.js?v=20261220112443"></script>
+<script src="depth.js?v=20261220112443"></script>
+<script src="meter.js?v=20261220112443"></script>
+<script src="calib.js?v=20261220112443"></script>
+<script src="native.js?v=20261220112443"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -298,7 +298,7 @@ function renderPro(c, s) {
     h += `<div class="row scroll"><label>${nm}</label>${c[k].map(m => `<button data-k="${k}" data-v="${m}" class="${s[k] === m ? "on" : ""}">${m}</button>`).join("")}</div>`;
   for (const [k, nm] of Object.entries(PRO)) if (c[k] && c[k].max > c[k].min)
     h += `<div class="row"><label>${nm}</label><input data-k="${k}" type="range" min="${c[k].min}" max="${c[k].max}" step="${c[k].step || (c[k].max - c[k].min) / 200}" value="${s[k] ?? c[k].min}"><span data-o="${k}" style="min-width:52px;font-size:11px">${fmt(k, s[k])}</span></div>`;
-  if (NATIVE) h += `<div class="row"><button id="diagRun">Test all looks (~1.5 min, makes a zip)</button></div><div class="row"><button id="bench">Speed test (all looks, ~2 min)</button></div>`;
+  if (NATIVE) h += `<div class="row"><button id="diagRun">Test all looks (~1.5 min, makes a zip)</button></div><div class="row"><button id="vtestKey">Video test: key looks (~50 s)</button></div><div class="row"><button id="vtestAll">Video test: all looks (~2 min)</button></div><div class="row"><button id="bench">Speed test (all looks, ~2 min)</button></div>`;
   if (!NATIVE) h += `<div class="row"><button id="calib">Calibrate (2 min)</button><button id="snap">Send snapshot</button><button id="lenst">Lens test (1 min)</button></div>`;
   h += `<div class="row"><button id="rescan">Re-measure lenses</button><span style="font-size:11px;opacity:.6">${c.width ? "sensor stream max " + c.width.max + "x" + c.height.max + ", " + (c.frameRate ? Math.round(c.frameRate.max) + " fps max" : "") : ""}</span></div>`;
   $("pro").innerHTML = h;
@@ -310,6 +310,8 @@ function renderPro(c, s) {
   if (!NATIVE) $("calib").onclick = () => CALIB.run(); if (!NATIVE) { $("snap").onclick = () => CALIB.snapshot(); $("lenst").onclick = () => CALIB.lensTest(); }
   if ($("bench")) $("bench").onclick = () => { sheet(false); BENCH.run(); };
   if ($("diagRun")) $("diagRun").onclick = () => { sheet(false); DIAG.run(); };
+  if ($("vtestKey")) $("vtestKey").onclick = () => { sheet(false); VTEST.run(false); };
+  if ($("vtestAll")) $("vtestAll").onclick = () => { sheet(false); VTEST.run(true); };
   if ($("rescan")) $("rescan").onclick = () => { S.lensInfo = {}; save(); listLenses.scanned = false; listLenses(); };
 }
 // exposureTime is in units of 100 microseconds
@@ -731,6 +733,55 @@ const DIAG = {
     box.style.pointerEvents = "auto";
     box.innerHTML = f ? `Done: <b>test ${n}</b> (${f.count} files) is in <b>Downloads › SYMBIOZE tests</b>. Upload it in the chat.` : "Zip did not finish, try again.";
     setTimeout(() => box.remove(), 9000); DIAG.on = false;
+  }
+};
+
+// ---------- video test (app): one recording that steps through the looks, so flicker, size jumps and smear show up ----------
+// The recording goes to the Gallery as usual (same path as a normal video: same resolution, same processing). A small zip in
+// Downloads > SYMBIOZE tests holds the timeline (which look from which second) and the phone's speed/heat per look, so each
+// look can be cut out and measured. The on-screen prompts are page elements: they are not in the recording.
+const VTEST = {
+  KEY: ["Digicam movie", "Analog goggles", "Star filter", "Sun glints", "Water glints", "Night haze", "Lens ghosts", "2004 CCD"],
+  async run(all) {
+    if (VTEST.on || DIAG.on || BENCH.on || REC.on) return; VTEST.on = true;
+    const L = (all ? Object.keys(OPT.CAMS) : VTEST.KEY.filter(l => OPT.CAMS[l])), per = all ? 3 : 6, keep = S.preset, keepAmt = S.amount;
+    const n = (() => { let k = 1; try { k = (+localStorage.getItem("vtestN") || 0) + 1; localStorage.setItem("vtestN", k); } catch (e) {} return k; })();
+    const box = document.createElement("div"); box.style.cssText = "position:fixed;left:12px;right:12px;bottom:250px;background:#000c;z-index:20;color:#fff;font:15px/1.4 system-ui;padding:12px 14px;border-radius:14px;pointer-events:none";
+    document.body.appendChild(box);
+    const wait = ms => new Promise(r => setTimeout(r, ms)), segs = [];
+    const restore = () => { S.preset = keep; KIT.load(keep); S.amount = keepAmt > .05 ? keepAmt : 1; save(); };
+    addEventListener("pagehide", restore, { once: true });
+    try {
+      box.textContent = "Getting the looks ready…";   // colour tables and lens patterns load on first use: touch them all before recording
+      for (const l of L) { S.preset = l; KIT.load(l); S.amount = 1; await wait(80); }
+      await wait(1200);
+      for (let c = 3; c > 0; c--) { box.innerHTML = `<b>Video test ${n}</b>: ${L.length} looks × ${per} s (${Math.round(L.length * per)} s).<br>Point at a lamp or bright spot with some dark around it. Recording in ${c}…`; await wait(1000); }
+      S.preset = L[0]; KIT.load(L[0]); S.amount = 1; await wait(200);
+      await startRec(); const t0 = performance.now();
+      for (let i = 0; i < L.length; i++) {
+        S.preset = L[i]; KIT.load(L[i]); S.amount = 1;
+        const a = (performance.now() - t0) / 1000, st = { look: L[i], t0: +a.toFixed(2) };
+        for (let q = per * 2; q > 0; q--) {   // half-second ticks: first half still, second half a slow pan
+          const still = q > per;
+          box.innerHTML = `<b>${i + 1}/${L.length} ${L[i]}</b> ${Math.ceil(q / 2)} s<br>${still ? "Hold still on the light" : "Pan slowly past it"}`;
+          await wait(500);
+        }
+        Object.assign(st, { t1: +((performance.now() - t0) / 1000).toFixed(2), fps: NATIVE ? NATIVE.stats.fps : null, ms: NATIVE ? NATIVE.stats.ms : null, heat: NATIVE ? NATIVE.stats.thermal : null, ev: METER.ev });
+        segs.push(st);
+      }
+      box.textContent = "Saving the video…";
+      await stopRec();
+    } finally { restore(); removeEventListener("pagehide", restore); }
+    const summary = { kind: "video test", n, at: new Date().toISOString(), page: document.lastModified, app: NATIVE ? (NATIVE.caps || {}).version : "web", aspect: S.aspect, quality: S.q, fps: S.fps, rec: { w: REC.w, h: REC.h }, perLook: per, segments: segs,
+      note: "times are seconds from the start of the recording; first half of each look held still, second half a slow pan" };
+    let where = "";
+    if (NATIVE) {
+      const ready = NATIVE.once("diagReady"); NATIVE.send({ type: "diagStart", name: `SYMBIOZE video test ${n}.zip`, folder: "Download/SYMBIOZE tests" });
+      if (await Promise.race([ready, wait(3000).then(() => null)])) { const fin = NATIVE.once("diagDone"); NATIVE.send({ type: "diagEnd", summary }); await Promise.race([fin, wait(10000)]); where = "the timeline zip is in Downloads › SYMBIOZE tests"; }
+    } else { keep(new Blob([JSON.stringify(summary, null, 1)], { type: "application/json" }), `SYMBIOZE video test ${n}.json`); where = "the timeline file is saved"; }
+    box.style.pointerEvents = "auto";
+    box.innerHTML = `Done: <b>video test ${n}</b>. The video is in the Gallery, ${where}. Upload both in the chat.`;
+    setTimeout(() => box.remove(), 10000); VTEST.on = false;
   }
 };
 
