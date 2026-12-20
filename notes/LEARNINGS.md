@@ -302,3 +302,6 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - p.6-7: flare-line detail = random antialiased radial lines of random intensity, renormalised so every small neighbourhood averages 1, multiplied onto the smooth PSF (keeps the macroscopic falloff).
 - p.7: apply the filter only to I - Imax (light above display white); contract the filter radius for dim pixels for speed.
 - Ritschel et al. 2009 text arrived (47 KB) but not yet read. Hullin et al. 2011 failed (PdfStreamError) - re-request or open in Chrome.
+
+### Test outputs (2026-12-20)
+- Anything a test produces goes into ONE file he uploads (video test: recording inside the zip). Never split results across Gallery + Downloads.
