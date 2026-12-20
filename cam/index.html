@@ -99,14 +99,14 @@
 </div>
 
 <script src="../lib/mp4-muxer.js"></script>
-<script src="../engine.js?v=20261220104123"></script>
-<script src="../fxlib.js?v=20261220104123"></script>
-<script src="../finish.js?v=20261220104123"></script>
-<script src="optics.js?v=20261220104123"></script>
-<script src="depth.js?v=20261220104123"></script>
-<script src="meter.js?v=20261220104123"></script>
-<script src="calib.js?v=20261220104123"></script>
-<script src="native.js?v=20261220104123"></script>
+<script src="../engine.js?v=20261220104442"></script>
+<script src="../fxlib.js?v=20261220104442"></script>
+<script src="../finish.js?v=20261220104442"></script>
+<script src="optics.js?v=20261220104442"></script>
+<script src="depth.js?v=20261220104442"></script>
+<script src="meter.js?v=20261220104442"></script>
+<script src="calib.js?v=20261220104442"></script>
+<script src="native.js?v=20261220104442"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -488,8 +488,12 @@ cv.onclick = e => {
 // S.kit holds the live settings; built-in cameras and your own saved mixes (S.mine) both load into it.
 const KIT = {
   current() { if (S.kit && (OPT.CAMS[S.preset] || (S.mine || {})[S.preset])) return S.kit; return null; },
-  load(name) { S.kit = (S.mine || {})[name] ? { ...S.mine[name] } : OPT.CAMS[name] ? OPT.flat(OPT.CAMS[name]) : null; OPT.reset(); save(); renderKit(); },
+  load(name) { S.kit = (S.mine || {})[name] ? { ...S.mine[name] } : OPT.CAMS[name] ? OPT.flat(OPT.CAMS[name]) : null; S.kitFrom = KIT.stamp(name); OPT.reset(); save(); renderKit(); },
+  // which version of a built-in look the saved settings came from: when the look itself is updated, the app reloads it
+  // instead of keeping an old saved copy (your own saved mixes in S.mine are never touched)
+  stamp(name) { return (S.mine || {})[name] || !OPT.CAMS[name] ? null : JSON.stringify(OPT.flat(OPT.CAMS[name])); },
 };
+setTimeout(() => { if (S.kit && KIT.stamp(S.preset) && S.kitFrom !== KIT.stamp(S.preset)) KIT.load(S.preset); }, 0);   // saved from an older version of this built-in look: take the new one
 function renderKit() {
   const k = S.kit; if (!k) { $("kit").innerHTML = `<p style="font-size:12px;opacity:.7">Pick a camera preset first, then shape it here.</p>`; return; }
   let h = "";
@@ -829,7 +833,7 @@ $("go").onclick = async () => {
     if (NATIVE) startNative(); else E = new Engine(cv);
     OPT.preload(E); METER.curve = OPT.CURVE;   // the meter reads light with the same measured curve
     if (!OPT.CAMS[S.preset] && !(S.mine || {})[S.preset]) { S.preset = "Sunlit film"; KIT.load(S.preset); }   // a look that no longer exists
-    if (!S.kit) KIT.load(S.preset);
+    if (!S.kit || (KIT.stamp(S.preset) && S.kitFrom !== KIT.stamp(S.preset))) KIT.load(S.preset);   // missing, or saved from an older version of this look
     renderPresets(); renderAspects(); setMode(S.mode); setQ(S.q); $("aeaf").classList.toggle("on", S.auto !== false); $("autoBtn").classList.toggle("on", !!S.autosave); $("fps60").classList.toggle("on", S.fps === 60);
     await startCamera();
     $("start").style.display = "none";

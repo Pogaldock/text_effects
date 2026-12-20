@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .5, 280], starMin: .3, starEnergy: 2.2, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .5, 280], starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -388,14 +388,15 @@ const OPT = (() => {
       const T = (typeof window !== "undefined" && window.__ST) || {}, thr = T.thr ?? .6, pkf = T.pk ?? 1;
       // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
       // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
-      const H0 = E.run(`uniform sampler2D uArea; uniform float uPre,uThr,uR,uEn; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+      const SUR = C.starEnergy ? E.blur(L, 45 * sc, null, .125) : null;   // the wide surroundings of every point
+      const H0 = E.run(`uniform sampler2D uArea,uCm,uSur; uniform float uPre,uThr,uR,uEn; float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
           void main(){ vec3 e=texture(uA,vUv).rgb*uPre; float le=lum(e), ring=0.;
           for(int i=0;i<8;i++){ float a=float(i)*.785398; vec2 d=vec2(cos(a),sin(a))/uRes;
             ring=max(ring,lum(texture(uA,vUv+d*uR).rgb)); ring=max(ring,lum(texture(uA,vUv+d*uR*2.2).rgb)); }
           ring*=uPre; float pk=max(le-ring*1.05,0.)*smoothstep(0.,.4,le-uThr)*(1.-smoothstep(.04,.15,texture(uArea,vUv).r));   // not inside big bright areas (a lit screen, a window)
-          if(uEn>0.) pk=max(le-uEn,0.);   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
+          if(uEn>0.) pk=texture(uCm,vUv).r*(1.-smoothstep(.08,.45,lum(texture(uSur,vUv).rgb)))*uEn*le;   // clipped AND dark all around (at a wide scale)   // energy gate (dirty-lens rays): a lamp's recovered light is many times white, a lit wall or window stays near it,
                                           // so only the real lights pass, whatever their size on screen
-          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0 }, "tmp", q);
+          o=vec4(e/max(le,1e-3)*pk/(1.+pk*.08),1.); }`, { uA: L, uArea: area, uPre: pre, uThr: thr, uR: (T.r ?? 3.5) * sc * q, uEn: C.starEnergy || 0, uCm: cm, uSur: SUR || cm }, "tmp", q);
       // crowding: a lone lamp or glint is one peak; a screen full of text is hundreds packed together. Where peaks crowd,
       // their spikes would overlap into a scribble (on real film they merge into a dull haze), so crowded peaks are dropped.
       const dens = E.blur(E.run(`void main(){ o=vec4(vec3(step(.02,dot(texture(uA,vUv).rgb,vec3(.3,.59,.11)))),1.); }`, { uA: H0 }, "tmp", q), 14 * sc, null, .25);
@@ -404,7 +405,7 @@ const OPT = (() => {
       // brighter than its rim, so the visible spikes come from that core alone and are as thin as the etched lines make them.
       // Gather each blob's light (a small blur sums its area), keep only the brightest texel of each blob (a local maximum)
       // and give it the whole blob's energy: a bigger lamp = more energy = longer, brighter spikes, never wider ones.
-      const Hs = E.blur(H, 2.5 * sc, null, q);
+      const Hs = E.blur(H, (C.starEnergy ? 8 : 2.5) * sc, null, q);   // energy mode: gather a whole lamp blob into its centre
       const H1 = E.run(`uniform float uMin; void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)), m=0.;
           for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ if(x==0&&y==0) continue; m=max(m,dot(texture(uA,vUv+vec2(x,y)/uRes).rgb,vec3(.3,.59,.11))); }
           o=vec4(l>m&&l>uMin?c*9.:vec3(0),1.); }`, { uA: Hs, uMin: T.min ?? C.starMin ?? .12 }, "tmp", q);   // uMin: only a real light (a lamp, the sun, a glint) gathers enough; screen text and dim peaks make none   // x9: the 3x3-ish area the blur spread, put back into one texel
