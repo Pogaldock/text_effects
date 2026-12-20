@@ -270,3 +270,6 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Uniform names in looks must not clash with the engine header (uB, uP are taken): use descriptive names.
 - Are.na: anonymous API rate-limits hard after a few hundred calls (429, Retry-After ~60 s); cache responses and back off. Its original-file server bot-checks the laptop: do not fetch those from elsewhere to get round it (auto mode blocks it, rightly).
 - My test renderer must set E.scale = width/1080 (the app does). Without it every blur is zero and blur-based tuning is wrong.
+- Depth looks: snap the depth estimate to the photo's edges (joint bilateral, refineDepth) before using it; raw MiDaS edges are soft and offset, so the flash lit the wall beside a head.
+- Taste feed (wall "for you"): nearest-neighbour scoring copies junk from the picks (blank GIF first frames, error pages, screenshots). Remove junk from BOTH picks and candidates (CLIP text prompts + pixel stats) before scoring.
+- More looks from his picks: Game Boy Camera/Printer (dither boards), Night vision/White phosphor (CCTV/night-vision board), Aura (his "heat map" picks are mostly aura glow, not real thermal).
