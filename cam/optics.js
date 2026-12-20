@@ -53,6 +53,8 @@ const OPT = (() => {
     // slit scan (from the motion-blur / time-smear picks): every line of the picture is a different moment
     "Slit scan": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, hdr: 20, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, .05], gmid: 1, photons: 0, share: .8, scan: 2.5, scanDir: 0 },
     "Time strip": { lens: { ca: .4, dist: .3, soft: .3, vig: .4 }, hdr: 20, glare: .1, halo: .1, star: null, sensor: "film", lut: "ref_slow_shutter", grain: [1, .05], gmid: 1, photons: 0, share: .8, scan: 4, scanDir: 1 },
+    // solarised print (from the X-ray / negative-glow picks): the Sabattier effect, a darkroom process
+    "Solarized": { lens: { ca: .3, dist: .3, soft: .3, vig: .3 }, hdr: 20, glare: .1, halo: .15, star: null, sensor: "sabattier", reflash: 1, grain: [1.2, .06], gmid: 1, photons: 0, share: .8, mono: true },
     "Night haze": { lens: { ca: 1, dist: 1, soft: .8, vig: .6 }, hdr: 40, glare: .3, halo: .2, star: ["star8", 1.2, 130], sensor: "film", lut: "ref_night_haze", grain: [1, 0.068], gmid: 1, gcol: .3, photons: 40, share: 0.8 },
   };
   const tex = {}; let accFresh = true;
@@ -123,7 +125,7 @@ const OPT = (() => {
     screen: { pitch: ["screen pixel size", 2, 16], screenSub: ["red-green-blue stripes", 0, 1], rot: ["screen angle (deg)", -10, 10], tilt: ["screen tilt", -.5, .5], screenBlur: ["screen focus blur", 0, 2] },
     analog: { range: ["radio range (0 close, 1 at the limit)", 0, 1] },
     infrared: { veg: ["leaves glow in infrared", 0, 2] },
-    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal"]], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
+    sensor: { sensor: ["sensor", ["film", "ccd", "screen", "analog", "infrared", "thermal", "sabattier"]], reflash: ["sabattier: second exposure", 0, 2], pal: ["thermal palette (0 iron, 1 rainbow, 2 white hot)", 0, 2], lut: ["film stock", [...STOCKS(), "none"]], smear: ["CCD smear", 0, 3], leak: ["light leak", 0, 1] },
     water: { water: ["in water: path length", 0, 3], waterDown: ["depth below the surface", 0, 3], waterMurk: ["murk (particles)", 0, 2] },
     medium: { glass: ["textured glass in front", 0, 2], glassScale: ["glass bump size", .3, 3] },
     flare: { ghosts: ["lens ghosts (internal reflections)", 0, 3] },
@@ -133,10 +135,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -556,6 +558,25 @@ const OPT = (() => {
           vec3 b=(texture(uA,vUv+d).rgb+texture(uA,vUv-d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25; vec3 s=a+(a-b)*.9;
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
+    } else if (C.sensor === "sabattier") {
+      // Sabattier effect (pseudo-solarisation), as in the darkroom: the film is developed part-way, flashed with white light,
+      // then developed to the end. Where the first image is already dense (bright parts of the scene), the silver blocks the
+      // flash; the thin shadow areas get fully exposed by it and go dense too: the shadows reverse while highlights stay.
+      // Along the edge between a dense and a thin area, developer by-products (bromide) diffuse out of the dense side and
+      // hold back development next to it: thin clear lines (Mackie lines) that print as bright outlines around shapes.
+      const D1 = E.run(ENC + `void main(){ vec3 e=max(texture(uA,vUv).rgb,0.); float l=dot(e,vec3(.3,.59,.11));
+          float d=clamp((log2(l+.004)+6.5)/7.,0.,1.); o=vec4(d,d,d,1.); }`, { uA: L }, "tmp", .5);   // log exposure (the latent image)
+      const Db = E.blur(D1, 3 * sc, null, .5);
+      y = E.run(`uniform sampler2D uD,uDb; uniform float uF; void main(){ float x=texture(uD,vUv).r, xb=texture(uDb,vUv).r;   // x: log exposure 0..1
+          // print tone through the two developments: rises with exposure up to the turning point, then the flash-exposed
+          // reversal takes over (the further past it, the darker): the classic Sabattier curve, turning point set by the flash
+          float x0=mix(.75,.4,clamp(uF*.5,0.,1.));
+          float pr=x<x0?pow(x/x0,1.4):1.-.85*pow((x-x0)/(1.-x0),.7);
+          pr=pr*pr*(3.-2.*pr);                                                  // hard paper: deep blacks, clean whites
+          float mackie=smoothstep(.01,.05,abs(xb-x))*smoothstep(.15,.4,abs(x-x0)+.1);   // edge lines where tones meet across the turning point
+          pr=max(pr,.85*mackie);
+          vec3 c=vec3(pr); c=mix(c,c*vec3(.84,.95,1.1),.7);                    // cold-tone paper
+          o=vec4(c,1.); }`, { uD: D1, uDb: Db, uF: (C.reflash ?? 1) * k });
     } else if (C.sensor === "thermal") {
       // thermal camera (microbolometer, 8-14 um). It sees the heat each surface gives off, not light. The phone has no thermal
       // sensor, so each point's temperature is estimated from what it is: skin ~34 C (and the body under clothes, a bit cooler,
