@@ -656,14 +656,14 @@ const OPT = (() => {
       // bouncing at the input), the fibre-optic output shows a faint honeycomb, and the eyepiece is round. Phosphor:
       // P43 green (pal 0) or white phosphor (pal 1).
       const N = E.run(`void main(){ vec3 c=max(texture(uA,vUv).rgb,0.); float lum=dot(c,vec3(.3,.59,.11));
-          float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.); float nir=c.r*1.2+chl*c.g*2.5+lum*.3;   // what the photocathode sees
+          float chl=clamp((c.g-c.r)/(c.g+c.r+.01),0.,1.); float nir=c.r*.75+chl*c.g*2.+lum*.45;   // what the photocathode sees (skin brighter, not a blob)
           o=vec4(nir,0.,0.,1.); }`, { uA: L }, "tmp", .5);
       const nm = E.run(`void main(){ float s=0.; for(int j=0;j<8;j++) for(int i=0;i<8;i++) s+=texture(uA,(vec2(i,j)+.5)/8.).r; o=vec4(s/64.,0.,0.,1.); }`, { uA: N }, "tmp", [1, 1]);   // ABC: the tube's average current
       const halo = E.blur(E.run(`void main(){ float v=texture(uA,vUv).r; o=vec4(vec3(max(v-1.2,0.)),1.); }`, { uA: N }, "tmp", .25), 18 * sc, null, .25);
       y = E.run(`uniform sampler2D uN,uHl,uM; uniform float uPal,uT; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
           void main(){ float n=texture(uN,vUv).r, m=texture(uM,vec2(.5)).r;
             float g=.42/max(m,.002);                                           // automatic brightness control
-            float v=n*g; v=v/(1.+v*1.1)*1.5;                                  // the microchannel plate saturates softly: bright skin stays textured
+            float v=n*g; v=1.-exp(-v*1.6);                                   // the plate saturates softly (detail kept in the brightest parts)                                  // the microchannel plate saturates softly: bright skin stays textured
             v+=texture(uHl,vUv).r*g*1.4;                                       // halos around lights
             float photons=mix(40.,600.,clamp(m*8.,0.,1.));                    // dark scene: few photons per pixel per frame
             vec2 px=floor(vUv*uRes/1.5); float r=h(px+fract(uT*7.13)*311.);
