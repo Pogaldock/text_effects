@@ -699,26 +699,63 @@ const OPT = (() => {
           vec2 q=(floor(vUv*uRes/2.)+.5)*2./uRes; vec3 c=texture(uA,q).rgb; float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
           o=vec4(clamp(vec3(Y)+(c-Yc),0.,1.),1.); }`, { uA: y, uR: 1.5 * sc });
     } else if (C.sensor === "digicam") {
-      // 2000s compact digital camera in movie mode (his PICT00xx.AVI clips: 720x480 Motion-JPEG): a small CCD read at about
-      // half the frame's pixels (fine detail soft), the camera's tone + colour (measured from his clips: lifted black floor
-      // ~16/255, punchy mids, hard-clipped whites), its edge sharpening (light halos), colour stored at half resolution, and
-      // the gain noise of auto exposure in the dark. Night smear and lamp rays are added by the shutter and star stages.
-      const lt = C.lut ? load(E, C.lut) : null;
-      const half = E.run(`void main(){ vec2 d=.5/uRes; o=vec4((texture(uA,vUv+vec2(-d.x,-d.y)).rgb+texture(uA,vUv+d).rgb+texture(uA,vUv+vec2(d.x,-d.y)).rgb+texture(uA,vUv+vec2(-d.x,d.y)).rgb)*.25,1.); }`, { uA: L }, "tmp", .66);
-      y = E.run(ENC + `uniform sampler2D uLut; uniform float uHasLut,uT,uGain;
+      // 2000s compact digital camera in movie mode, rebuilt on the degradation chain used to synthesise real old-camera footage
+      // (blur, downsample, sensor noise, JPEG: Real-ESRGAN, Wang et al. 2021; Poisson shot + Gaussian read noise in linear light
+      // before the camera's processing: Brooks et al. 2019), with numbers read from his own PICT00xx.AVI files:
+      //   720x480 Motion-JPEG at 25 fps, colour stored 4:2:0, quantisation = the standard JPEG tables x 0.25..2.0 chosen per
+      //   frame by rate control (~5 Mbit/s): busy frames get coarse tables. Fit on 760 of his frames (corr .86):
+      //   scale ~ .5 below a detail of 10 (mean |laplacian| at 180x120, 0-255), then +.25 per unit, up to 2.
+      // The picture is a crop of that 720x480 frame blown up to the phone frame, like his clips cut for a reel.
+      const lt = C.lut ? load(E, C.lut) : null, asp = E.w / E.h, r16 = v => Math.max(16, Math.round(v / 16) * 16);
+      const W0 = r16(asp < 4 / 3 ? 720 * asp / (4 / 3) : 720), H0 = r16(asp < 4 / 3 ? 480 : 480 * (4 / 3) / asp);
+      const gain = OPT.sceneEV == null ? .3 : Math.min(1, Math.max(0, (9 - OPT.sceneEV) / 5));
+      // 1. the CCD: each photosite averages the light over its own area, plus shot + read noise in linear light; then the
+      //    camera's tone and colour (exposed a little hot: skies and lamps clip hard like his clips)
+      const raw = E.run(ENC + `uniform sampler2D uLut; uniform float uHasLut,uT,uGain; uniform vec2 uN;
           float nh(vec2 p){ vec3 q=fract(vec3(mod(floor(p),4096.).xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
           vec3 lut(vec3 c){ c=clamp(c,0.,1.)*31.; float b=floor(c.b), f=c.b-b; vec2 p0=vec2((b*32.+c.r+.5)/1024.,(c.g+.5)/32.), p1=p0+vec2(32./1024.,0.);
             return mix(texture(uLut,p0).rgb,texture(uLut,min(p1,vec2(1.))).rgb,f); }
-          vec3 px(vec2 uv){ vec3 c=enc(clamp(texture(uA,uv).rgb*1.2,0.,1.)); return uHasLut>.5?lut(c):c; }   // exposed a little hot: skies and lamps clip hard like his clips
-          void main(){ vec2 d=vec2(1.)/uRes; vec3 a=px(vUv);
-            vec3 b=(px(vUv+vec2(d.x,0))+px(vUv-vec2(d.x,0))+px(vUv+vec2(0,d.y))+px(vUv-vec2(0,d.y)))*.25;
-            vec3 s=a+(a-b)*1.6;                                                          // in-camera sharpening: light halos on edges
-            vec2 q=(floor(vUv*uRes/vec2(2.,1.))+.5)*vec2(2.,1.)/uRes; vec3 c=px(q);      // colour at half horizontal resolution (MJPEG 4:2:2)
-            float Y=dot(s,vec3(.299,.587,.114)), Yc=dot(c,vec3(.299,.587,.114));
-            vec3 o3=vec3(Y)+(c-Yc)*mix(1.,.3,uGain);                                     // high gain in the dark: the camera drains colour to hide colour noise
-            float n=(nh(gl_FragCoord.xy+uT*13.)-.5)*(.012+.05*uGain);                    // read noise + gain noise in the dark
-            o=vec4(clamp(o3+n,0.,1.),1.); }`, { uA: half, uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 30) % 211,
-          uGain: OPT.sceneEV == null ? .3 : Math.min(1, Math.max(0, (9 - OPT.sceneEV) / 5)), uInv: curveInv(E), uCmax: CMAX }, "tmp", .66);
+          float gs(vec2 p){ float a=max(nh(p),1e-5), b=nh(p+71.3); return sqrt(-2.*log(a))*cos(6.2832*b); }
+          uniform float uBl; void main(){ vec2 d=1./uN; vec3 c=vec3(0); float ws=0.;   // the cheap lens + anti-alias filter: a soft spot about uBl photosites wide
+            for(int j=-3;j<=3;j++) for(int i=-3;i<=3;i++){ vec2 q=vec2(i,j)*.67; float w=exp(-dot(q,q)/(2.*uBl*uBl)); c+=w*texture(uA,vUv+q*d).rgb; ws+=w; } c/=ws;
+            c*=1.2; vec2 f=gl_FragCoord.xy+uT*vec2(13.,7.);
+            vec3 sd=sqrt(c*(.0003+.008*uGain)+pow(.002+.015*uGain,2.));                    // shot (grows with the light) + read noise, more at high gain
+            c+=sd*vec3(gs(f),gs(f+19.),gs(f+37.));
+            c=enc(clamp(c,0.,1.)); o=vec4(uHasLut>.5?lut(c):c,1.); }`,
+        { uA: L, uN: [W0, H0], uLut: lt ? lt.t : null, uHasLut: lt ? 1 : 0, uT: Math.floor(t * 25) % 211, uGain: gain, uBl: C.lensBlur ?? 1.3, uInv: curveInv(E), uCmax: CMAX }, "tmp", [W0, H0]);
+      // 2. in-camera sharpening (light halos on edges), then brightness + colour (YCbCr); high gain drains the colour
+      const ycc = E.run(`uniform float uGain,uSh; void main(){ ivec2 p=ivec2(gl_FragCoord.xy), m=ivec2(uRes)-1; vec3 a=texelFetch(uA,p,0).rgb;
+          vec3 b=(texelFetch(uA,clamp(p+ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(1,0),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p+ivec2(0,1),ivec2(0),m),0).rgb+texelFetch(uA,clamp(p-ivec2(0,1),ivec2(0),m),0).rgb)*.25;
+          vec3 c=a+(a-b)*(uSh); float Y=dot(c,vec3(.299,.587,.114)); vec2 cc=vec2(.564*(c.b-Y),.713*(c.r-Y))*mix(1.,.3,uGain);
+          o=vec4(Y,cc+.5,1.); }`, { uA: raw, uGain: gain, uSh: C.sharpen ?? .8 }, "tmp", [W0, H0]);
+      // 3. colour kept at a quarter of the pixels (4:2:0, as in his files)
+      const chr = E.run(`void main(){ ivec2 p=ivec2(gl_FragCoord.xy)*2; vec2 c=(texelFetch(uA,p,0).gb+texelFetch(uA,p+ivec2(1,0),0).gb+texelFetch(uA,p+ivec2(0,1),0).gb+texelFetch(uA,p+ivec2(1,1),0).gb)*.25;
+          o=vec4(.5,c,1.); }`, { uA: ycc }, "tmp", [W0 / 2, H0 / 2]);
+      // 4. how busy the frame is (decides the compression, as the camera's rate control did)
+      const det = E.run(`void main(){ vec2 d=1./uRes; float c=texture(uA,vUv).r; float l=4.*c-texture(uA,vUv+vec2(d.x,0)).r-texture(uA,vUv-vec2(d.x,0)).r-texture(uA,vUv+vec2(0,d.y)).r-texture(uA,vUv-vec2(0,d.y)).r;
+          o=vec4(abs(l)*255.,0,0,1); }`, { uA: ycc }, "tmp", [W0 / 4, H0 / 4]);
+      // 5. JPEG: 8x8 blocks -> DCT (rows, then columns) -> quantise with the standard tables x the frame's scale -> inverse DCT
+      const DCT = `uniform float uCol,uInv; const float PI16=.19634954;   // pi/16
+          float al(int k){ return k==0?.35355339:.5; }
+          void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int k=uCol>.5?p.y%8:p.x%8; ivec2 b=uCol>.5?ivec2(p.x,p.y-k):ivec2(p.x-k,p.y), st=uCol>.5?ivec2(0,1):ivec2(1,0);
+            vec3 acc=vec3(0); for(int n=0;n<8;n++){ vec3 v=texelFetch(uA,b+st*n,0).rgb-(uInv<.5&&uCol<.5?vec3(.5):vec3(0));   // level shift once, before the first (row) pass
+              acc+= uInv>.5 ? al(n)*v*cos(float(2*k+1)*float(n)*PI16) : v*cos(float(2*n+1)*float(k)*PI16); }
+            o=vec4(uInv>.5?acc+(uCol>.5?vec3(0):vec3(.5)):acc*al(k),1.); }`;
+      const QL = [16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99];
+      const QC = [17,18,24,47,99,99,99,99,18,21,26,66,99,99,99,99,24,26,56,99,99,99,99,99,47,66,99,99,99,99,99,99].concat(Array(32).fill(99));
+      const QUANT = Q => `const float QT[64]=float[64](${Q.map(v => v.toFixed(1)).join(",")}); uniform sampler2D uDet; uniform float uFix;
+          void main(){ ivec2 p=ivec2(gl_FragCoord.xy); float d=0.; for(int j=0;j<4;j++) for(int i=0;i<4;i++) d+=texture(uDet,(vec2(i,j)+.5)/4.).r; d/=16.;
+            float sc=uFix>0.?uFix:clamp(.5+max(d-10.,0.)*.25,.25,2.); float q=max(1.,floor(QT[(p.y%8)*8+p.x%8]*sc+.5))/255.;
+            o=vec4(floor(texelFetch(uA,p,0).rgb/q+.5)*q,1.); }`;
+      const jpeg = (src, dims, Q) => {
+        let a = E.run(DCT, { uA: src, uCol: 0, uInv: 0 }, "tmp", dims); a = E.run(DCT, { uA: a, uCol: 1, uInv: 0 }, "tmp", dims);
+        a = E.run(QUANT(Q), { uA: a, uDet: det, uFix: C.jpegFix || 0 }, "tmp", dims);
+        a = E.run(DCT, { uA: a, uCol: 1, uInv: 1 }, "tmp", dims); return E.run(DCT, { uA: a, uCol: 0, uInv: 1 }, "tmp", dims); };
+      // the DCT works on values around 0: brightness is shifted by .5 inside; colour is already centred on .5
+      const yj = jpeg(ycc, [W0, H0], QL), cj = jpeg(chr, [W0 / 2, H0 / 2], QC);
+      // 6. decode: colour upsampled from its quarter grid, back to RGB
+      y = E.run(`uniform sampler2D uChr; void main(){ float Y=texelFetch(uA,ivec2(gl_FragCoord.xy),0).r; vec2 c=texture(uChr,vUv).gb-.5;
+          o=vec4(clamp(vec3(Y+1.402*c.y, Y-.344*c.x-.714*c.y, Y+1.772*c.x),0.,1.),1.); }`, { uA: yj, uChr: cj }, "tmp", [W0, H0]);
     } else if (C.sensor === "cctv") {
       // security camera in night mode: the IR-cut filter flips out and a ring of 850 nm LEDs around the lens lights the scene.
       // That light falls off with the square of distance (near things glare, the back of the room is black); skin, fabric and
