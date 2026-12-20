@@ -48,7 +48,7 @@ const OPT = (() => {
     "Dusty film": { scratch: .8, lens: { ca: .6, dist: .5, soft: .4, vig: .6 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_dusty_film", grain: [1.1, 0.121], gmid: 1, gcol: .3, photons: 80, share: .8 },
     // his own PICT00xx.AVI clips (2000s digital camera, movie mode, Paris day + night): soft half-res CCD, punchy colour,
     // lifted black floor, sharpening halos; at night long exposures smear motion and a smudged front lens rays every lamp
-    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .35, 170], starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
+    "Digicam movie": { lens: { ca: .6, dist: .5, soft: .3, vig: .3 }, hdr: 30, glare: .4, halo: .5, star: ["smudge", .35, 170], psf: "psf_dirty", starMin: .3, starEnergy: 3, sensor: "digicam", lut: "ref_digicam", autoShutter: .12, grain: [1, 0], photons: 0, share: .8 },
     "Night 800T": { lens: { ca: .4, dist: .3, soft: .3, vig: .45 }, hdr: 12, glare: .1, halo: .06, star: null, sensor: "film", lut: "ref_night_800t", halat: 1, grain: [1.2, .1], gmid: 1, gcol: .25, photons: 60, share: .8 },
     // circular fisheye on film (from the fisheye picks: Lomo Fisheye, Fisheye Baby 110)
     "Lomo fisheye": { circ: .97, lens: { ca: .8, dist: 0, soft: .5, vig: .3 }, hdr: 20, glare: .15, halo: .1, star: null, sensor: "film", lut: "ref_lomo_fisheye", grain: [1, .07], gmid: 1, gcol: .3, photons: 0, share: .8 },
@@ -124,7 +124,7 @@ const OPT = (() => {
       const d = x.getImageData(0, 0, c.width, c.height).data; tex[name] = { t: E.texFrom(d, c.width, c.height), w: c.width, h: c.height }; };
     return null;
   }
-  const STOCKS = () => [...new Set(["film_vivid", "film_warm", "film_faded", ...Object.values(CAMS).map(c => c.lut).filter(Boolean)])];   // every colour table a look uses
+  const STOCKS = () => [...new Set(["film_vivid", "film_warm", "film_faded", ...Object.values(CAMS).map(c => c.lut).filter(Boolean), ...Object.values(CAMS).map(c => c.psf).filter(Boolean)])];   // every colour table a look uses
   function preload(E) { for (const n of STOCKS()) load(E, n); }
 
 
@@ -149,10 +149,10 @@ const OPT = (() => {
     grain: { grainSize: ["grain size", .6, 4], grainAmt: ["grain amount", 0, .5], gmid: ["grain in the mids (pushed film) vs shadows", 0, 1], gcol: ["colour in the grain", 0, 1], gblk: ["grain in the blacks", 0, 1], halat: ["halation (red glow round lights)", 0, 2], slide: ["slide film contrast", 0, 1.5] },
     photons: { ev: ["exposure (stops)", -4, 2], photons: ["photons per pixel (0 = off)", 0, 64], share: ["photons shared by R,G,B", 0, 1], mono: ["black & white sensor", ["no", "yes"]] },
   };
-  const flat = C => ({ starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
+  const flat = C => ({ psf: C.psf || "", starEnergy: C.starEnergy || 0, starMin: C.starMin, autoShutter: C.autoShutter || 0, aura: C.aura || 0, circ: C.circ || 0, reflash: C.reflash ?? 1, scan: C.scan || 0, scanDir: C.scanDir || 0, pal: C.pal || 0, slide: C.slide || 0, pol: C.pol || 0, halat: C.halat || 0, gmid: C.gmid || 0, gcol: C.gcol ?? .5, gblk: C.gblk ?? .35, gsteep: C.gsteep || 1, fish: C.fish || 0, veg: C.veg ?? 1, range: C.range ?? .5, screenSub: C.screenSub ?? .3, mist: C.mist || 0, border: C.border || 0, read: C.read || 0, scratch: C.scratch || 0, multi: C.multi || 0, water: C.water || 0, waterDown: C.waterDown || 0, waterMurk: C.waterMurk ?? 1, glass: C.glass || 0, glassScale: C.glassScale || 1, ghosts: C.ghosts || 0, ca: C.lens.ca, dist: C.lens.dist, soft: C.lens.soft, vig: C.lens.vig, hdr: C.hdr, glare: C.glare, halo: C.halo,
     star: C.star ? C.star[0] : "none", starAmt: C.star ? C.star[1] : 1, starSize: C.star ? C.star[2] : 130, shutter: C.shutter || 0, flash: C.flash || 0,
     sensor: C.sensor, lut: C.lut || "none", smear: C.smear || 0, leak: C.leak || 0, grainSize: C.grain[0], grainAmt: C.grain[1], defocus: C.defocus || 0, dof: C.dof || 0, focusAt: C.focusAt ?? -1, flashPow: C.flashPow || 0, ambient: C.ambient || 0, pitch: C.pitch || 5, rot: C.rot ?? 1.2, tilt: C.tilt ?? .12, screenBlur: C.screenBlur ?? .3, photons: C.photons || 0, ev: C.ev || 0, share: C.share ?? .8, mono: C.mono ? "yes" : "no" });
-  const unflat = f => ({ starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
+  const unflat = f => ({ psf: f.psf || null, starEnergy: f.starEnergy, starMin: f.starMin, autoShutter: f.autoShutter, aura: f.aura, circ: f.circ, reflash: f.reflash, scan: f.scan, scanDir: f.scanDir, pal: f.pal, slide: f.slide, pol: f.pol, halat: f.halat, gmid: f.gmid, gcol: f.gcol, gblk: f.gblk, gsteep: f.gsteep, fish: f.fish, yc: f.yc, cnrFix: f.cnrFix, veg: f.veg, range: f.range, screenSub: f.screenSub, mist: f.mist, border: f.border, read: f.read, scratch: f.scratch, multi: f.multi, water: f.water, waterDown: f.waterDown, waterMurk: f.waterMurk, glass: f.glass, glassScale: f.glassScale, ghosts: f.ghosts, lens: { ca: f.ca, dist: f.dist, soft: f.soft, vig: f.vig }, hdr: f.hdr, glare: f.glare, halo: f.halo,
     star: f.star && f.star !== "none" ? [f.star, f.starAmt, f.starSize] : null, shutter: f.shutter, flash: f.flash, sensor: f.sensor,
     lut: f.lut === "none" ? null : f.lut, smear: f.smear, leak: f.leak, grain: [f.grainSize, f.grainAmt], defocus: f.defocus, dof: f.dof, focusAt: f.focusAt, flashPow: f.flashPow, ambient: f.ambient, pitch: f.pitch, rot: f.rot, tilt: f.tilt, screenBlur: f.screenBlur, photons: f.photons, ev: f.ev, share: f.share, mono: f.mono === "yes" });
   // Measured tone curve of this phone (Galaxy S25 Ultra, back camera, calibration 2026-12-19): picture code 0..255 -> linear
@@ -384,7 +384,7 @@ const OPT = (() => {
       // spikes of neighbouring points overlap into an even haze. So the source is each point's light ABOVE its local
       // surroundings, and every glint gets spikes whose length and brightness follow its own energy: many small sparkles,
       // a few big ones, none pasted. Built at half size so the spikes stay thin; colour only splits at the very tips.
-      const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = .5;
+      const blades = { star6: 6, star8: 8, cross4: 4 }[C.star[0]] || 6, dirs = blades % 2 ? blades : blades / 2, q = C.star[0] === "smudge" ? .34 : .5;
       const T = (typeof window !== "undefined" && window.__ST) || {}, thr = T.thr ?? .6, pkf = T.pk ?? 1;
       // point-ness: how much brighter this point is than the BRIGHTEST spot on two rings around it. A lamp or glint stands
       // alone (passes); a letter on a screen, an edge or a bright line continues into the ring (fails), so text does not explode.
@@ -409,14 +409,42 @@ const OPT = (() => {
       const H1 = E.run(`uniform float uMin; void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)), m=0.;
           for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ if(x==0&&y==0) continue; m=max(m,dot(texture(uA,vUv+vec2(x,y)/uRes).rgb,vec3(.3,.59,.11))); }
           o=vec4(l>m&&l>uMin?c*9.:vec3(0),1.); }`, { uA: Hs, uMin: T.min ?? C.starMin ?? .12 }, "tmp", q);   // uMin: only a real light (a lamp, the sun, a glint) gathers enough; screen text and dim peaks make none   // x9: the 3x3-ish area the blur spread, put back into one texel
+      // Fourier-optics stars (C.psf): the lens's own point-spread function, computed offline from a model of its aperture
+      // and front-glass dirt (notes/psf/make_psf.py: PSF = |FFT(pupil x dirt)|^2 over 15 wavelengths), stamped on every
+      // light. 1) a coarse grid finds the strongest light in each cell (position + the cell's total light), 2) every pixel
+      // sums the PSF of the lights around it, each in its own colour, scaled by its light, turned slightly by its place in
+      // the frame (each lamp crosses a different patch of the glass). Uneven, bunched, faint or missing rays come out of
+      // the physics, not out of a list.
+      const PSF = C.psf ? load(E, C.psf) : null; let PSFSUM = null;
+      if (PSF) {
+        const GX = E.w >= E.h ? 12 : 7, GY = E.w >= E.h ? 7 : 12;
+        const grid = E.run(`uniform vec2 uG,uSrc; uniform float uEs; void main(){ vec2 c0=floor(vUv*uG)/uG; vec4 best=vec4(0); float tot=0.;
+            for(int j=0;j<16;j++) for(int i=0;i<16;i++){ vec2 uv=c0+(vec2(i,j)+.5)/16./uG; vec3 h=texture(uA,uv).rgb; float l=dot(h,vec3(.3,.59,.11));
+              tot+=l; if(l>best.w) best=vec4(uv,0.,l); }
+            o=vec4(best.xy,tot/256.*uSrc.x*uSrc.y/(uG.x*uG.y)*uEs,best.w); }`, { uA: H, uG: [GX, GY], uSrc: [E.w * q, E.h * q], uEs: T.es ?? (C.psfGain || 15) }, "tmp", [GX, GY]);
+        PSFSUM = E.run(`uniform sampler2D uGr,uPsf,uH; uniform vec2 uG; uniform float uExt,uAsp;
+            float hs(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+            void main(){ vec3 acc=vec3(0);
+              for(int j=0;j<12;j++){ if(float(j)>=uG.y) break; for(int i=0;i<12;i++){ if(float(i)>=uG.x) break;
+                vec4 c=texelFetch(uGr,ivec2(i,j),0); if(c.z<=0.) continue;
+                vec2 d=(vUv-c.xy)*vec2(uAsp,1.)/uExt; if(abs(d.x)>1.||abs(d.y)>1.) continue;
+                float a=(c.x-.5)*.6+(c.y-.5)*.4+(hs(c.xy)-.5)*.25; d=mat2(cos(a),-sin(a),sin(a),cos(a))*d;   // its own patch of the glass
+                vec3 v=texture(uPsf,d*.5+.5).rgb; vec3 lin=pow(vec3(10.),v*7.-7.)*smoothstep(1.,.85,max(abs(d.x),abs(d.y)))*smoothstep(.02,.07,length(d));   // the core is the lamp itself, already in the picture
+                vec3 col=texture(uH,c.xy).rgb; col=col/max(dot(col,vec3(.3,.59,.11)),1e-4);
+                acc+=lin*c.z*col; } }
+              o=vec4(acc,1.); }`, { uGr: grid, uPsf: PSF.t, uH: H, uG: [GX, GY], uExt: (C.star[2] || 170) / 1080 * 1.6, uAsp: E.w / E.h }, "tmp", q);
+      }
       const len = C.star[2] / 1080 * E.h * q;   // spike length in half-res texels
-      let sum = null;
+      let sum = PSFSUM;
       // "smudge": not a filter but a dirty / micro-scratched front lens (his PICT digicam clips): every grease streak or
       // scratch scatters light at right angles to itself, so the rays come at a few fixed, uneven angles with uneven
       // strength and length, the same for every lamp in the shot (the streaks are on the glass, not in the scene)
-      const SMUDGE = [[.21, 1, 1], [.74, .55, .7], [1.12, .8, .9], [1.63, .45, .55], [2.15, .9, 1], [2.71, .5, .65]];   // angle (rad), strength, length
+      // one-sided rays at uneven angles (a smear is not a straight line, and the lens barrel cuts part of each fan): some
+      // bunched together, some alone; [angle in degrees, strength, length]
+      const SMUDGE = [[8, 1, 1], [19, .5, .6], [27, .8, .85], [74, .45, .5], [101, .9, .9], [149, .35, .45], [163, .7, .75], [212, .55, .6], [236, 1, .95], [300, .4, .5], [331, .65, .7]]
+        .map(([a, w, l]) => [a * Math.PI / 180, w, l]);
       const rays = C.star[0] === "smudge" ? SMUDGE : Array.from({ length: dirs }, (_, d) => [d * Math.PI / dirs + .35, 1, 1]);
-      for (const [ang, wgt, lf] of rays) {
+      for (const [ang, wgt, lf] of (PSF ? [] : rays)) {
         const dir = [Math.cos(ang), Math.sin(ang)];
         // smudge: each lamp's light crosses its own patch of the front glass (the patch moves with the lamp's place in the
         // frame), so each lamp meets a different mix of streaks: this ray strong for one lamp, faint or missing for another
@@ -426,10 +454,10 @@ const OPT = (() => {
         let st = src, line = null;   // the sum of ever-longer streaks: a sharp bright core along the spike that fades like 1/distance
         for (const step of [1, 3, 9, 27, 81]) {
           if (step * 2 > len * lf) break;
-          st = E.run(`uniform vec2 uD; uniform float uS; void main(){ vec3 acc=vec3(0); float ws=0.;
-              for(int i=-3;i<=3;i++){ float fi=float(i); float w=1./(1.+abs(fi)*1.1);
+          st = E.run(`uniform vec2 uD; uniform float uS,uOne; void main(){ vec3 acc=vec3(0); float ws=0.;
+              for(int i=-3;i<=6;i++){ if(uOne<.5&&i>3) break; if(uOne>.5&&i<0) continue; float fi=float(i); float w=1./(1.+abs(fi)*1.1);
                 vec2 o2=uD*fi*uS/uRes; acc.r+=texture(uA,vUv+o2*1.025).r*w; acc.g+=texture(uA,vUv+o2).g*w; acc.b+=texture(uA,vUv+o2*.975).b*w; ws+=w; }
-              o=vec4(acc/ws,1.); }`, { uA: st, uD: dir, uS: step }, "tmp", q);
+              o=vec4(acc/ws,1.); }`, { uA: st, uD: dir, uS: step, uOne: C.star[0] === "smudge" ? 1 : 0 }, "tmp", q);
           line = line ? E.run(`void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb,1.); }`, { uA: line, uB: st }, "tmp", q) : st;
         }
         sum = sum ? E.run(`uniform float uW; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uB,vUv).rgb*uW,1.); }`, { uA: sum, uB: line, uW: wgt }, "tmp", q)
@@ -437,8 +465,8 @@ const OPT = (() => {
       }
       // a ray is only seen while it is brighter than what lies behind it: faint tails vanish, so bright lamps get long rays
       // and dim ones short stubs (soft knee, not a hard cut)
-      if (C.star[0] === "smudge") sum = E.blur(sum, 2 * sc, null, q);   // the camera's own low resolution softens the rays
-      if (C.star[0] === "smudge") sum = E.run(`void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)); o=vec4(c*smoothstep(.004,.03,l),1.); }`, { uA: sum }, "tmp", q);
+      if (C.star[0] === "smudge" && !PSF) sum = E.blur(sum, 2 * sc, null, q);   // the camera's own low resolution softens the rays
+      if (C.star[0] === "smudge" && !PSF) sum = E.run(`void main(){ vec3 c=texture(uA,vUv).rgb; float l=dot(c,vec3(.3,.59,.11)); o=vec4(c*smoothstep(.004,.03,l),1.); }`, { uA: sum }, "tmp", q);
       // the bright core of each glint blooms a little too (the filter's own scatter)
       const core = E.blur(H, 4 * sc, null, .5);
       sum = E.run(`uniform sampler2D uCo; void main(){ o=vec4(texture(uA,vUv).rgb+texture(uCo,vUv).rgb*1.5,1.); }`, { uA: sum, uCo: core }, "tmp", q);
