@@ -314,3 +314,7 @@ Read this before every GIF. Add a line every time a check shows my first reading
 
 ### App self-update (2026-12-20)
 - Never pass big files (APK, video) through the WebView bridge as base64: 60 MB ran the app out of memory and crash-looped on every open. Native downloads/streams itself (installUrl). Any auto-retry must remember attempts and stop after one failure.
+
+### Test renders can silently go stale (Dec 20)
+- The local test server (port 8765) died and the render harness failed quietly, so three "tuning" runs measured the same old images and showed "no change".
+- Rule: never throw away the harness's output. Check that each output file's time is newer than the edit before reading any numbers from it. If the numbers don't move at all after an edit, suspect the pipeline before the physics.
