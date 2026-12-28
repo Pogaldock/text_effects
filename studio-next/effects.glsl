@@ -400,16 +400,37 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
     vec3 p0 = pen(floor(mod(c.x + c.y * 2. + floor(h1(vec2(id, 6.)) * 2.), 6.))); vec3 ho = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .04; col = ink < .5 ? p0 : ink < 1.5 ? vec3(.985, .98, .96) : ink < 2.5 ? vec3(.03) : ho; al = o; }
   return vec4(mix(a.rgb, col, al), max(a.a, al)); }
 
+//@ wiggle | 3D wiggle | fx | Collage
+//@p amount | How far it swings | 0 | 1 | .45
+//@p speed | Swings per second | .1 | 3 | .7
+//@p rate | Pictures per second, 0 = smooth | 0 | 30 | 10
+//@p path | Path: 0 figure of eight, 1 side to side, 2 circle | 0 | 2 | 0
+//@p x | What stays still: across | 0 | 1 | .5
+//@p y | What stays still: down | 0 | 1 | .5
+//@p zoom | Zoom in to hide the edges | 1 | 1.2 | 1.05
+vec4 run(vec2 uv) { if (hasm < .5) return A(uv); float s = rate > .5 ? floor(t * rate + 1e-3) / rate : t, a = 6.28319 * s * speed; uv = (uv - .5) / zoom + .5;   // the picture is a real relief: every dot moves by how near it is, counted from the thing that stays still
+  vec2 w = (path < .5 ? vec2(sin(a), -.62 * sin(2. * a)) : path < 1.5 ? vec2(sin(a), 0.) : vec2(sin(a), -.7 * cos(a))) * amount * vec2(.085, .085 * asp); float d0 = M(vec2(x, y)).x, hi = 1., lo, d = 1.; vec2 q = uv; float D = 1.;
+  for (int i = 0; i <= 40; i++) { d = 1. - float(i) / 40.; q = uv - w * (d - d0); D = M(q).x; if (D >= d) break; hi = d; } lo = d;   // walk from near to far until something is in the way
+  for (int i = 0; i < 6; i++) { d = (hi + lo) * .5; q = uv - w * (d - d0); D = M(q).x; if (D >= d) lo = d; else hi = d; } q = uv - w * (lo - d0);
+  vec2 st = normalize(w * vec2(1., 1. / asp) + 1e-6); st = vec2(st.x, st.y * asp) * .0022; vec2 e = st * 2.; float f1 = M(q - e).x, f2 = M(q + e).x, bk = min(f1, f2), jump = abs(f1 - f2);
+  if (jump > .07 && (abs(lo - f1) > .02 && abs(lo - f2) > .02 || lo < max(f1, f2) - .02)) { vec2 g = f1 < f2 ? -st : st, back = uv - w * (bk - d0); float n = length((back - q) / st); q += g * (3. + min(n, 40.)); }   // on a cliff = the part that comes into view behind an edge: mirrored from the background beside it
+  return A(mir(q)); }
+
 //@ tileflow | Square by square | tr | Collage
 //@p n | Squares across | 8 | 60 | 30
 //@p wide | How ragged the edge is | .1 | 2 | .9
-//@p dir | Comes from: 0 right, 1 left, 2 below, 3 above | 0 | 3 | 0
+//@p dir | Comes from: 0 right, 1 left, 2 below, 3 above, 4 everywhere | 0 | 4 | 0
+//@p stay | Stays half way for (part of the time) | 0 | .95 | 0
+//@p part | Half way = this much covered | .1 | .9 | .4
+//@p room | Keeps clear of the subject | 0 | 1 | .5
 //@p lines | Grid lines | 0 | 1 | .75
 //@p live | Squares change their mind | 0 | 1 | .4
-vec4 run(vec2 uv) { float N = floor(n + .5); vec2 G = vec2(N, floor(N / asp + .5)), c = floor(uv * G), f = fract(uv * G), m = (c + .5) / G; float o = dir < .5 ? 1. - m.x : dir < 1.5 ? m.x : dir < 2.5 ? 1. - m.y : m.y;
-  float beat = floor(t * 5. + h1(c + 7.) * 5.), hh = mix(h1(c), h1(c + beat * 13.), step(1. - live * .35, h1(c + 50.))), far = pow(hh, 1.6);   // a few squares run far ahead, most stay close to the edge
-  float q = p * (1. + wide) - o - (1. - far) * wide * 0. - hh * wide; float on = step(0., q); if (p <= .001) on = 0.; if (p >= .999) on = 1.;
-  vec4 a = mix(A(uv), B(uv), on); vec2 px = G / res; float lw = max(1., res.x / 720. * .9), gl = lines * smoothstep(0., .12, p) * (1. - smoothstep(.86, 1., p)); vec2 k = 1. - smoothstep(px * lw * .5, px * (lw * .5 + 1.), min(f, 1. - f)), hi = (1. - smoothstep(px * lw, px * lw * 2.4, f)) * (1. - k);
+vec4 run(vec2 uv) { float N = floor(n + .5); vec2 G = vec2(N, floor(N / asp + .5)), c = floor(uv * G), f = fract(uv * G), m = (c + .5) / G; float o = dir < .5 ? 1. - m.x : dir < 1.5 ? m.x : dir < 2.5 ? 1. - m.y : dir < 3.5 ? m.y : h1(c + 90.);
+  float e = (1. - stay) * .5, k0 = stay < .01 ? p : p < e ? part * p / e : p > 1. - e ? part + (1. - part) * (p - 1. + e) / e : part;
+  float beat = floor(t * 5. + h1(c + 7.) * 5.), hh = mix(h1(c), h1(c + beat * 13.), step(1. - live * .35, h1(c + 50.)));
+  float near = 0.; if (hasm > .5 && room > .01) for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) { vec2 v = vec2(i, j); float r = length(v); if (r > .5 + room * 3.6) continue; near = max(near, M(m + v / G).y); }   // squares never land on the subject or right beside it, until the very end
+  float last = smoothstep(.80, .98, p), q = k0 * (1. + wide) - o - hh * wide, on = step(0., q) * (near > .35 ? step(h1(c + 31.), last) : 1.); if (p <= .001) on = 0.; if (p >= .999) on = 1.;
+  vec4 a = mix(A(uv), B(uv), on); vec2 px = G / res; float lw = max(1., res.x / 720. * .9), gl = lines * smoothstep(0., .12, min(p * 1., p * L / .25 * .12)) * (1. - smoothstep(.0, 1., (p * L - L + .2) / .2)); vec2 k = 1. - smoothstep(px * lw * .5, px * (lw * .5 + 1.), min(f, 1. - f)), hi = (1. - smoothstep(px * lw, px * lw * 2.4, f)) * (1. - k);
   a.rgb = mix(a.rgb, a.rgb * .16, max(k.x, k.y) * gl); a.rgb += max(hi.x, hi.y) * .07 * gl; return a; }
 
 //@ dissolve | Dissolve | tr | Soft

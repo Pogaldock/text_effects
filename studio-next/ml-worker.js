@@ -3,7 +3,7 @@
 // Runs on the processor: the browser's graphics card route gives wrong cut-outs with these models (measured Dec 2026). tools.js starts several of these side by side instead.
 const CDN = new URL("ort/", location.href).href;   // ONNX Runtime Web 1.31.1 (MIT), kept here so the tools never depend on another site
 importScripts(CDN + "ort.wasm.min.js"); ort.env.wasm.wasmPaths = CDN; ort.env.logLevel = "error"; ort.env.wasm.numThreads = 1;
-const FILES = { face: "models/yunet.onnx", rvm: "models/rvm.onnx", samE: "models/sam_enc.onnx", samD: "models/sam_dec.onnx", beats: "models/beats.onnx", subject: "models/subject.onnx", fill: ["models/fill.onnx.part00", "models/fill.onnx.part01"] };
+const FILES = { face: "models/yunet.onnx", rvm: "models/rvm.onnx", samE: "models/sam_enc.onnx", samD: "models/sam_dec.onnx", beats: "models/beats.onnx", subject: "models/subject.onnx", depth: "models/depth.onnx", fill: ["models/fill.onnx.part00", "models/fill.onnx.part01"] };
 const SES = {}; let CUR = 0;
 async function piece(file, done, all) {   // downloads once, then stays in this browser
   const url = new URL(file, location.href).href, c = await caches.open("studio-models"); let r = await c.match(url);
@@ -28,6 +28,8 @@ const OPS = {
     const r = await s.run(feed(REC)); REC = [r.r1o, r.r2o, r.r3o, r.r4o]; return U8(r.pha.data);
   },
   async subject({ px }) { const s = await session("subject"); return U8((await s.run({ pixel_values: T4(chw(px, 1024, 1024, [0, 0, 0], [255, 255, 255]), [1, 3, 1024, 1024]) })).alphas.data); },
+  async depth({ px, w, h }) {   // Depth Anything V2 small. w, h = multiples of 14. Gives nearness 0..255, nearest = white
+    const s = await session("depth"), d = Object.values(await s.run({ pixel_values: T4(chw(px, w, h, [123.675, 116.28, 103.53], [58.395, 57.12, 57.375]), [1, 3, h, w]) }))[0].data, q = Float32Array.from(d).sort(), a = q[Math.floor(q.length * .005)], b = q[Math.floor(q.length * .995)]; return Uint8Array.from(d, v => Math.max(0, Math.min(255, (v - a) / (b - a + 1e-6) * 255))); },
   async samE({ px, key }) { const s = await session("samE"), r = await s.run({ pixel_values: T4(chw(px, 1024, 1024, [123.675, 116.28, 103.53], [58.395, 57.12, 57.375]), [1, 3, 1024, 1024]) }); if (key == null) EMB = r; else EMBS[key] = r; await session("samD"); return true; },
   async samD({ pts, prior, key, last }) {   // pts = [[x, y, 1 keep | 0 leave out]] in 0..1024. Gives a 256x256 map (0..255). prior = last map, to keep the same thing from frame to frame
     const E = key == null ? EMB : EMBS[key], n = pts.length, s = await session("samD"), r = await s.run({ input_points: T4(new Float32Array(pts.flatMap(p => [p[0], p[1]])), [1, 1, n, 2]), input_labels: new ort.Tensor("int64", new BigInt64Array(pts.map(p => BigInt(p[2]))), [1, 1, n]), image_embeddings: E.image_embeddings, image_positional_embeddings: E.image_positional_embeddings }), m = r.pred_masks.data, N = 65536;
