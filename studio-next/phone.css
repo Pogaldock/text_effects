@@ -57,3 +57,4 @@ body.phone { font-size:14px; overscroll-behavior:none; position:fixed; inset:0; 
 .phone #ctM { display:block; min-height:34px; } .phone #ctw:not(.more) .ctx { display:none; } .phone #ctw { padding-top:7px; }
 .phone #ctw > * { min-width:0; max-width:100%; } .phone .ctr label { flex:1 1 0; } .phone .ctr input { width:0; } .phone .ctr button { flex:none; }
 .phone .ctx .seg button { padding:2px 4px; font-size:11.5px; } .phone .ctx > span { font-size:12px; } .phone .ctx .seg { min-width:0; }
+.phone .ctx { flex-wrap:wrap; } .phone .ctx > span { flex:1 0 100%; } .phone .ctx .seg button { flex:1 1 0; font-size:12px; }
