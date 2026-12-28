@@ -334,3 +334,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - The 8 useful features (p. 4): frame mean luma (dark scene -> lights likely), similarity to a disk and major/minor axis ratio (lights round or slightly oval; a screen window is a big rectangle), luma std inside, median luma and skewness, slope and offset of the surround profile (the lamp glow test we use).
 - A blurred clipped-mask boost (LDR2HDR) makes bigger objects brighter and flickers at the threshold (p. 7); a low-pass "diffuse white" threshold (Meylan 2007) fails on bright scenes with big objects (p. 8). Both are what our early gates did.
 - Not obtained: Meylan, Daly & Süsstrunk 2006 and Abebe et al. 2015 (paper bot found nothing; EPFL copy behind a human check).
+
+### Batch 8, 28 Dec 2026
+- light-beams. Guess 1: the filled word smeared toward a point: flat orange, no lines. Guess 2: plus drawn lines where edges run along the ray: closer, still sticker-like. Final: only the OUTLINE (counters filled) is exposed while the camera moves; colour = how much exposure a point collected (one pass red-brown, two orange, along the ray yellow). Hollows, darker top part and yellow lines then all appear by themselves. Add up exposure exactly (overlap of each step with the outline band), not by sampling: no noise.
+- box-words. Guess: white letters + smear. Final: a slow tube = a one-sided average along the line, so each stroke starts grey on its left and leaves a dim ghost on its right.
+- dragged pixels: keep the BRIGHTEST colour met on the way, not the last one before the edge.
+- contour lines need a truly smooth surface (B-spline of small averages); a sampled blur gives jagged lines.
+- Test every effect as a caption with Reel Studio's capLearn on two words: 18 of 102 hold the word clean and change well. They are the tap-to-apply tiles (studio-next/caps/list.json + a small clip each).

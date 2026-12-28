@@ -105,6 +105,49 @@ vec4 run(vec2 uv) { float fr = floor(t * 16.); vec2 w = (vec2(h1(vec2(fr, 1.)), 
   for (int i = 0; i < 5; i++) { float k = float(i); if (h1(vec2(fr, k + 20.)) < dust * .7) { vec2 q = vec2(h1(vec2(fr, k + 30.)), h1(vec2(fr, k + 40.))); vec2 d = (uv - q) * vec2(asp, 1.); d = rot(d, h1(vec2(fr, k)) * 6.3); float r = mix(.002, .009, h1(vec2(fr, k + 50.))); float s = k < 3. ? length(d * vec2(1., 1.6)) / r : length(vec2(max(abs(d.x) - .045, 0.), d.y + .25 * d.x * d.x * 60. * .04)) / .0016; o = mix(o, vec3(k == 1. ? .95 : .05), 1. - smoothstep(.7, 1.2, s)); } }
   o *= 1. - .55 * pow(length((uv - .5) * vec2(.9, 1.)) * 1.35, 3.); return vec4(o, c.a); }
 
+//@ discs | Light discs | fx | Light
+//@p size | Disc size | .008 | .08 | .03
+//@p thr | Only brighter than | .3 | .98 | .72
+//@p spark | Small sparkles only | 0 | 1 | .75
+//@p dark | Darken the rest | 0 | 1 | .55
+//@p amount | Strength | 0 | 1 | 1
+vec4 run(vec2 uv) { vec2 as = vec2(asp, 1.), q = uv * as; float cs = size * .62; vec2 b = floor(q / cs); float w = 0., rim = 0., halo = 0.; vec3 col = vec3(0); vec4 src = A(uv);
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 cell = b + vec2(i, j); float best = 0.; vec2 at = vec2(0); vec3 bc = vec3(0); for (int k = 0; k < 4; k++) { vec2 r = vec2(h1(cell + float(k) * 7.3), h1(cell.yx + float(k) * 3.1 + 40.)); vec2 c = (cell + r) * cs / as; if (c.x < 0. || c.y < 0. || c.x > 1. || c.y > 1.) continue; vec3 s = A(c).rgb; float l = lum(s); if (l > best) { best = l; at = c * as; bc = s; } }
+    float on = smoothstep(thr, thr + .1, best); if (on <= 0.) continue; float ar = 0.; for (int k = 0; k < 5; k++) { float a = float(k) * 1.2566 + 1.; ar += lum(A(clamp(at / as + vec2(cos(a), sin(a)) * size * 1.5 / as, 0., 1.)).rgb) / 5.; } on *= mix(1., smoothstep(.1, .3, best - ar), spark); if (on <= .02) continue; float R = size * (.82 + .3 * h1(cell + 91.)), d = length(q - at), px = max(2.2 / res.y, R * .05), comb = q.y > at.y ? h1(vec2(floor(q.x * 420.), 5.)) * .07 * R : 0., k = smoothstep(R + comb + px, R + comb - px, d), full = smoothstep(thr + .02, thr + .16, best); k *= mix(.35, 1., full) * on; if (k > w) { w = k; col = mix(bc, vec3(1., .995, .97), .55 + .4 * full); } rim = max(rim, smoothstep(R * .16, 0., abs(d - R * .92)) * on * .3); halo += exp(-max(d - R, 0.) / (R * .22)) * on * full * .3; }
+  vec3 bk = vec3(0); for (int i = 0; i < 12; i++) { float a = float(i) * 2.4, r = sqrt(float(i) / 12.) * size * .5; bk += A(clamp(uv + vec2(cos(a), sin(a)) * r / as, 0., 1.)).rgb; } bk /= 12.; bk *= mix(vec3(1), vec3(.42, .5, .55), dark);
+  vec3 o = mix(bk, col, w); o += min(halo, .55) * (1. - w) * vec3(.95, .97, .95); o += rim * (1. - w) * .6 * vec3(1., .97, .92); return vec4(mix(src.rgb, o, amount), src.a); }
+
+//@ dragx | Dragged pixels | fx | Glitch
+//@p amount | How far | 0 | 1 | .55
+//@p thr | Drags what is brighter than | 0 | 1 | .45
+//@p rows | Line height | 1 | 12 | 2
+//@p breathe | Breathe in and out | 0 | 1 | 0
+//@p dir | Angle | 0 | 360 | 0
+vec4 run(vec2 uv) { float rh = rows * res.y / 1920. / res.y; vec2 as = vec2(asp, 1.), D = vec2(cos(radians(dir)), sin(radians(dir))), N = vec2(-D.y, D.x), q = uv * as; float al = dot(q, D), ac = (floor(dot(q, N) / rh) + .5) * rh; float r = h1(vec2(floor(dot(q, N) / rh), 3.)), r2 = ns(vec2(dot(q, N) * 26., 7.)); float am = amount * mix(1., .5 - .5 * cos(t * 1.726), breathe); float far = am * am * (.12 + 1.25 * r2 * r2 + .5 * r) * 1.1; vec2 o = al * D + ac * N; vec4 src = A(uv), got = src; float th = mix(1.02, thr, smoothstep(0., .25, am)) - .5 * smoothstep(.6, 1., am);
+  if (lum(src.rgb) > th) { const int S = 70; float st = max(far / float(S), 1. / res.y), a0 = floor(al / st) * st; for (int i = 1; i <= S; i++) { vec2 u = (D * (a0 - st * float(i)) + ac * N) / as; if (st * float(i) > far) break; if (u.x < 0. || u.y < 0. || u.x > 1. || u.y > 1.) break; vec4 c = A(u); if (lum(c.rgb) < th) break; if (lum(c.rgb) > lum(got.rgb) - .015) got = c; } } return vec4(got.rgb, src.a); }
+
+//@ marble | Marble lines | fx | Print and pixel
+//@p lines | How many lines | 3 | 40 | 20
+//@p soft | Smoothness | .004 | .06 | .014
+//@p flow | Flow | -2 | 2 | .5
+//@p shadow | Shadows stay black | 0 | 1 | .4
+//@p colour | Keep colour | 0 | 1 | 0
+vec4 run(vec2 uv) { vec4 src = A(uv); vec2 as = vec2(asp, 1.), q = uv * as / soft - .5, b = floor(q), f = q - b; vec4 wx = vec4((1. - f.x) * (1. - f.x) * (1. - f.x), 3. * f.x * f.x * f.x - 6. * f.x * f.x + 4., -3. * f.x * f.x * f.x + 3. * f.x * f.x + 3. * f.x + 1., f.x * f.x * f.x) / 6., wy = vec4((1. - f.y) * (1. - f.y) * (1. - f.y), 3. * f.y * f.y * f.y - 6. * f.y * f.y + 4., -3. * f.y * f.y * f.y + 3. * f.y * f.y + 3. * f.y + 1., f.y * f.y * f.y) / 6.;
+  float n = 0.; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { vec2 c = (b + vec2(i, j) - .5) * soft; float s = 0.; for (int k = 0; k < 6; k++) { float a = float(k) * 1.0472 + .3, r = k % 2 == 0 ? .3 : .55; s += lum(A(clamp((c + vec2(cos(a), sin(a)) * r * soft) / as, 0., 1.)).rgb); } n += s / 6. * wx[i] * wy[j]; }   // a smooth surface through the picture's light and dark, so its height lines are smooth too
+  float h = n * lines - t * flow + (ns(uv * as * 5.) - .5) * .5, fw = clamp(length(vec2(dFdx(n), dFdy(n))) * lines * 1.6 + .02, .02, 1.2); vec3 v; for (int c = 0; c < 3; c++) { float x = abs(fract(h + float(c - 1) * min(.05, fw * .16)) - .5) * 2.; v[c] = smoothstep(.45 - fw, .45 + fw, x); }
+  float dk = smoothstep(.03 + shadow * .2, .08 + shadow * .3, n); vec3 ink = mix(vec3(.93, .85, .82), src.rgb * 1.35 + .1, colour); ink = mix(ink, vec3(1.), smoothstep(.84, .97, n)); return vec4(mix(vec3(.05, .05, .055), ink, v * dk), src.a); }
+
+//@ tube | Blue tube | fx | Tape and film
+//@p edge | Bright edges | 0 | 1 | .6
+//@p hard | Contrast | 0 | 1 | .6
+//@p wobble | Line wobble | 0 | 1 | .4
+//@p frame | Tube frame | 0 | 1 | 1
+//@p blue | Blue | 0 | 1 | 1
+vec4 run(vec2 uv) { vec2 d = uv * 2. - 1.; float fr = 1.; vec2 u = uv; if (frame > .01) { vec2 e = d * (1. + frame * .075); e *= 1. + frame * .05 * d.yx * d.yx; u = e * .5 + .5; vec2 a = abs(e); vec2 k = max(a - vec2(.86, .86 + .08 * (1. - asp)), 0.) / vec2(.14, .14 / max(1. / asp * .56, .5)); fr = smoothstep(1.02, .94, max(max(a.x, a.y), length(k) * .5 + .52)); }
+  float ln = floor(u.y * 480.); u.x += (h1(vec2(ln, floor(t * 24.))) - .5) * .004 * wobble + (ns(vec2(u.y * 40., t * 3.)) - .5) * .007 * wobble + sin(u.y * 190. + ns(vec2(u.y * 22., 3.)) * 9.) * .0022 * wobble; float px = 1. / 620.; vec4 src = A(clamp(u, 0., 1.)); float l = 0., near = 0.; for (int i = 0; i < 6; i++) { l += lum(A(clamp(u - vec2(px * float(i) * .7, 0.), 0., 1.)).rgb) / 6.; near += lum(A(clamp(u + vec2(px * (float(i) + 2.) * 1.3, 0.), 0., 1.)).rgb) / 6.; } float up = lum(A(clamp(u - vec2(0., px * 3.), 0., 1.)).rgb), g = l - near, gy = l - up;
+  float v = l; v = mix(v, smoothstep(.5 - .42 * (1. - hard * .75), .5 + .42 * (1. - hard * .75), v), .55 + .45 * hard) * .72; v += edge * (smoothstep(.015, .11, g) * 1.15 - smoothstep(.03, .2, -g) * .35 + smoothstep(.04, .2, abs(gy)) * .25); v += (h1(vec2(ln, floor(u.x * 640.) + floor(t * 24.) * 7.)) - .5) * .05 + (ns(vec2(u.x * 210., u.y * 300. + floor(t * 24.) * 9.)) - .5) * .13; v *= .94 + .06 * sin(u.y * 480. * 6.2832) ; v = clamp(v, 0., 1.15);
+  vec3 b = mix(vec3(.02, .045, .075), vec3(.33, .6, .79), smoothstep(0., .72, v)); b = mix(b, vec3(.93, .985, 1.), smoothstep(.68, 1.05, v)); vec3 o = mix(vec3(v), b, blue); o *= mix(1., .8, dot(d, d) * .35 * frame); o = mix(vec3(.008, .02, .035), o, fr); return vec4(o, frame > .01 ? 1. : src.a); }
+
 //@ grain | Grain | fx | Tape and film
 //@p amount | Strength | 0 | 1 | .3
 //@p size | Size | 1 | 6 | 1.5

@@ -1,0 +1,20 @@
+[
+ {"id": "stretch-echo", "name": "Stretch", "cap": {"D": 0.36, "h0": 0, "h1": 0.162, "sw": 0.342, "skip": 0, "len": 0.2, "at": "swap"}},
+ {"id": "slice-morph", "name": "Slices", "cap": {"D": 5.37, "h0": 5.1015, "h1": 8.1445, "sw": 9.3445, "skip": 0.053, "len": 0.4, "at": "swap"}},
+ {"id": "scanline-swap", "name": "Line swap", "cap": {"D": 4.34, "h0": 4.0507, "h1": 6.4377, "sw": 7.161, "skip": 0.0297, "len": 0.4, "at": "swap"}},
+ {"id": "light-beams", "name": "Light beams", "cap": {"D": 2.5, "h0": 0.75, "h1": 1.875, "sw": 2.5, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "bead-letters", "name": "Beads", "cap": {"D": 3.2, "h0": 1.12, "h1": 2.4, "sw": 3.04, "skip": 0.08, "len": 0.4, "at": "swap"}},
+ {"id": "star-glint", "name": "Star glints", "cap": {"D": 2.2, "h0": 0.3736, "h1": 1.9094, "sw": 2.2, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "shard-assemble", "name": "Shards", "cap": {"D": 2.76, "h0": 1.012, "h1": 2.622, "sw": 2.76, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "drip-melt", "name": "Melt", "cap": {"D": 2.2, "h0": 0, "h1": 1.3283, "sw": 1.5358, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "flip-echo", "name": "Flip", "cap": {"D": 4.5, "h0": 3.225, "h1": 5.325, "sw": 6.525, "skip": 0.225, "len": 0.4, "at": "swap"}},
+ {"id": "vhs-tape", "name": "Tape", "cap": {"D": 1.64, "h0": 0.0841, "h1": 0.799, "sw": 0.841, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "ember-streak", "name": "Ember", "cap": {"D": 7.3, "h0": 2.4333, "h1": 5.475, "sw": 6.675, "skip": 1.8583, "len": 0.4, "at": "swap"}},
+ {"id": "squash-scan", "name": "Squash scan", "cap": {"D": 1.6, "h0": 1.0947, "h1": 1.5579, "sw": 1.7684, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "liquid-pulse", "name": "Liquid", "cap": {"D": 1.9, "h0": 1.7761, "h1": 2.3957, "sw": 2.7674, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "red-blur-slide", "name": "Blur slide", "cap": {"D": 6.8, "h0": 4.42, "h1": 5.44, "sw": 6.5733, "skip": 3.4467, "len": 0.4, "at": "swap"}},
+ {"id": "bar-letters", "name": "Bars", "cap": {"D": 3.2, "h0": 1.0133, "h1": 2.6133, "sw": 3.2, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "puff-burst", "name": "Puff", "cap": {"D": 5.8, "h0": 1.3533, "h1": 1.74, "sw": 1.9333, "skip": 4.02, "len": 0.4, "at": "swap"}},
+ {"id": "stutter-spin", "name": "Spin", "cap": {"D": 1.1, "h0": 0.5923, "h1": 0.7192, "sw": 1.3538, "skip": 0, "len": 0.4, "at": "swap"}},
+ {"id": "font-flicker", "name": "Font flicker", "cap": {"D": 0.7, "h0": 0.595, "h1": 0.665, "sw": 0.98, "skip": 0, "len": 0.4, "at": "swap"}}
+]
