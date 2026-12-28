@@ -92,12 +92,14 @@ function renderSoundLanes(lane) {
   }
 }
 function setStart(b, r) { r = Math.max(0, r); if (b.o != null) b.o = +r.toFixed(3); else b.s = +SRC(r).toFixed(3); }
-function drag1(ev, mv) { let started = false; const x0 = ev.clientX;
-  const m = e => { const dx = (e.clientX - x0) / PXS; if (!started && Math.abs(e.clientX - x0) < 3) return; if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } mv(dx, e); dirty = true; renderTL(); };
+function drag1(ev, mv) { let started = false; const x0 = ev.clientX, sc = scrolled();
+  const m = e => { const dx = (e.clientX - x0 + sc()) / PXS; if (!started && Math.abs(e.clientX - x0) < 3) return; if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } mv(dx, e); dirty = true; renderTL(); };
   const up = () => { removeEventListener("pointermove", m); removeEventListener("pointerup", up); if (started) { autosave(); renderInsp(); if (playing) sndPlay(); } };
   addEventListener("pointermove", m); addEventListener("pointerup", up); }
 function moveSound(ev, b) { const r0 = sndStart(b); const k = b.o != null ? "mus" : "sfx"; drag1(ev, dx => { let r = r0 + dx; r += snapO([r, r + b.len], k); setStart(b, r); msg(`Starts at ${fmt(sndStart(b))} in the reel`); }); }
 function slipSound(ev, b) { const in0 = b.in || 0, dur = SND[b.src]?.buf?.duration || 1e9; drag1(ev, dx => { b.in = +Math.max(0, Math.min(dur - b.len, in0 - dx)).toFixed(3); msg(`Plays from ${b.in.toFixed(2)} s into the sound`); }); }
+function splitSound() { const L = listOf(SEL.kind), i = SEL.i, b = L[i], at = OUT(T) - sndStart(b); if (at < .05 || at > b.len - .05) { msg("Put the playhead inside the sound"); return; }
+  change(() => { const c = { ...JSON.parse(JSON.stringify(b)), in: +((b.in || 0) + at).toFixed(3), len: +(b.len - at).toFixed(3), fi: 0 }; setStart(c, sndStart(b) + at); b.len = +at.toFixed(3); b.fo = 0; b.fi = Math.min(b.fi || 0, at); c.fo = Math.min(c.fo || 0, c.len); L.splice(i + 1, 0, c); SEL = { kind: SEL.kind, i: i + 1 }; }, "Split"); }
 function trimSound(ev, b, side) { ev.stopPropagation(); ev.preventDefault(); const r0 = sndStart(b), in0 = b.in || 0, len0 = b.len, dur = SND[b.src]?.buf?.duration || 1e9;
   drag1(ev, dx => { dx += snapO([side === "r" ? r0 + len0 + dx : r0 + dx], b.o != null ? "mus" : "sfx"); if (side === "r") b.len = +Math.max(.05, Math.min(dur - in0, len0 + dx)).toFixed(3);
     else { const d = Math.max(-in0, Math.min(len0 - .05, dx)); b.in = +(in0 + d).toFixed(3); b.len = +(len0 - d).toFixed(3); setStart(b, r0 + d); }

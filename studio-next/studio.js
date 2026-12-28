@@ -91,13 +91,18 @@ function wordAt(t) { let wd = null; for (const w of WD()) { if (w.s <= t + .02) 
 // ---------------------------------------------------------------- media elements
 const vTake = document.createElement("video"), vAlpha = document.createElement("video");
 vTake.preload = vAlpha.preload = "auto"; vAlpha.muted = true; vTake.playsInline = vAlpha.playsInline = true;
-const TKV = {}, IMGS = {}, THUMB = {};
+const PHONE = Q.get("phone") ? Q.get("phone") !== "0" : LS.get("studio-view", "") ? LS.get("studio-view", "") === "phone" : Math.min(innerWidth, screen.width || 1e4) < 700 || (matchMedia("(pointer: coarse)").matches && Math.min(innerWidth, innerHeight) < 600);   // phone.js draws the phone layout
+// while paused, a video gets one seek at a time and then straight the newest one: a finger drags faster than a phone can jump
+function vGo(v, t) { if (!playing && v.seeking) { v._w = t; return; } v._w = null; v.currentTime = t; }
+const vNext = v => v.addEventListener("seeked", () => { if (v._w != null) { const t = v._w; v._w = null; v.currentTime = t; } });
+vNext(vTake); vNext(vAlpha);
+const TKV = {}, IMGS = {}, THUMB = {}, VDUR = {};
 const gifHolder = document.createElement("div"); gifHolder.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none";
 document.body.appendChild(gifHolder);   // animated GIF/WebP only animate when they're in the page
 async function tkVid(clip) {
   if (TKV[clip]) return TKV[clip];
-  const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.playsInline = true; TKV[clip] = v;
-  const u = await media("takeovers/" + clip); if (u) v.src = u; v.addEventListener("seeked", () => draw()); return v;
+  const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.playsInline = true; TKV[clip] = v; vNext(v); v.addEventListener("loadedmetadata", () => { VDUR["tk:" + clip] = v.duration; });
+  const u = await media("takeovers/" + clip); if (u) v.src = u; v.addEventListener("seeked", () => { REDRAW = 1; }); return v;
 }
 // Animated GIF/WebP are decoded frame by frame (ImageDecoder) and drawn at the frame for the playhead time,
 // so they move when you play AND when you scrub, timed like the render (from the start of their block).
@@ -107,41 +112,63 @@ let CLEAN = 0;   // tools.js: 1 = the picture without elements, captions, credit
 let URLHOOK = null;   // bring.js: files made in this session
 const imgURL = async name => { const l = URLHOOK && URLHOOK(name); if (l) return l; const u = await media("imgs/" + name); if (u) return u; const x = URLS[name] || ([...ED.bg, ...(ED.over || [])].find(b => b.src === name && b.url) || (ED.bin || []).find(b => b.name === name))?.url; return x || null; };
 function img(name) {
-  if (isVid(name)) { vid(name); return { naturalWidth: 0 }; }
+  if (isVid(name)) return { naturalWidth: 0 };   // clips open when the playhead gets near them (pool below)
   if (IMGS[name]) return IMGS[name];
   const im = new Image(); IMGS[name] = im; gifHolder.appendChild(im);
   imgURL(name).then(async u => {
     if (!u) return; im.onload = () => draw(); im.crossOrigin = "anonymous"; im.onerror = () => { if (im.crossOrigin) { im.removeAttribute("crossorigin"); im.src = u; } }; im.src = u;   // readable copy first (effects need it), plain copy if the site refuses
-    if (!/\.(gif|webp|png)$/i.test(name) || !("ImageDecoder" in window)) return;
-    try {
+    if (/\.(gif|webp|png)$/i.test(name) && "ImageDecoder" in window && !PHONE) animLoad(name, u);
+  });
+  return im;
+}
+async function animLoad(name, u) {   // every frame of a moving picture, ready to draw. On a phone smaller, only near the playhead, and thrown away after
+  if (ANIM[name] || animLoad.on[name]) return; animLoad.on[name] = 1;
+    try { u = u || await imgURL(name); if (!u) return;
       const buf = await (await fetch(u, { mode: "cors" })).arrayBuffer(), b = new Uint8Array(buf, 0, 12);
       const type = b[0] === 0x47 && b[1] === 0x49 ? "image/gif" : b[8] === 0x57 && b[9] === 0x45 ? "image/webp" : b[1] === 0x50 && b[2] === 0x4e ? "image/png" : null;
-      if (!type || !(await ImageDecoder.isTypeSupported(type))) return;
+      if (!type || !(await ImageDecoder.isTypeSupported(type))) { STILL.add(name); return; }
       const dec = new ImageDecoder({ data: buf, type }); await dec.tracks.ready;
-      const n = Math.min(160, dec.tracks.selectedTrack.frameCount); if (n < 2) { dec.close(); return; }
-      const frames = [], cum = []; let tot = 0;
+      const n = Math.min(160, dec.tracks.selectedTrack.frameCount); if (n < 2) { STILL.add(name); dec.close(); return; }
+      const frames = [], cum = [], big = PHONE ? Math.min(400, Math.sqrt(48e6 / 4 / n)) : 720; let tot = 0;
       for (let i = 0; i < n; i++) {
-        const { image } = await dec.decode({ frameIndex: i }); const sc = Math.min(1, 720 / image.displayWidth);
+        const { image } = await dec.decode({ frameIndex: i }); const sc = Math.min(1, big / Math.max(1, PHONE ? Math.sqrt(image.displayWidth * image.displayHeight) : image.displayWidth));
         frames.push(await createImageBitmap(image, { resizeWidth: Math.round(image.displayWidth * sc), resizeHeight: Math.round(image.displayHeight * sc) }));
         tot += Math.max(.02, (image.duration || 1e5) / 1e6); cum.push(tot); image.close();
       }
       dec.close(); ANIM[name] = { frames, cum, w: frames[0].width, h: frames[0].height }; draw();
-    } catch (e) { console.warn("animation decode", name, e); }
-  });
-  return im;
+    } catch (e) { STILL.add(name); console.warn("animation decode", name, e); } finally { delete animLoad.on[name]; }
 }
+animLoad.on = {}; const STILL = new Set();
+let PHWHAT = null, PDRAG = false;   // phone.js: a finger is dragging something on the timeline
 const VIDS = {}; let VIDNOW = new Set(), SLOT = "";
 function vid(name, key = name) {   // a background that is a video clip (YouTube clips, dropped .mp4): plays in step with the playhead
   if (VIDS[key]) return VIDS[key];
-  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.crossOrigin = "anonymous"; VIDS[key] = v;
-  v.addEventListener("seeked", () => draw()); imgURL(name).then(u => { if (u) v.src = u; }); return v;
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "auto"; v.crossOrigin = "anonymous"; VIDS[key] = v; vNext(v); v.addEventListener("loadedmetadata", () => { VDUR[name] = v.duration; });
+  v.addEventListener("seeked", () => { REDRAW = 1; }); imgURL(name).then(u => { if (u && VIDS[key] === v) v.src = u; }); return v;
 }
+// ---- the pool: a phone can only play a handful of videos at once, and even a laptop wastes memory on 33. Only the clips on screen and the next ones stay open
+const shut = v => { v.pause(); if (v.src.startsWith("blob:")) URL.revokeObjectURL(v.src); v.removeAttribute("src"); v.load(); };
+let POOLAT = 0; const VMAX = PHONE ? 3 : 8;
+function pool() {
+  const o = OUT(T), want = [...VIDNOW], L = [...ED.bg, ...(ED.over || [])], near = [];
+  for (const x of L) { if (!x.src || x.src === "camera" || x.src === "black" || x.src[0] === "@") continue; const a = OUT(x.s), b = OUT(x.e), d = a > o ? a - o : b < o ? (o - b) * (playing ? 9 : 1.5) : 0; if (d < (PHONE ? 5 : 12)) near.push([d, x.src, x]); }
+  near.sort((p, q) => p[0] - q[0]);
+  for (const [, n, x] of near) if (isVid(n)) { const k = L.indexOf(x) < ED.bg.length ? n : n + "@" + x.id; if (!want.includes(k)) want.push(k); }
+  const keep = new Set(want.slice(0, Math.max(VMAX, VIDNOW.size)));
+  for (const k of Object.keys(VIDS)) if (!keep.has(k)) { shut(VIDS[k]); delete VIDS[k]; }
+  for (const k of keep) if (!VIDS[k]) { const n = k.includes("@") ? k.slice(0, k.lastIndexOf("@")) : k, v = vid(n, k), x = near.find(q => q[1] === n); if (x && x[0] > 0) v.addEventListener("loadeddata", () => { if (!VIDNOW.has(k)) vGo(v, Math.min(v.duration - .05, x[2].in || 0)); }, { once: true }); }   // waiting at its first frame
+  const tks = ED.takeovers.filter(k => !k.fx).map(k => { const a = OUT(k.s); return [a > o ? a - o : o > a + k.dur ? o - a - k.dur : 0, k.clip]; }).filter(k => k[1] && k[0] < (PHONE ? 4 : 1e9)).sort((p, q) => p[0] - q[0]).slice(0, PHONE ? 2 : 40).map(k => k[1]);
+  for (const c of Object.keys(TKV)) if (!tks.includes(c)) { shut(TKV[c]); delete TKV[c]; } for (const c of tks) if (!TKV[c]) tkVid(c);
+  if (PHONE) { const g = new Set(near.filter(q => q[0] < 4 && /\.(gif|webp|png)$/i.test(q[1])).map(q => q[1]).slice(0, 4)); for (const n of Object.keys(ANIM)) if (!g.has(n)) { ANIM[n].frames.forEach(f => f.close()); delete ANIM[n]; } if ("ImageDecoder" in window) for (const n of g) if (!STILL.has(n) && !ANIM[n]) animLoad(n); }
+}
+const POST = {};   // a still of the clip while it opens, instead of black
+function poster(name) { const u = THUMB[name]; if (!u) return null; let p = POST[name]; if (!p) { p = POST[name] = new Image(); p.crossOrigin = "anonymous"; p.onload = () => { REDRAW = 1; }; p.src = u; } return p.naturalWidth ? { d: p, w: p.naturalWidth, h: p.naturalHeight } : null; }
 function vidFrame(name, t, slot = SLOT, rate = 1) {
   const key = slot ? name + "@" + slot : name, v = vid(name, key); VIDNOW.add(key);
   if (playing && Math.abs(v.playbackRate - rate) > .02) v.playbackRate = Math.max(.0625, Math.min(16, rate));
   if (v.duration) { const D = v.duration, want = ((t % D) + D) % D, off = Math.abs(v.currentTime - want), gap = Math.min(off, D - off); v.loop = true;   // gap: distance round the loop
     if (playing) { if (v.paused) v.play().catch(() => {}); if (gap > Math.min(.25 * Math.max(1, rate), D / 4)) v.currentTime = want; }
-    else { if (!v.paused) v.pause(); if (off > .02) v.currentTime = Math.min(want, D - .01); } }
+    else { if (!v.paused) v.pause(); if (off > .02) vGo(v, Math.min(want, D - .01)); } }
   if (v.readyState < 2) return null; if (isCut(name)) { const w = v.videoWidth >> 1, h = v.videoHeight; return { d: unpack(v, w, h), w, h }; }
   return { d: v, w: v.videoWidth, h: v.videoHeight };
 }
@@ -159,10 +186,12 @@ const mk = (w = W, h = H, o) => { const c = document.createElement("canvas"); c.
 const [youC, yctx] = mk(), [maskC, mctx] = mk(), [smC, sctx] = mk(54, 96, { willReadFrequently: true });
 const NOISE = Array.from({ length: 4 }, (_, k) => { const [c, x] = mk(270, 480); const d = x.createImageData(270, 480); for (let i = 0; i < d.data.length; i += 4) { d.data[i] = 128 + (Math.random() - .5) * 120; d.data[i + 1] = 128 + (Math.random() - .5) * 120; d.data[i + 2] = 128 + (Math.random() - .5) * 120; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); return c; });
 let HIM_BOX = null, CAP_Y = 0;
+// while playing, the picture can be drawn smaller when the phone or laptop can't keep up; paused it is always full size
+let QK = 1, QPLAY = 1; function setQ(q) { if (q === QK) return; QK = q; cv.width = Math.round(W * q); cv.height = Math.round(H * q); ctx.setTransform(q, 0, 0, q, 0, 0); REDRAW = 1; }
 
 function cover(iw, ih) { const s = Math.max(W / iw, H / ih); return [iw * s, ih * s]; }
 function drawImageItem(it) {
-  const f = it.ramp || it.rate ? imgFrame(it.src, (it.in || 0) + rampT(it, CLK(it.s, T), elLen(it)), SLOT, rampSpeed(it, CLK(it.s, T), elLen(it))) : imgFrame(it.src, bgClock(it, T));
+  const f = (it.ramp || it.rate ? imgFrame(it.src, (it.in || 0) + rampT(it, CLK(it.s, T), elLen(it)), SLOT, rampSpeed(it, CLK(it.s, T), elLen(it))) : imgFrame(it.src, bgClock(it, T))) || (CLEAN || !isVid(it.src) || isCut(it.src) ? null : poster(it.src));
   ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H);
   if (!f) return; const im = f.d, iw = f.w, ih = f.h;
   const mode = it.crop ?? [.5, .5];
@@ -171,7 +200,7 @@ function drawImageItem(it) {
     const th = ih * W / iw, n = Math.ceil(H / th); let y = -Math.floor((th * n - H) / 2);
     while (y < H) { ctx.drawImage(im, 0, y, W, th); y += th; }
   } else if (mode === "fit") {
-    const [sw, sh] = cover(iw, ih); ctx.filter = `blur(15px) brightness(${.41 * (it.bright || 1)}) saturate(.8)`; ctx.drawImage(im, (W - sw) / 2, (H - sh) / 2, sw, sh);
+    const [sw, sh] = cover(iw, ih); ctx.filter = `blur(${15 * QK}px) brightness(${.41 * (it.bright || 1)}) saturate(.8)`; ctx.drawImage(im, (W - sw) / 2, (H - sh) / 2, sw, sh);
     ctx.filter = `brightness(${BR}) saturate(.8)`; const h2 = ih * W / iw, y0 = Math.max(0, H * .3 - h2 / 2 + 100 * S); ctx.drawImage(im, 0, y0, W, h2);
   } else if (mode === "rot90") {
     const [sw, sh] = cover(ih, iw); ctx.translate(W / 2, H / 2); ctx.rotate(-Math.PI / 2); ctx.drawImage(im, -sh / 2, -sw / 2, sh, sw);
@@ -190,6 +219,13 @@ function himAt(t) {   // size/position of the cut-out at t, gliding from the pre
   const k = CLK(h.s, t) / mv, e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
   return { scale: p.scale + (cur.scale - p.scale) * e, x: p.x + (cur.x - p.x) * e, y: (p.y || 0) + (cur.y - (p.y || 0)) * e };
 }
+// your cut-out in one pass on the graphics chip: same edge as the render's (light = solid, 1 px in, slight blur). Falls back to canvas filters without one
+const MATTE_FS = `float L(vec2 q){ return dot(texture(uA, q).rgb, vec3(.2125,.7154,.0721)); }
+void main(){ float s[25]; for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) s[y * 5 + x] = L(v + uPx * vec2(x - 2, y - 2)); float a = 0.;
+  for (int y = 1; y < 4; y++) for (int x = 1; x < 4; x++) { float m = 1.; for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) m = min(m, s[(y + j) * 5 + x + i]); a += m * ((x == 2 && y == 2) ? .6187 : (x == 2 || y == 2) ? .0838 : .0114); }
+  o = vec4(texture(uT, v).rgb * a, a); }`;
+let GPU_ = null; const GPUNAME = () => { if (GPU_ == null) try { const g = document.createElement("canvas").getContext("webgl2"), x = g.getExtension("WEBGL_debug_renderer_info"); GPU_ = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) { GPU_ = "none"; } return GPU_; };   // without a real graphics chip the canvas filters are quicker
+let MAT = null; function matte() { if (MAT == null && !Q.get("gl") && /swiftshader|llvmpipe|software|none/i.test(GPUNAME())) MAT = 0; if (MAT === 0) return null; try { if (!MAT) { MAT = glPass(W, H, MATTE_FS); MAT.c.addEventListener("webglcontextlost", () => { MAT = 0; REDRAW = 1; setTimeout(() => MAT = null, 3000); }); } MAT.run(vTake, vAlpha); return MAT.c; } catch (e) { console.warn("cut-out", e); MAT = 0; return null; } }
 function drawHim(scale, xc, lift = 0) {
   HIM_BOX = null; if (CLEAN & 2) return;
   if (vAlpha.readyState < 2 || vTake.readyState < 2) return;
@@ -198,10 +234,11 @@ function drawHim(scale, xc, lift = 0) {
   for (let y = 0; y < 96; y++) for (let x = 0; x < 54; x++) if (d[(y * 54 + x) * 4] > 25) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return;
   const bx = x0 * 10, by = y0 * 10, bw = (x1 + 1) * 10 - bx, bh = Math.min(H, (y1 + 1) * 10) - by;
+  const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh - lift * H, M = matte();
+  if (M) { ctx.drawImage(himFx(M), bx, by, bw, bh, px, py, nw, nh); HIM_BOX = { px, py, nw, nh }; return; }
   mctx.clearRect(0, 0, W, H); mctx.filter = "url(#l2a)"; mctx.drawImage(vAlpha, 0, 0, W, H); mctx.filter = "none";
   yctx.globalCompositeOperation = "copy"; yctx.drawImage(vTake, 0, 0, W, H);
   yctx.globalCompositeOperation = "destination-in"; yctx.drawImage(maskC, 0, 0); yctx.globalCompositeOperation = "source-over";
-  const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh - lift * H;
   ctx.drawImage(himFx(youC), bx, by, bw, bh, px, py, nw, nh);
   HIM_BOX = { px, py, nw, nh };
 }
@@ -296,9 +333,9 @@ function drawCaption() { if (CLEAN) return;
   let alpha = 1, blur = 0, sc = 1;
   if (st.inFx === "fade") alpha *= 1 - ki; if (st.inFx === "blur") { blur += st.blur * ki; alpha *= 1 - ki * .7; } if (st.inFx === "scale") { sc *= 1 + st.grow * ki; alpha *= 1 - ki * .5; }
   if (st.outFx === "fade") alpha *= 1 - ko; if (st.outFx === "blur") { blur += st.blur * ko; alpha *= 1 - ko; } if (st.outFx === "scale") { sc *= 1 - .4 * ko; alpha *= 1 - ko; }
-  const word = (col, a, dx = 0, dy = 0, sy = 1, extraBlur = 0) => { ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, a)); ctx.fillStyle = col; const b = (blur + extraBlur) * S; if (b > .2) ctx.filter = `blur(${b}px)`;
+  const word = (col, a, dx = 0, dy = 0, sy = 1, extraBlur = 0) => { ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, a)); ctx.fillStyle = col; const b = (blur + extraBlur) * S; if (b > .2) ctx.filter = `blur(${b * QK}px)`;
     ctx.translate(W / 2 + dx, bottom + dy); ctx.scale(sc, sc * sy); ctx.fillText(txt, 0, -m.actualBoundingBoxDescent); ctx.restore(); };
-  if (st.halo > 0) { ctx.save(); ctx.globalAlpha = alpha; ctx.filter = `blur(${5 + blur * S}px)`; ctx.lineWidth = 9; ctx.strokeStyle = ctx.fillStyle = `rgba(0,0,0,${st.halo})`; ctx.translate(W / 2, bottom); ctx.scale(sc, sc); ctx.translate(-W / 2, -bottom); ctx.strokeText(txt, W / 2, base); ctx.fillText(txt, W / 2, base); ctx.restore(); }
+  if (st.halo > 0) { ctx.save(); ctx.globalAlpha = alpha; ctx.filter = `blur(${(5 + blur * S) * QK}px)`; ctx.lineWidth = 9; ctx.strokeStyle = ctx.fillStyle = `rgba(0,0,0,${st.halo})`; ctx.translate(W / 2, bottom); ctx.scale(sc, sc); ctx.translate(-W / 2, -bottom); ctx.strokeText(txt, W / 2, base); ctx.fillText(txt, W / 2, base); ctx.restore(); }
   if (st.outline > 0) { ctx.save(); ctx.globalAlpha = alpha; ctx.lineWidth = st.outline * S * 2; ctx.strokeStyle = "#000"; ctx.translate(W / 2, bottom); ctx.scale(sc, sc); ctx.translate(-W / 2, -bottom); ctx.strokeText(txt, W / 2, base); ctx.restore(); }
   if (st.inFx === "stretch-echo" && ki > 0) {
     const k = ki, sy = 1 + st.stretch * k * k;
@@ -338,31 +375,41 @@ function draw() {
 
 // ---------------------------------------------------------------- playback
 async function syncAux() {
-  if (Math.abs(vAlpha.currentTime - T) > (playing ? .12 : .02)) vAlpha.currentTime = T;
+  if (Math.abs(vAlpha.currentTime - T) > (playing ? .12 : .02)) vGo(vAlpha, T);
   if (playing && vAlpha.paused) vAlpha.play().catch(() => {}); if (!playing && !vAlpha.paused) vAlpha.pause();
   const tk = activeTk(T);
   for (const [c, v] of Object.entries(TKV)) if (!tk || tk.fx || tk.clip !== c) { if (!v.paused) v.pause(); }
   if (tk && !tk.fx) {
     const v = await tkVid(tk.clip), rate = tkSpan(tk) / tk.dur, want = (tk.offset ?? .15) + CLK(tk.s, T) * rate, hold = !playing;
     if (Math.abs(v.playbackRate - rate) > .01) v.playbackRate = Math.min(16, Math.max(.0625, rate));
-    if (hold) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .03) v.currentTime = Math.max(0, want); }
+    if (hold) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .03) vGo(v, Math.max(0, want)); }
     else { if (Math.abs(v.currentTime - want) > .2) v.currentTime = Math.max(0, want); if (v.paused) v.play().catch(() => {}); }
   }
 }
 let PLAYSEG = 0, REDRAW = 1, LASTDRAW = 0, DRAWMS = 0;
-function seek(t) { T = Math.max(0, Math.min(END(), t)); if (!keepAt(T)) T = SRC(OUT(T)); PLAYSEG = Math.max(0, segOf(T)); vTake.currentTime = T; syncAux(); placePlayhead(); draw(); drawBox(); if (playing && typeof sndPlay === "function") sndPlay(); }
-function play() { if (!keepAt(T)) seek(ED.keep[0][0]); PLAYSEG = Math.max(0, segOf(T)); playing = true; vTake.play(); syncAux(); $("play").textContent = "Pause"; if (typeof sndPlay === "function") sndPlay(); }
-function pause() { playing = false; vTake.pause(); syncAux(); $("play").textContent = "Play"; if (typeof sndStop === "function") sndStop(); }
-vTake.addEventListener("seeked", () => draw()); vAlpha.addEventListener("seeked", () => draw());
+function seek(t) { T = Math.max(0, Math.min(END(), t)); if (!keepAt(T)) T = SRC(OUT(T)); PLAYSEG = Math.max(0, segOf(T)); vGo(vTake, T); syncAux(); placePlayhead(); draw(); drawBox(); if (playing && typeof sndPlay === "function") sndPlay(); }
+function play() { if (!keepAt(T)) seek(ED.keep[0][0]); PLAYSEG = Math.max(0, segOf(T)); playing = true; setQ(QPLAY); SPD.t = 0; vTake.play(); syncAux(); $("play").textContent = "Pause"; if (typeof sndPlay === "function") sndPlay(); }
+function pause() { playing = false; setQ(1); vTake.pause(); syncAux(); $("play").textContent = "Play"; if (typeof sndStop === "function") sndStop(); }
+vTake.addEventListener("seeked", () => { REDRAW = 1; }); vAlpha.addEventListener("seeked", () => { REDRAW = 1; });
+// how well it keeps up while playing: pictures drawn each second. Under 24 for two seconds = a smaller picture while playing
+const SPD = { t: 0, dr: 0, fps: 0, bad: 0 };
+function speed(now) {
+  if (now - (SPD.last || 0) > 400) SPD.t = 0; SPD.last = now;
+  if (!SPD.t) { SPD.t = now; SPD.dr = 0; return; } if (now - SPD.t < 1000) return;
+  SPD.fps = Math.round(SPD.dr * 1000 / (now - SPD.t)); SPD.bad = SPD.fps < 24 ? SPD.bad + 1 : Math.max(0, SPD.bad - .5); SPD.t = now; SPD.dr = 0;
+  if (SPD.bad >= 2 && QPLAY > .5) { QPLAY = QPLAY > .8 ? .72 : .5; SPD.bad = 0; setQ(QPLAY); }
+}
 function loop() {
-  if (playing) {
+  if (playing) { speed(performance.now());
     T = vTake.currentTime;
     const seg = ED.keep[PLAYSEG];   // at the end of a section, jump to the next section in the reel's order
     if (!seg || T >= seg[1] - .005 || T < seg[0] - .5) { PLAYSEG++; const nx = ED.keep[PLAYSEG]; if (nx) { T = nx[0]; vTake.currentTime = T; } else { pause(); PLAYSEG = 0; } }
     syncAux(); placePlayhead(true);
   }
   const now = performance.now();   // paused and nothing changed: don't redraw 60 times a second (a slow heartbeat catches late loads)
-  if (playing || REDRAW || now - LASTDRAW > 400) { REDRAW = 0; LASTDRAW = now; const a = performance.now(); draw(); drawBox(); DRAWMS = DRAWMS * .95 + (performance.now() - a) * .05; }
+  if (now - POOLAT > 200) { POOLAT = now; pool(); }
+  // the reel is 30 pictures a second: a 120 Hz screen doesn't need each one drawn four times
+  if (playing ? now - LASTDRAW > 28 : REDRAW || now - LASTDRAW > 400) { REDRAW = 0; LASTDRAW = now; const a = performance.now(); SPD.dr++; draw(); drawBox(); DRAWMS = DRAWMS * .95 + (performance.now() - a) * .05; }
   requestAnimationFrame(loop);
 }
 
@@ -371,7 +418,7 @@ function loop() {
   addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest("#scroll")) { down = true; last = e; } }, true);
   addEventListener("pointermove", e => { if (!down) return; last = e; if (!timer) timer = setInterval(edge, 30); }, true);
   addEventListener("pointerup", () => { down = false; clearInterval(timer); timer = null; }, true);
-  function edge() { const sc = $("scroll"); if (!down || !last || !sc) return; const r = sc.getBoundingClientRect(), z = 50;
+  function edge() { const sc = $("scroll"); if (!down || !last || !sc || (PHONE && !PDRAG)) return; const r = sc.getBoundingClientRect(), z = PHONE ? 26 : 50;
     const d = last.clientX < r.left + z ? -(r.left + z - last.clientX) : last.clientX > r.right - z ? last.clientX - (r.right - z) : 0;
     if (!d) return; const before = sc.scrollLeft; sc.scrollLeft += Math.sign(d) * Math.min(40, 4 + Math.abs(d) * .6);
     if (sc.scrollLeft !== before) dispatchEvent(new PointerEvent("pointermove", { clientX: last.clientX, clientY: last.clientY, buttons: 1, bubbles: true })); }
@@ -408,7 +455,7 @@ const listOf = kind => kind === "el" ? OVER() : kind === "bg" ? ED.bg : kind ===
 const selItem = () => SEL ? listOf(SEL.kind)[SEL.i] : null;
 
 function splitAt() {
-  if (SEL && SEL.kind === "el") return splitEl();
+  if (SEL && SEL.kind === "el") return splitEl(); if (SEL && (SEL.kind === "mus" || SEL.kind === "sfx")) return splitSound();
   const t = +T.toFixed(3); let kind = SEL && SEL.kind !== "tk" ? SEL.kind : "bg";
   if (kind === "cap") { const C = ED.captions, i = SEL.i, c = C[i], ws = c.text.split(/\s+/); if (ws.length < 2 || !(c.s < t && t < c.e)) { msg("Split a caption with 2+ words, playhead inside it"); return; }
     const k = Math.ceil(ws.length / 2); change(() => { C.splice(i + 1, 0, { ...c, s: t, text: ws.slice(k).join(" ") }); c.text = ws.slice(0, k).join(" "); c.e = t; }, "Caption split"); return; }
@@ -418,7 +465,7 @@ function splitAt() {
 }
 function del() {
   if (!SEL) return; const lst = listOf(SEL.kind), i = SEL.i;
-  if (["tk", "cap", "el"].includes(SEL.kind)) change(() => { lst.splice(i, 1); SEL = null; }, "Removed");
+  if (["tk", "cap", "el", "mus", "sfx"].includes(SEL.kind)) change(() => { lst.splice(i, 1); SEL = null; }, "Removed");
   else { if (lst.length < 2) return; change(() => { const x = lst[i]; if (i > 0) lst[i - 1].e = x.e; else lst[1].s = x.s; lst.splice(i, 1); SEL = null; }, "Removed (the block before fills the gap)"); }
 }
 function addTk() {
@@ -512,7 +559,7 @@ function drawRange() {   // the red selection, with both edges draggable
   d.innerHTML = `<span>${(OUT(RANGE[1]) - OUT(RANGE[0])).toFixed(2)} s · <b class="rdel">Delete</b></span><i class="re l"></i><i class="re r"></i>`;
   d.querySelector(".rdel").onpointerdown = e => { e.stopPropagation(); e.preventDefault(); rippleDelete(RANGE[0], RANGE[1]); };
   d.querySelectorAll(".re").forEach((h, k) => h.onpointerdown = e => {
-    e.preventDefault(); e.stopPropagation(); const r = $("content").getBoundingClientRect();
+    e.preventDefault(); e.stopPropagation(); const r = liveRect();
     const mv = ev => { const v = TX(ev.clientX - r.left); if (k === 0) RANGE[0] = +Math.min(v, SRC(OUT(RANGE[1]) - .02)).toFixed(3); else RANGE[1] = +Math.max(v, SRC(OUT(RANGE[0]) + .02)).toFixed(3); drawRange(); seek(k === 0 ? RANGE[0] : SRC(Math.max(0, OUT(RANGE[1]) - .3))); };
     const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
     addEventListener("pointermove", mv); addEventListener("pointerup", up);
@@ -542,6 +589,8 @@ function bladeAll() {   // cut every layer at the playhead
   change(() => { splitAt2(t); const k = segOf(t); if (k >= 0 && t - ED.keep[k][0] > .03 && ED.keep[k][1] - t > .03) ED.keep.splice(k, 1, [ED.keep[k][0], t], [t, ED.keep[k][1]]); }, "Cut all layers (and the audio) at " + fmt(OUT(t)));
 }
 let waveC = null, PEAKS = null;
+const liveRect = () => ({ get left() { return $("content").getBoundingClientRect().left; }, get width() { return $("content").offsetWidth; } });   // where the timeline is now, not where it was when the drag began
+const scrolled = () => { const x = $("scroll").scrollLeft; return () => $("scroll").scrollLeft - x; };
 function renderTL() {
   const content = $("content"), dur = OUTLEN() + 1;
   if (!PXS) PXS = Math.max(6, ($("scroll").clientWidth - 20) / 12);   // opens showing ~12 s, so caption words are readable and easy to grab; − / Ctrl+wheel to see more
@@ -563,8 +612,8 @@ function renderTL() {
     if (i < K.length) { const h = document.createElement("div"); h.className = "cuth r"; h.style.left = o * PXS + 1 + "px"; h.title = "Drag left to bring back the start of the next word, right to trim more"; h.onpointerdown = ev => dragCut(ev, i, "start"); lane.voice.appendChild(h); }
   }
   // voice: waveform, pauses hatched, cut parts dark
-  waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, dur * PXS); waveC.height = 62; lane.voice.appendChild(waveC); drawWave();
-  if (PXS >= 30) for (const w of WD()) { if (!keepAt(w.s + .01)) continue; const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
+  { const key = PXS + JSON.stringify(ED.keep) + !!PEAKS; if (!waveC || waveC._k !== key) { waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, dur * PXS); waveC.height = 62; waveC._k = key; drawWave(); } lane.voice.appendChild(waveC); }   // the voice is only drawn again when the zoom or a cut changed
+  if (PXS >= (PHONE ? 130 : 30)) for (const w of WD()) { if (!keepAt(w.s + .01)) continue; const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
   // captions = script words
   ED.captions.forEach((c, i) => { const hid = underTk(c), d = blk("cap", i, c.s, c.e, "capb" + (c.check ? " chk" : "") + (hid ? " hid" : ""), c.text); d.title = hid ? "Hidden: a takeover is on screen here (the takeover's own text replaces captions)" : "Drag to move · drag the ends to resize · double-click to retype · M merges with the next"; d.ondblclick = () => editCap(i); handles(d, "cap", i, true, true); lane.cap.appendChild(d); });
   // takeovers
@@ -591,7 +640,7 @@ function renderTL() {
   drawRange();
   // ruler: click/drag = move playhead. Voice row (or Shift+drag anywhere empty) = select a stretch of time across all layers
   content.onpointerdown = e => {
-    if (e.target.closest(".blk")) return; const r = content.getBoundingClientRect(), lane = e.target.closest(".lane")?.dataset.lane;
+    if (e.target.closest(".blk")) return; const r = liveRect(), lane = e.target.closest(".lane")?.dataset.lane;
     if (lane === "voice" || e.shiftKey) selectRange(e, r); else { RANGE = null; document.getElementById("rng")?.remove(); scrub(e, r); }
   };
   libUsed(); checks();
@@ -639,7 +688,7 @@ function handles(d, kind, i, left, right) {
   if (right) { const h = document.createElement("div"); h.className = "h r"; d.appendChild(h); h.onpointerdown = e => kind === "cap" ? dragCapEdge(e, i, "e") : dragDur(e, i); }
 }
 function dragCapEdge(e, i, side) {   // resize one caption; a neighbour it runs into gets trimmed
-  e.preventDefault(); e.stopPropagation(); const C = ED.captions, c = C[i], r = $("content").getBoundingClientRect(); let started = false;
+  e.preventDefault(); e.stopPropagation(); const C = ED.captions, c = C[i], r = liveRect(); let started = false;
   const mv = ev => {
     let t = snapWord(TX(ev.clientX - r.left));
     if (side === "s") { t = Math.min(t, c.e - .08); if (C[i - 1]) t = Math.max(t, C[i - 1].s + .08); } else { t = Math.max(t, c.s + .08); if (C[i + 1]) t = Math.min(t, C[i + 1].e - .08); }
@@ -654,7 +703,7 @@ function dragCapEdge(e, i, side) {   // resize one caption; a neighbour it runs 
 function editCap(i) { const c = ED.captions[i], v = prompt("Caption", c.text); if (v != null && v.trim()) change(() => { c.text = v.trim(); delete c.check; }, "Caption changed"); }
 function mergeCap() { if (!SEL || SEL.kind !== "cap") return; const C = ED.captions, i = SEL.i; if (!C[i + 1]) return; change(() => { C[i].text += " " + C[i + 1].text; C[i].e = C[i + 1].e; if (C[i + 1].check) C[i].check = true; C.splice(i + 1, 1); }, "Captions merged"); }
 function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i
-  e.preventDefault(); e.stopPropagation(); const lst = listOf(kind), r = $("content").getBoundingClientRect(); let started = false;
+  e.preventDefault(); e.stopPropagation(); const lst = listOf(kind), r = liveRect(); let started = false;
   const mv = ev => {
     const t = snapWord(TX(ev.clientX - r.left)); if (t <= lst[i - 1].s + .05 || t >= lst[i].e - .05 || t === lst[i].s) return;
     if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; }
@@ -681,15 +730,15 @@ function dragSwap(e, i, el) {   // drag a background onto another: they trade pl
 }
 function slipClip(e, i) {   // Shift+drag a video background: slide which part of the clip plays (the block stays put)
   const it = ED.bg[i]; if (!isVid(it.src)) { msg("Shift+drag slides a clip's start: this background is a still image"); return; }
-  const x0 = e.clientX, v0 = it.in || 0, dur = VIDS[it.src]?.duration || 999; let started = false;
+  const x0 = e.clientX, v0 = it.in || 0, dur = VDUR[it.src] || 999; let started = false;
   const mv = ev => { const d = (x0 - ev.clientX) / PXS; if (!started && Math.abs(d) < .01) return; if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; }
     it.in = +Math.max(0, Math.min(dur - .1, v0 + d)).toFixed(2); dirty = true; draw(); msg(`Clip starts ${it.in.toFixed(2)} s in`); };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (started) { autosave(); renderInsp(); } };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function dragMove(e, k, i) {   // slide a takeover or a caption (keeps its length)
-  const x0 = e.clientX, it = listOf(k)[i], s0 = it.s, L = k === "cap" ? it.e - it.s : 0; let started = false;
-  const mv = ev => { if (Math.abs(ev.clientX - x0) < 4 && !started) return; let t = snapWord(SRC(Math.max(0, OUT(s0) + (ev.clientX - x0) / PXS)));
+  const x0 = e.clientX, sc = scrolled(), it = listOf(k)[i], s0 = it.s, L = k === "cap" ? it.e - it.s : 0; let started = false;
+  const mv = ev => { if (Math.abs(ev.clientX - x0) < 4 && !started) return; let t = snapWord(SRC(Math.max(0, OUT(s0) + (ev.clientX - x0 + sc()) / PXS)));
     if (k === "cap") { const C = ED.captions; if (C[i - 1]) t = Math.max(t, C[i - 1].e); if (C[i + 1]) t = Math.min(t, C[i + 1].s - L); t = +Math.max(0, t).toFixed(3); }
     if (t === it.s) return;
     if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; } it.s = t; if (k === "cap") it.e = +(t + L).toFixed(3); dirty = true; seek(t + .02); renderTL(); msg(`Starts at ${fmt(t)}`); };
@@ -697,7 +746,7 @@ function dragMove(e, k, i) {   // slide a takeover or a caption (keeps its lengt
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
 function dragDur(e, i) {   // takeover length, in seconds of talking (pauses don't count)
-  e.preventDefault(); e.stopPropagation(); const x = ED.takeovers[i], r = $("content").getBoundingClientRect(); let started = false;
+  e.preventDefault(); e.stopPropagation(); const x = ED.takeovers[i], r = liveRect(); let started = false;
   const mv = ev => { const t = snapWord(TX(ev.clientX - r.left)); const d = +Math.max(.2, t - x.s).toFixed(2); if (d === x.dur) return;
     if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; if (x.span == null && !x.fx) x.span = x.dur; } x.dur = d; dirty = true; seek(Math.max(x.s, tkEnd(x) - .05)); renderTL(); msg(`Takeover lasts ${d}s`); };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
@@ -758,7 +807,7 @@ function renderInsp() {
       (["camera", "black"].includes(it.src) ? `<div class="note">${it.src === "camera" ? "Your camera, full frame." : "Black."}</div>` :
         `<img class="pv" src="${THUMB[it.src] || (it.url ? (/cloudfront/.test(it.url) ? arenaStill(it.url) : it.url) : "")}"><div class="note" style="word-break:break-all">${it.src}</div>
         <div class="row"><label>crop</label><div class="seg">${["focus", "fit", "tile", "rot90"].map(k => `<button data-m="${k}" class="${(focus ? "focus" : m) === k ? "on" : ""}">${k === "fit" ? "whole + blur" : k === "rot90" ? "rotate" : k}</button>`).join("")}</div></div>` +
-        (isVid(it.src) ? slider("start into clip (s)", it.in || 0, 0, Math.max(1, (VIDS[it.src]?.duration || 10) - .1), .05, v => it.in = +v.toFixed(2)) + `<div class="note">Or Shift+drag the block to slide the clip.</div>` : "") +
+        (isVid(it.src) ? slider("start into clip (s)", it.in || 0, 0, Math.max(1, (VDUR[it.src] || 10) - .1), .05, v => it.in = +v.toFixed(2)) + `<div class="note">Or Shift+drag the block to slide the clip.</div>` : "") +
         slider("brightness", it.bright || 1, .4, 2.5, .05, v => it.bright = +v.toFixed(2)) +
         (focus ? slider("focus left–right", m[0], 0, 1, .01, v => it.crop = [+v.toFixed(3), it.crop[1]]) + slider("focus up–down", m[1], 0, 1, .01, v => it.crop = [it.crop[0], +v.toFixed(3)]) + `<div class="note">Or drag the picture.</div>` : "") +
         `<div class="row"><label>credit</label><input type="text" id="cred" value="${(it.credit || "").replace(/"/g, "&quot;")}" placeholder="who made it · where"></div>` +
@@ -778,7 +827,7 @@ function renderInsp() {
     $("mFull").onclick = () => change(() => { it.mode = "full"; }, "Full frame"); $("mCut").onclick = () => change(() => { it.mode = "cutout"; it.scale ??= .55; it.x ??= .5; }, "Cut out"); wireYou();
   } else {
     const clips = [...new Set(ED.takeovers.map(x => x.clip).filter(Boolean))], live = !!it.fx;
-    const full = live ? TKRUN.D : (TKV[it.clip]?.duration || 0) - (it.offset ?? .15), span = tkSpan(it, TKRUN.D);
+    const full = live ? TKRUN.D : (VDUR["tk:" + it.clip] || 0) - (it.offset ?? .15), span = tkSpan(it, TKRUN.D);
     box.innerHTML = `<h3>Takeover · ${fmt(OUT(it.s))} ("${wordAt(it.s + .02)?.w || ""}")</h3>
       <div class="row"><button id="tkEdit" class="big" style="flex:1">Edit this effect…</button></div>` +
       (live ? `<div class="row"><label>text</label><textarea id="tkText" rows="2" style="flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:inherit;padding:4px 6px">${it.fx.text || ""}</textarea></div>
@@ -896,7 +945,7 @@ const cvPt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r
 cv.addEventListener("pointerdown", e => {
   const [x, y] = cvPt(e), tk = activeTk(T), b = find(ED.bg, T), hm = find(ED.him, T), hi = HIM_BOX && x > HIM_BOX.px && x < HIM_BOX.px + HIM_BOX.nw && y > HIM_BOX.py;
   UNDO.push(JSON.stringify(ED)); REDO.length = 0; cv.setPointerCapture(e.pointerId);
-  if (Math.abs(y - CAP_Y) < 45 && !tk) drag = { k: "cap", y0: y, v0: CS().y };
+  if (PHWHAT ? PHWHAT === "cap" : Math.abs(y - CAP_Y) < 45 && !tk) drag = { k: "cap", y0: y, v0: CS().y };
   else if (hi && tk) { const h2 = ED.him.find(h => h.s <= T && T < h.e); if (h2) { drag = { k: "him", x0: x, v0: h2.x ?? .5, it: h2 }; SEL = { kind: "him", i: ED.him.indexOf(h2) }; } }
   else if (hi && hm && hm.mode !== "full") { drag = { k: "him", x0: x, v0: hm.x, it: hm }; SEL = { kind: "him", i: ED.him.indexOf(hm) }; }
   else if (b && Array.isArray(b.crop ?? [.5, .5]) && !["camera", "black"].includes(b.src) && !tk) { b.crop = b.crop ?? [.5, .5]; drag = { k: "crop", x0: x, y0: y, v0: [...b.crop], it: b }; SEL = { kind: "bg", i: ED.bg.indexOf(b) }; }
@@ -1049,7 +1098,7 @@ function tile(e) {   // one library/search image you can drag in
   const auto = !e.credit && host && !/cloudfront|ytimg|googleusercontent/.test(host);   // nothing saved: say where it came from, and flag it to check
   const payload = JSON.stringify({ name, url: e.img, credit: junkCredit(e.credit, e) ? "" : e.credit });
   im.ondragstart = ev => ev.dataTransfer.setData("text/studio-img", payload);
-  im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, payload); else msg("Select a background block first, or drag the image onto one"); };
+  im.onclick = () => { if (SEL && SEL.kind === "bg") replaceImage(SEL.i, payload); else addElement(payload, T); };
   if (gif) { im.onmouseenter = () => im.src = /cloudfront/.test(e.img) ? arenaSmall(e.img) : e.img; im.onmouseleave = () => im.src = still; }
   return im;
 }
@@ -1081,7 +1130,7 @@ function dlCard(label) {   // a little progress card, bottom left
   const c = document.createElement("div"); c.innerHTML = `<span style="float:right;cursor:pointer;color:var(--dim)" title="hide">×</span><b></b><div class="t" style="color:var(--dim)"></div><div class="pbar"><i style="width:3%"></i></div>`; c.querySelector("b").textContent = label; box.appendChild(c);
   c.firstChild.onclick = () => c.remove(); setTimeout(() => c.remove(), 15 * 60 * 1000);
   return { gone: () => !c.isConnected, set(pc, t) { c.querySelector("i").style.width = Math.max(3, pc) + "%"; c.querySelector(".t").textContent = t; },
-    done(ok, t) { c.className = ok ? "ok" : "bad"; this.set(100, t); setTimeout(() => c.remove(), ok ? 8000 : 20000); } };
+    done(ok, t) { c.className = ok ? "ok" : "bad"; this.set(100, t); setTimeout(() => c.remove(), ok ? (PHONE ? (/^(ready|done|)$/.test(t || "") ? 900 : 4000) : 8000) : 20000); } };
 }
 function notify(title, body) {   // a message in the studio + a desktop notification (if allowed)
   msg(title + (body ? ": " + body : ""));
@@ -1443,12 +1492,13 @@ async function boot() {
   const [tu, au] = await Promise.all([media("take.mp4"), media("alpha.mp4")]);
   vTake.src = tu; vAlpha.src = au;
   media("peaks.json").then(u => u && fetch(u).then(r => r.json()).then(p => { PEAKS = p; drawWave(); }));
-  for (const x of ED.takeovers) tkVid(x.clip);
   for (const x of [...ED.bg, ...OVER().filter(x => !isFxLayer(x))]) { if (x.url) URLS[x.src] = x.url; if (!["camera", "black"].includes(x.src)) img(x.src); }
   await buildLib(); renderTL(); renderInsp(); renderCapPanel(true); loadRunner();
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });
   setTimeout(() => fixAllCredits().catch(e => console.warn("credits", e)), 3000);   // any picture still without its credit gets it now
   requestAnimationFrame(loop);
+  // the clips you haven't reached yet are fetched quietly, one by one, so nothing waits later. Not on mobile data
+  if (!BASE && !(navigator.connection && (navigator.connection.saveData || navigator.connection.type === "cellular"))) setTimeout(async () => { for (const n of new Set([...ED.bg, ...OVER()].map(x => x.src).filter(n => n && isVid(n) && TREE[ED.media.dir + "/imgs/" + n]))) { try { const u = await media("imgs/" + n); if (u) URL.revokeObjectURL(u); } catch (e) {} } }, 5000);
 }
 window.studio = { renderHimLayer, get ED() { return ED; }, seek, draw, get T() { return T; }, get ms() { return DRAWMS; }, get SEL() { return SEL; }, set SEL(v) { SEL = v; renderTL(); renderInsp(); BOXKEY = ""; drawBox(); }, addElement: (...a) => addElement(...a), ANIM, IMGS,
   get ready() { return !!(ED && SHA); }, project: PROJ,
