@@ -5,3 +5,5 @@ batch6: 0002 xray-wire, 0003 dust-crumble (=0099), 0005 feedback-melt (=0238), 0
 covered by earlier focus effects (#0-#32): 0029 0031 0032-0062, 0257 0393 0460 (giant crop #5)
 batch8 (GIFs saved 19-27 Dec 2026; sheets come from clip-fetch workflow gif-sheets.yml): UFDC ident light-beams, 2xElliott bar-letters, Studio Dumbar bead-letters, Sensations star-glint, TV spot box-words. Reel Studio filters from the same batch: discs (water sparkles), dragx (dragged clouds), marble (contour lines), tube (blue TV), tiles (glitched dolphins 340). Second pass 28 Dec: scan-spin (NASA scanimate 74), wet-ink (Khasanov liquid type 105), star-glint and bead-letters rebuilt.
 Not built yet, good candidates: outline words RAID, wink (tiles showing different moments), green text-mode cat.
+
+Reel Studio transitions/effects from saved GIFs, 29 Dec: 939/944/945 throughdark, 602 blownout, 64 stripswap, 338 stretchthrough, 640 twistflip, 861 comeapart, 520/195 slowshutter. 930 tried (cut open), dropped: looked like fake 3D.

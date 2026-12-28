@@ -84,7 +84,7 @@ const segOf = t => ED.keep.findIndex(([a, b]) => a <= t && t < b);
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 const find = (lst, t) => lst.find(x => x.s <= t && t < x.e);
 const activeTk = t => ED.takeovers.find(x => x.s <= t && t < x.s + x.dur);
-const capAt = t => ED.captions.find(c => c.s <= t && t < c.e);
+const capAt = t => ED.captions.find(c => !c.stk && c.s <= t && t < c.e);   // words of a building opening line are drawn by stack.js
 const underTk = c => ED.takeovers.some(x => !x.caps && x.s < c.e && c.s < x.s + x.dur);   // captions are switched off while a takeover is on screen
 function wordAt(t) { let wd = null; for (const w of WD()) { if (w.s <= t + .02) wd = w; else break; } return wd; }
 
@@ -318,7 +318,7 @@ async function loadRunner() {
 }
 // ---- timing (../capclock.js): the word holds, the effect is the change between two words
 const capClean = t => t.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " ";
-const capWords = () => ED.captions.filter(c => keepAt(c.s + .01) || keepAt(c.e - .01)).map(c => [capClean(c.text), OUT(c.s), OUT(c.e), c]).sort((a, b) => a[1] - b[1]);
+const capWords = () => ED.captions.filter(c => !c.stk && (keepAt(c.s + .01) || keepAt(c.e - .01))).map(c => [capClean(c.text), OUT(c.s), OUT(c.e), c]).sort((a, b) => a[1] - b[1]);
 const capNew = f => ({ ...f, len: +Math.max(.12, Math.min(.4, (f.sw - f.h1) + (f.h0 - f.sw - f.skip + f.D))).toFixed(2), at: "swap", ...(f.score < .45 ? { plain: true } : {}) });
 let LEARN = 0; async function capLearn(design, words = ["operations", "through"], cells = 0, known = null) {   // plays the effect once, small and hidden, and finds where its word is clean. cells = also pictures for the strip
   const me = ++LEARN, w = await runnerWin(); RUN = null; RUNKEY = ""; const st = { ...fxState(design, 270, true), text: words[0] }; delete st.cap; const D = (await w.headless.load(await resolveFin(w, st))).duration || 1, n = Math.max(20, Math.min(60, Math.round(D * 24))), c = w.E.cv;
@@ -341,7 +341,7 @@ function drawCaptionFx(c, st) {
   RUN.headless.frame(age + (fx.start || 0));
   ctx.drawImage(RUN.E.cv, 0, (st.y - .5) * H, W, H);
 }
-function drawCaption() { if (CLEAN) return;
+function drawCaption() { if (CLEAN) return; drawStacks(ctx, W, T);
   const st = CS(), c = capAt(T); CAP_Y = H * st.y;
   { const cap = ED.look.capfx?.cap; if (cap) { if (!RUN) return; const W_ = capWords(), x = capShow(RUN, W_, capSpans(W_, cap), cap, OUT(T), RUNTXT); if (x) { RUNTXT = x.txt; ctx.drawImage(RUN.E.cv, 0, (st.y - .5) * H, W, H); } return; } }
   if (!c) return;
@@ -818,7 +818,7 @@ function renderInsp() {
       <div class="row"><label>text</label><input type="text" id="capt" value="${it.text.replace(/"/g, "&quot;")}"></div>` +
       (it.check ? `<div class="warn">Differs from the script, or I'm not sure of the word. <button id="capok">It's right</button></div>` : "") +
       (underTk(it) ? `<div class="note" style="color:#c9a0ff">Not shown: a takeover is on screen here, and its own text replaces the captions. Move the takeover or this caption if you want it seen.</div>` : "") +
-      `<div class="note">Drag the block to move it, its ends to change when it shows. S splits it at the playhead (2+ words), M merges it with the next one, Delete removes it.</div>` + capStyleUI() + `<div class="note">The style applies to all captions.</div>`;
+      `<div class="note">Drag the block to move it, its ends to change when it shows. S splits it at the playhead (2+ words), M merges it with the next one, Delete removes it.</div>` + stackUI(it) + capStyleUI() + `<div class="note">The style applies to all captions.</div>`; wireStack(it);
     $("capt").onchange = e => change(() => { it.text = e.target.value.trim() || it.text; delete it.check; }, "Caption changed");
     if ($("capok")) $("capok").onclick = () => change(() => { delete it.check; }, "Caption checked");
     wireCapStyle(); return;

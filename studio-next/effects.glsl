@@ -372,6 +372,46 @@ vec4 run(vec2 uv) { bool V = up > .5; float a = V ? uv.y : uv.x, b = V ? uv.x : 
 vec4 run(vec2 uv) { float r = floor(uv.y * res.y / 6.) * 6. / res.y, d = .74 * ns(vec2(r * 2.8, 2.)) + .20 * ns(vec2(r * 13., 5.)) + .06 * h1(vec2(floor(r * 70.), 8.)), g = rough * 1.1, q = clamp(p * (1. + g) - d * g, 0., 1.); q = q * q * (3. - 2. * q); float a = q * 3.14159, c = cos(a), s = sin(a), X = (uv.x - .5) * 2.; float u = X / max(abs(c) + .10 * s, 1e-3), pers = 1. + u * s * .18 * sign(c); u *= pers; if (abs(u) > 1.) return vec4(vec3(.0), 1.); vec2 v = vec2(u * .5 + .5, uv.y);
   vec3 k = c > 0. ? A(v).rgb : B(v).rgb; float l = lum(k); float side = u * sign(c) * .5 + .5; k = mix(k, vec3(1., .93, .82) * mix(.10, .85, side) * (.35 + .65 * l), fade * smoothstep(.15, .85, s)); return vec4(k * (1. - .35 * s), 1.); }
 
+//@ doodles | Felt-tip doodles | fx | Collage
+//@p many | How many | 0 | 1 | .6
+//@p size | Size | .3 | 2 | 1
+//@p shape | Shape: 1 stars, 2 crosses, 3 bolts, 4 loops, 5 mixed | 1 | 5 | 1
+//@p ink | Pens: 0 all colours, 1 white, 2 black, 3 one colour | 0 | 3 | 0
+//@p hue | The one colour | 0 | 360 | 50
+//@p rate | Redrawn per second | 0 | 24 | 10
+//@p turn | Keeps turning | 0 | 1 | .35
+//@p x | Keep clear: across | 0 | 1 | .5
+//@p y | Keep clear: down | 0 | 1 | .5
+//@p clear | Keep clear: size | 0 | 1 | .32
+float sg(vec2 v, vec2 a, vec2 b) { vec2 d = b - a; return length(v - a - d * clamp(dot(v - a, d) / max(dot(d, d), 1e-6), 0., 1.)); }
+vec2 jt(float a, float b, float c) { return vec2(h1(vec2(a * 7. + b, c)), h1(vec2(a * 7. + b + 400., c + 9.))) - .5; }
+float doo(vec2 v, float kind, float k) { float d = 9.; vec2 a, b;   // distance to the middle of the pen line; every pass misses by a bit, like a hand going over it again
+  if (kind < 1.5) { for (int j = 0; j < 2; j++) for (int i = 0; i < 5; i++) { float q = float(i), w = float(j); a = rot(vec2(0., -1.), q * 1.25664) + jt(q, w, k) * .2; b = rot(vec2(0., -1.), (q + 2.) * 1.25664) + jt(q, w + 20., k) * .2; d = min(d, sg(v, a, b)); }
+    for (int i = 0; i < 10; i++) { float q = float(i); a = rot(vec2(0., i % 2 == 0 ? -.96 : -.46), q * .62832) + jt(q, 40., k) * .10; b = rot(vec2(0., i % 2 == 0 ? -.46 : -.96), (q + 1.) * .62832) + jt(q, 60., k) * .10; d = min(d, sg(v, a, b)); }
+    for (int i = 0; i < 5; i++) { float q = float(i); a = rot(vec2(0., -.86), q * 1.25664) + jt(q, 80., k) * .10; b = rot(vec2(0., -.22), q * 1.25664) + jt(q, 81., k) * .5; d = min(d, sg(v, a, b)); } return d; }
+  if (kind < 2.5) { for (int i = 0; i < 6; i++) { float q = float(i), o = (floor(q / 2.) - 1.) * .13, m = mod(q, 2.) * 2. - 1.; a = vec2(-.7 * m, -.7) + vec2(o, -o * m) + jt(q, 1., k) * .16; b = -vec2(-.7 * m, -.7) + vec2(o, -o * m) + jt(q, 30., k) * .16; d = min(d, sg(v, a, b)); } return d; }
+  if (kind < 3.5) { for (int i = 0; i < 4; i++) { float q = float(i), o = (q - 1.5) * .11; vec2 e = vec2(o, o * .4); a = vec2(.34, -1.) + e + jt(q, 1., k) * .13; b = vec2(-.42, .12) + e + jt(q, 2., k) * .1; vec2 c = vec2(.38, -.10) + e + jt(q, 3., k) * .1, f = vec2(-.28, 1.) + e * .3 + jt(q, 4., k) * .1; d = min(d, min(sg(v, a, b), min(sg(v, b, c), sg(v, c, f)))); } return d; }
+  a = vec2(9.); for (int i = 0; i < 42; i++) { float q = float(i) / 41., g = q * 18. + h1(vec2(k, 4.)) * 6.; b = vec2(cos(g), sin(g) * .82) * (.92 - .74 * q + (ns(vec2(q * 9., k)) - .5) * .34); if (i > 0) d = min(d, sg(v, a, b)); a = b; } return d; }
+vec3 pen(float i) { i = mod(i, 6.); return i < .5 ? vec3(1., .80, .05) : i < 1.5 ? vec3(.14, .34, .92) : i < 2.5 ? vec3(.95, .32, .78) : i < 3.5 ? vec3(.95, .22, .13) : i < 4.5 ? vec3(.09, .76, .85) : vec3(.27, .71, .17); }
+vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g = floor(uv * G); float s = floor(t * rate + 1e-3), al = 0.; vec3 col = vec3(0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = g + vec2(i, j); float id = c.x + 1. + (c.y + 1.) * 7., r0 = h1(vec2(id, 3.)); vec2 q = (c + .5 + (vec2(h1(vec2(id, 11.)), h1(vec2(id, 12.))) - .5) * .5 + vec2(mod(c.y, 2.) * .4 - .2, 0.)) / G, e = (q - vec2(x, y)) * S; if (h1(vec2(id, 5.)) > many * 1.15 || length(e * vec2(1., .62)) < clear * .62) continue;
+    float R = (.034 + .044 * r0 * r0) * size * (1. + .13 * sin(s * 1.57 + id * 2.1)), k = id * 31. + s, kind = shape > 4.5 ? 1. + floor(h1(vec2(id, 21.)) * 3.99) : floor(shape + .5); vec2 v = (uv - q) * S / R - jt(id, 90., k) * .10; if (dot(v, v) > 2.2) continue;
+    float an = (r0 - .5) * .9 + (kind < 1.5 ? s * .175 * turn * 2.9 * (h1(vec2(id, 8.)) < .5 ? -1. : 1.) : sin(s * .22 + id) * turn * .6), d = doo(rot(v, an), kind, k), w = .068 + .02 * h1(vec2(id, 2.)), ed = 1.2 / (R * res.y); float o = 1. - smoothstep(w - ed, w + ed, d); if (o <= al) continue;
+    vec3 p0 = pen(floor(mod(c.x + c.y * 2. + floor(h1(vec2(id, 6.)) * 2.), 6.))); vec3 ho = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .04; col = ink < .5 ? p0 : ink < 1.5 ? vec3(.985, .98, .96) : ink < 2.5 ? vec3(.03) : ho; al = o; }
+  return vec4(mix(a.rgb, col, al), max(a.a, al)); }
+
+//@ tileflow | Square by square | tr | Collage
+//@p n | Squares across | 8 | 60 | 30
+//@p wide | How ragged the edge is | .1 | 2 | .9
+//@p dir | Comes from: 0 right, 1 left, 2 below, 3 above | 0 | 3 | 0
+//@p lines | Grid lines | 0 | 1 | .75
+//@p live | Squares change their mind | 0 | 1 | .4
+vec4 run(vec2 uv) { float N = floor(n + .5); vec2 G = vec2(N, floor(N / asp + .5)), c = floor(uv * G), f = fract(uv * G), m = (c + .5) / G; float o = dir < .5 ? 1. - m.x : dir < 1.5 ? m.x : dir < 2.5 ? 1. - m.y : m.y;
+  float beat = floor(t * 5. + h1(c + 7.) * 5.), hh = mix(h1(c), h1(c + beat * 13.), step(1. - live * .35, h1(c + 50.))), far = pow(hh, 1.6);   // a few squares run far ahead, most stay close to the edge
+  float q = p * (1. + wide) - o - (1. - far) * wide * 0. - hh * wide; float on = step(0., q); if (p <= .001) on = 0.; if (p >= .999) on = 1.;
+  vec4 a = mix(A(uv), B(uv), on); vec2 px = G / res; float lw = max(1., res.x / 720. * .9), gl = lines * smoothstep(0., .12, p) * (1. - smoothstep(.86, 1., p)); vec2 k = 1. - smoothstep(px * lw * .5, px * (lw * .5 + 1.), min(f, 1. - f)), hi = (1. - smoothstep(px * lw, px * lw * 2.4, f)) * (1. - k);
+  a.rgb = mix(a.rgb, a.rgb * .16, max(k.x, k.y) * gl); a.rgb += max(hi.x, hi.y) * .07 * gl; return a; }
+
 //@ dissolve | Dissolve | tr | Soft
 vec4 run(vec2 uv) { return mixA(A(uv), B(uv), io(p)); }
 

@@ -169,7 +169,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 <script src="../lib/mp4-muxer.js"></script>
 <script>document.write('<script src="../capclock.js?v=' + Date.now() + '"><\/script>');</script>
 <!-- always the newest editor code: GitHub Pages lets browsers keep files for 10 minutes, so a plain reload could run an old copy -->
-<script>for (const f of ["motion.js", "gl.js", "merge.js", "studio.js", "sound.js", "elements.js", "bring.js", "tools.js", "tidy.js", "beep.js", "push.js", "collage.js", "result.js", "phone.js"]) document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>');</script>
+<script>for (const f of ["motion.js", "gl.js", "merge.js", "stack.js", "studio.js", "sound.js", "elements.js", "bring.js", "tools.js", "tidy.js", "beep.js", "push.js", "collage.js", "result.js", "phone.js"]) document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>');</script>
 <script>addEventListener("load", () => { const w = () => { if (typeof toggleSoundMode !== "function" || !document.getElementById("sndmode")) return setTimeout(w, 200); document.getElementById("sndmode").onclick = () => toggleSoundMode(); document.getElementById("sndexp").onclick = () => exportSound(); }; w(); });</script>
 </body>
 </html>

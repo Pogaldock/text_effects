@@ -349,3 +349,13 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - wet ink. Drawing order = distance walked inside the ink from its left end, so script letters are drawn along the stroke. Hairs = noise read at the nearest edge point, so each one stands straight out.
 - broken tiles. Uniform random tiles look like confetti: real memory corruption comes in rows, runs of the SAME wrong tile and clumps, with big clean areas.
 - Fredoka and Pacifico (both OFL) are now in fonts/.
+
+### 29 Dec 2026: saved GIFs + Jack Griffith (Reel Studio effects.glsl, stack.js)
+- throughdark. Guess: zoom + reveal every dark pixel. It opened all over the picture. Final: only the chosen spot is the door, it stays small until 80 % of the way, and the zoom goes 14x deep.
+- "cut open" was built and thrown away: any shaded edge between two pictures reads as glossy 3D. Flat cuts only.
+- slowshutter. An average alone is too faint: keep part of the brightest value met on the way, so lights leave trails.
+- felt-tip doodles. Guess: the same star redrawn. Measured: photo frozen, marks change exactly every 3 frames of 30 (10 a second); each time a NEW scribble (pentagram line twice, outline, arm strokes, all missing a little), turned about 10 degrees further, and the size breathes over 4 drawings. Too thick a pen fills the gaps and it turns into a sticker.
+- square by square. 30 squares across, hard switch (no fade), dark 1 px grid line with a faint light edge. A few squares run far ahead and some change their mind; that is what makes it feel alive.
+- building line. Each word stays a normal caption with its own time; size carries the meaning. Rows scaled to the full width so the block has two straight sides.
+- Backgrounds were always darkened by 26 % for the captions. look.tone (Finish panel): 0 = full colour. Picture-led reels should use 0.
+- Browser effect tests: draw a frame BEFORE asking whether a program compiled, or the empty graphics context is remembered as a failure.
