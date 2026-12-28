@@ -109,6 +109,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #hth { position:fixed; height:120px; border-radius:6px; border:1px solid var(--line); z-index:20; pointer-events:none; }
 #elbox { position:absolute; overflow:visible; pointer-events:none; z-index:4; } #elbox [data-g] { pointer-events:auto; } #elbox .bd { fill:transparent; stroke:#c9ff5a; stroke-width:1.5; cursor:move; } #elbox .gr { fill:#fff; stroke:#111; cursor:nwse-resize; } #elbox .gs { fill:#c9ff5a; stroke:#111; cursor:col-resize; } #elbox .rk { fill:#fff; stroke:#111; cursor:grab; } #elbox .st { stroke:#c9ff5a; } #elbox .mp { fill:none; stroke:#ffd23e; stroke-dasharray:4 4; } #elbox .mk { fill:#ffd23e; } #elbox .gl { stroke:#ff5ad1; display:none; }
 .fxc { border:1px solid var(--line); border-radius:8px; padding:4px 8px; margin:6px 0; } .kb { padding:1px 5px; font-size:10px; color:var(--dim); } .kb.on { color:#111; }
+#wallov { position:fixed; inset:0; z-index:28; background:#000; display:flex; flex-direction:column; } #wallov iframe { flex:1; border:0; } #wallov .dbar { display:flex; gap:10px; align-items:center; padding:8px 12px; background:var(--panel); } #wallov .sp { flex:1; } #wtray { display:flex; gap:6px; padding:8px; height:86px; overflow-x:auto; background:var(--panel); } #wtray .libv { flex:none; } #wtray img { height:70px; width:70px; object-fit:cover; border-radius:6px; cursor:grab; } .libv i[title=Remove] { pointer-events:auto; cursor:pointer; }
 #fxp { position:fixed; inset:0; z-index:32; background:rgba(0,0,0,.7); display:flex; align-items:center; justify-content:center; } #fxp > div { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; width:min(980px,94vw); height:86vh; display:flex; flex-direction:column; } #fxg { overflow:auto; flex:1; } #fxg h3 { font-size:12px; color:var(--dim); margin:12px 2px 6px; }
 .fxr { display:flex; flex-wrap:wrap; gap:8px; } .fxt { padding:4px; width:118px; text-align:center; } .fxt canvas { width:108px; height:192px; border-radius:5px; display:block; background:#000; } .fxt span { font-size:11px; }
 </style>
@@ -154,7 +155,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 <div id="login"><div><b>GitHub key</b><div class="note">The same key your wall uses (it's shared on this site). Paste it once.</div><input id="tok" type="password" placeholder="github_pat_…"><button id="tokok" class="big">Use key</button></div></div>
 <script src="../lib/mp4-muxer.js"></script>
 <!-- always the newest editor code: GitHub Pages lets browsers keep files for 10 minutes, so a plain reload could run an old copy -->
-<script>for (const f of ["motion.js", "gl.js", "studio.js", "sound.js", "elements.js"]) document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>');</script>
+<script>for (const f of ["motion.js", "gl.js", "studio.js", "sound.js", "elements.js", "bring.js"]) document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>');</script>
 <script>addEventListener("load", () => { const w = () => { if (typeof toggleSoundMode !== "function" || !document.getElementById("sndmode")) return setTimeout(w, 200); document.getElementById("sndmode").onclick = () => toggleSoundMode(); document.getElementById("sndexp").onclick = () => exportSound(); }; w(); });</script>
 </body>
 </html>

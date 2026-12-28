@@ -103,7 +103,8 @@ async function tkVid(clip) {
 // so they move when you play AND when you scrub, timed like the render (from the start of their block).
 const ANIM = {};
 const URLS = {};   // images that live on the web (from your library or a search): name -> address; the render downloads them
-const imgURL = async name => { const u = await media("imgs/" + name); if (u) return u; const x = URLS[name] || [...ED.bg, ...(ED.over || [])].find(b => b.src === name && b.url)?.url; return x || null; };
+let URLHOOK = null;   // bring.js: files made in this session
+const imgURL = async name => { const l = URLHOOK && URLHOOK(name); if (l) return l; const u = await media("imgs/" + name); if (u) return u; const x = URLS[name] || ([...ED.bg, ...(ED.over || [])].find(b => b.src === name && b.url) || (ED.bin || []).find(b => b.name === name))?.url; return x || null; };
 function img(name) {
   if (isVid(name)) { vid(name); return { naturalWidth: 0 }; }
   if (IMGS[name]) return IMGS[name];
@@ -137,10 +138,11 @@ function vid(name, key = name) {   // a background that is a video clip (YouTube
 function vidFrame(name, t, slot = SLOT, rate = 1) {
   const key = slot ? name + "@" + slot : name, v = vid(name, key); VIDNOW.add(key);
   if (playing && Math.abs(v.playbackRate - rate) > .02) v.playbackRate = Math.max(.0625, Math.min(16, rate));
-  if (v.duration) { const want = ((t % v.duration) + v.duration) % v.duration;
-    if (playing) { if (v.paused) v.play().catch(() => {}); if (Math.abs(v.currentTime - want) > .25 * Math.max(1, rate)) v.currentTime = want; }
-    else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .04) v.currentTime = want; } }
-  return v.readyState >= 2 ? { d: v, w: v.videoWidth, h: v.videoHeight } : null;
+  if (v.duration) { const D = v.duration, want = ((t % D) + D) % D, off = Math.abs(v.currentTime - want), gap = Math.min(off, D - off); v.loop = true;   // gap: distance round the loop
+    if (playing) { if (v.paused) v.play().catch(() => {}); if (gap > Math.min(.25 * Math.max(1, rate), D / 4)) v.currentTime = want; }
+    else { if (!v.paused) v.pause(); if (off > .02) v.currentTime = Math.min(want, D - .01); } }
+  if (v.readyState < 2) return null; if (isCut(name)) { const w = v.videoWidth >> 1, h = v.videoHeight; return { d: unpack(v, w, h), w, h }; }
+  return { d: v, w: v.videoWidth, h: v.videoHeight };
 }
 const isVid = n => /\.(mp4|webm|mov)$/i.test(n);
 function imgFrame(name, t, slot, rate) {   // what to draw for an image at t seconds into its block

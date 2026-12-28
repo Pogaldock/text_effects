@@ -23,6 +23,7 @@ const TA = mk(), TB = mk();   // the two pictures of a transition
 
 // ---------------------------------------------------------------- drawing
 function fxSteps(it, t, len) {
+  if ((it.fx || []).some(f => /^(cam|fin):/.test(f.id))) lookHost();
   return (it.fx || []).filter(f => !f.off && FX.by[f.id]).map((f, i0) => { const i = it.fx.indexOf(f), F = FX.by[f.id], v = {};
     for (const q of F.params) v[q.key] = keyAt(it.k && it.k[`fx${i}.${q.key}`], t, f.v?.[q.key] ?? q.def);
     if (F.id === "beatpulse" && ED.bpm && f.v?.bpm == null) v.bpm = ED.bpm; return { f: F, v, t, L: len }; });
@@ -39,7 +40,7 @@ function drawEl(it) {
   const f = elFrame(it); if (!f) return; AR[it.id] = f.ar; const b = elBox(it); if (b.op <= 0 || b.w < 1) return;
   let src = f.d, sx = f.sx, sy = f.sy, sw = f.sw, sh = f.sh; const st = fxSteps(it, elT(it), elLen(it));
   if (st.length) { const w = Math.max(2, Math.min(1080, Math.round(b.w))), h = Math.max(2, Math.min(1920, Math.round(w / f.ar))); if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; } ovx.clearRect(0, 0, w, h); ovx.drawImage(f.d, sx, sy, sw, sh, 0, 0, w, h);
-    try { src = runFx(st, ov, null, w, h); } catch (e) { src = ov; fxTaint(it); } sx = sy = 0; sw = w; sh = h; }
+    try { src = runChain(st, ov, null, w, h); } catch (e) { src = ov; fxTaint(it); } sx = sy = 0; sw = w; sh = h; }
   ctx.save(); ctx.globalAlpha = Math.min(1, b.op); ctx.globalCompositeOperation = BLEND[it.blend] || "source-over"; ctx.translate(b.x, b.y); ctx.rotate(b.r); if (it.flip) ctx.scale(-1, 1);
   ctx.imageSmoothingQuality = "high"; ctx.drawImage(src, sx, sy, sw, sh, -b.w / 2, -b.h / 2, b.w, b.h); ctx.restore();
 }
@@ -48,12 +49,12 @@ const elsNow = () => OVER().filter(it => it.s <= T && T < it.e).sort((a, b) => (
 function drawElements(under) {
   for (const it of elsNow()) if (!!it.under === under) {
     if (!isFxLayer(it)) { drawEl(it); continue; }
-    const st = fxSteps(it, elT(it), elLen(it)); if (st.length) try { const o = runFx(st, cv, null, W, H); if (o !== cv) { ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0); ctx.globalCompositeOperation = "source-over"; } } catch (e) { fxTaint(it); }
+    const st = fxSteps(it, elT(it), elLen(it)); if (st.length) try { const o = runChain(st, cv, null, W, H); if (o !== cv) { ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0); ctx.globalCompositeOperation = "source-over"; } } catch (e) { fxTaint(it); }
   }
 }
 // backgrounds: their own effects and speed, and the transition into the next one
 function bgPicture(b) { if (!b || b.src === "black") { ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H); } else if (b.src === "camera") { if (vTake.readyState >= 2) ctx.drawImage(vTake, 0, 0, W, H); } else drawImageItem(b);
-  const st = b && b.fx ? fxSteps(b, CLK(b.s, T), elLen(b)) : []; if (st.length) try { const o = runFx(st, cv, null, W, H); ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0); ctx.globalCompositeOperation = "source-over"; } catch (e) { fxTaint(b); } }
+  const st = b && b.fx ? fxSteps(b, CLK(b.s, T), elLen(b)) : []; if (st.length) try { const o = runChain(st, cv, null, W, H); ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0); ctx.globalCompositeOperation = "source-over"; } catch (e) { fxTaint(b); } }
 function transNow() {   // the transition the playhead is in: {from, to, p, f, v}
   const o = OUT(T); for (let i = 1; i < ED.bg.length; i++) { const b = ED.bg[i]; if (!b.tr || !FX.by[b.tr.id]) continue; const d = b.tr.d || .4, x = (o - OUT(b.s)) / d + .5; if (x >= 0 && x < 1) return { from: ED.bg[i - 1], to: b, p: x, f: FX.by[b.tr.id], v: b.tr.v, d }; } return null;
 }
@@ -207,12 +208,15 @@ function wireFx(it, box) {
 }
 // ---- picker: every effect or transition playing live on the picture that's under the playhead
 function fxPicker(kind, cur, pick) {
+  if (kind === "fx" && !LOOK.w) { lookHost(); msg("Loading your camera looks…"); setTimeout(() => LOOK.w || ++LOOK.bad > 40 ? (LOOK.w && msg(""), fxPickerOpen(kind, cur, pick)) : fxPicker(kind, cur, pick), 150); return; } fxPickerOpen(kind, cur, pick);
+}
+function fxPickerOpen(kind, cur, pick) {
   $("fxp")?.remove(); const o = document.createElement("div"); o.id = "fxp"; const L = FX.list.filter(f => f.kind === kind), groups = [...new Set(L.map(f => f.group))];
   o.innerHTML = `<div><div class="row"><b style="flex:1;font-size:15px">${kind === "tr" ? "Transitions" : "Effects"}</b><input type="text" id="fxq" placeholder="search" style="max-width:180px"><button id="fxx">Close</button></div><div id="fxg">${groups.map(g => `<h3>${g}</h3><div class="fxr">${L.filter(f => f.group === g).map(f => `<button class="fxt${f.id === cur ? " on" : ""}" data-id="${f.id}"><canvas width="108" height="192"></canvas><span>${f.name}</span></button>`).join("")}</div>`).join("")}</div></div>`; document.body.appendChild(o);
   const w = 108, h = 192, [a, ax] = mk(w, h), [b, bx] = mk(w, h), i = Math.max(0, ED.bg.findIndex(x => x.s <= T && T < x.e)); draw(); try { ax.drawImage(cv, 0, 0, w, h); ax.getImageData(0, 0, 1, 1); } catch (e) { ax.canvas.width = w; ax.fillStyle = "#c9a26b"; ax.fillRect(0, 0, w, h); ax.fillStyle = "#23323a"; ax.fillRect(0, h * .6, w, h); }
   const th = THUMB[ED.bg[i + 1]?.src] || THUMB[ED.bg[i - 1]?.src]; bx.fillStyle = "#3b5a8c"; bx.fillRect(0, 0, w, h); bx.fillStyle = "#e6b34a"; bx.beginPath(); bx.arc(54, 80, 34, 0, 7); bx.fill(); if (th) { const m = new Image(); m.crossOrigin = "anonymous"; m.onload = () => { const s = Math.max(w / m.width, h / m.height); bx.drawImage(m, (w - m.width * s) / 2, (h - m.height * s) / 2, m.width * s, m.height * s); }; m.src = th; }
-  const T0 = performance.now(), tiles = [...o.querySelectorAll(".fxt")].map(d => ({ d, c: d.querySelector("canvas").getContext("2d"), f: FX.by[d.dataset.id], on: false })), io_ = new IntersectionObserver(E => E.forEach(x => { tiles.find(q => q.d === x.target).on = x.isIntersecting; })); tiles.forEach(q => io_.observe(q.d)); let n = 0;
-  const tick = () => { if (!o.isConnected) { io_.disconnect(); return; } if (n++ % 2 === 0) for (const q of tiles) if (q.on) { const t = (performance.now() - T0) / 1000, u = t % 1.6, p = Math.min(1, Math.max(0, (u - .3) / .8)); try { const r = kind === "tr" && (p <= 0 || p >= 1) ? (p ? b : a) : runFx([{ f: q.f, t: kind === "tr" ? p * .8 : u, L: 1.6, p }], a, b, w, h); q.c.clearRect(0, 0, w, h); q.c.drawImage(r, 0, 0); } catch (e) {} } requestAnimationFrame(tick); }; tick();
+  const T0 = performance.now(), tiles = [...o.querySelectorAll(".fxt")].map(d => ({ d, c: d.querySelector("canvas").getContext("2d"), f: FX.by[d.dataset.id], on: false, n: 0 })), io_ = new IntersectionObserver(E => E.forEach(x => { tiles.find(q => q.d === x.target).on = x.isIntersecting; })); tiles.forEach(q => io_.observe(q.d)); let n = 0;
+  const tick = () => { if (!o.isConnected) { io_.disconnect(); return; } if (n++ % 2 === 0) for (const q of tiles) if (q.on) { const t = (performance.now() - T0) / 1000, u = t % 1.6, p = Math.min(1, Math.max(0, (u - .3) / .8)); try { if (q.f.look && (q.still || !LOOK.w)) { continue; } const r = kind === "tr" && (p <= 0 || p >= 1) ? (p ? b : a) : (q.f.look ? runChain : runFx)([{ f: q.f, t: kind === "tr" ? p * .8 : u, L: 1.6, p }], a, b, w, h); q.c.clearRect(0, 0, w, h); q.c.drawImage(r, 0, 0); if (q.f.look && ++q.n > 3) q.still = 1; } catch (e) {} } requestAnimationFrame(tick); }; tick();
   const close = () => { o.remove(); REDRAW = 1; }; $("fxx").onclick = close; o.onpointerdown = e => { if (e.target === o) close(); }; tiles.forEach(q => q.d.onclick = () => { close(); pick(q.f.id); }); $("fxq").oninput = e => { const s = e.target.value.toLowerCase(); tiles.forEach(q => q.d.style.display = (q.f.name + " " + q.f.group).toLowerCase().includes(s) ? "" : "none"); }; $("fxq").focus();
 }
 // ---- speed
@@ -228,12 +232,12 @@ function wireSpeed(it, box) {
 function elInsp(box, it) {
   const t = elT(it), sl = (l, p, a, b, s) => `<div class="row"><label>${l}</label><input type="range" data-pr="${p}" min="${a}" max="${b}" step="${s}" value="${val(it, p, t, PROPS[p])}"><span class="v">${+val(it, p, t, PROPS[p]).toFixed(2)}</span></div>`;
   box.innerHTML = `<h3>${isFxLayer(it) ? "Effect layer" : "Element"} · ${elLen(it).toFixed(2)} s</h3>` + (isFxLayer(it) ? `<div class="note">Changes the whole picture under it while it's on screen.</div>` : `<div class="note" style="word-break:break-all">${esc(it.src)}</div>` + sl("size", "w", .02, 3, .005) + sl("turn", "rot", -360, 360, 1) + sl("opacity", "op", 0, 1, .01) +
-    `<div class="row"><div class="seg"><button id="eFill">Fill frame</button><button id="eMid">Centre</button><button id="eFlip" class="${it.flip ? "on" : ""}">Flip</button><button id="eUnder" class="${it.under ? "on" : ""}">Behind you</button><button id="eDup">Copy</button></div></div><div class="row"><label>blend</label><select id="eBlend">${["normal", "screen", "multiply", "overlay", "add"].map(x => `<option ${(it.blend || "normal") === x ? "selected" : ""}>${x}</option>`).join("")}</select></div><div class="row"><label>credit</label><input type="text" id="eCred" value="${esc(it.credit || "")}"></div>`) + fxUI(it) + (isFxLayer(it) ? "" : keyRow(it)) + (isVid(it.src) ? speedUI(it) : "");
+    `<div class="row"><div class="seg"><button id="eFill">Fill frame</button><button id="eMid">Centre</button><button id="eFlip" class="${it.flip ? "on" : ""}">Flip</button><button id="eUnder" class="${it.under ? "on" : ""}">Behind you</button><button id="eDup">Copy</button>${it.tx ? `<button id="eTx" class="big">Edit text effect</button>` : ""}</div></div><div class="row"><label>blend</label><select id="eBlend">${["normal", "screen", "multiply", "overlay", "add"].map(x => `<option ${(it.blend || "normal") === x ? "selected" : ""}>${x}</option>`).join("")}</select></div><div class="row"><label>credit</label><input type="text" id="eCred" value="${esc(it.credit || "")}"></div>`) + fxUI(it) + (isFxLayer(it) ? "" : keyRow(it)) + (isVid(it.src) ? speedUI(it) : "");
   box.querySelectorAll("[data-pr]").forEach(s => { s.oninput = () => { if (!s.u) { s.u = 1; UNDO.push(JSON.stringify(ED)); REDO.length = 0; } setProp(it, s.dataset.pr, +s.value); s.nextElementSibling.textContent = +(+s.value).toFixed(2); dirty = true; REDRAW = 1; }; s.onchange = () => { s.u = 0; autosave(); renderTL(); renderInsp(); }; });
   wireFx(it, box); if (isVid(it.src)) wireSpeed(it, box); if (isFxLayer(it)) return; wireKeys(it, box);
   $("eFill").onclick = () => change(() => { const ar = AR[it.id] || 1; setProp(it, "w", Math.max(1, H / W * ar)); setProp(it, "x", .5); setProp(it, "y", .5); setProp(it, "rot", 0); }, "Fills the frame"); $("eMid").onclick = () => change(() => { setProp(it, "x", .5); setProp(it, "y", .5); }, "Centred");
   $("eFlip").onclick = () => change(() => { it.flip = !it.flip; if (!it.flip) delete it.flip; }, "Flipped"); $("eUnder").onclick = () => change(() => { it.under = !it.under; if (!it.under) delete it.under; }, it.under ? "In front of you" : "Behind you"); $("eBlend").onchange = e => change(() => { it.blend = e.target.value; if (it.blend === "normal") delete it.blend; }, "Blend"); $("eCred").onchange = e => change(() => { it.credit = e.target.value.trim(); }, "Credit");
-  $("eDup").onclick = () => change(() => { const c = { ...JSON.parse(JSON.stringify(it)), id: newId(), x: +((it.x ?? .5) + .05).toFixed(3) }; OVER().push(c); freeRow(c); SEL = { kind: "el", i: OVER().length - 1 }; }, "Copied");
+  if ($("eTx")) $("eTx").onclick = () => textElement(it); $("eDup").onclick = () => change(() => { const c = { ...JSON.parse(JSON.stringify(it)), id: newId(), x: +((it.x ?? .5) + .05).toFixed(3) }; OVER().push(c); freeRow(c); SEL = { kind: "el", i: OVER().length - 1 }; }, "Copied");
 }
 function bgExtras(box, it, i) {   // added under a background's own panel
   const d = document.createElement("div"), tr = it.tr, F = tr && FX.by[tr.id];

@@ -273,3 +273,19 @@ vec4 run(vec2 uv) { float k = sin(p * 3.14159), s = max(1., floor(k * k * 60.)) 
 //@ ripple | Ripple | tr | Broken
 //@p amount | Strength | 0 | 1 | .5
 vec4 run(vec2 uv) { vec2 d = (uv - .5) * vec2(asp, 1.); float r = length(d), k = sin(p * 3.14159); vec2 o = d / max(r, 1e-3) * sin(r * 42. - p * 24.) * .05 * amount * k / vec2(asp, 1.); return mixA(A(mir(uv + o)), B(mir(uv + o)), io(p)); }
+
+//@ hide | Hide a face or thing | fx | Cut out | static.jpg
+//@p kind | 0 pixels, 1 blur, 2 static, 3 black, 4 white | 0 | 4 | 2
+//@p x | Across | 0 | 1 | .5
+//@p y | Down | 0 | 1 | .4
+//@p w | Width | .02 | 1.5 | .3
+//@p h | Height | .02 | 1.5 | .22
+//@p round_ | Round, not square | 0 | 1 | 1
+//@p soft | Soft edge | 0 | 1 | .25
+//@p size | Strength | .02 | 1 | .35
+vec4 run(vec2 uv) { vec4 c = A(uv); vec2 q = (uv - vec2(x, y)) / vec2(w, h) * 2.; float d = mix(max(abs(q.x), abs(q.y)), length(q), round_), k = 1. - smoothstep(1. - soft * .6, 1. + soft * .05 + .004, d); if (k <= 0.) return c; vec3 o = vec3(0); int m = int(floor(kind + .5));
+  if (m == 0) { float s = max(3., size * w * res.x * .5); vec2 g = (floor(uv * res / s) + .5) * s / res; for (int i = 0; i < 9; i++) o += A(clamp(g + (vec2(i % 3, i / 3) - 1.) * s * .33 / res, 0., 1.)).rgb / 9.; }
+  else if (m == 1) { float W = 0.; for (int i = 0; i < 80; i++) { float r = (float(i) + .5) / 80., a = float(i) * 2.39996, f = exp(-r * 1.6); o += A(clamp(uv + vec2(cos(a), sin(a) * asp) * sqrt(r) * size * w * .75, 0., 1.)).rgb * f; W += f; } o /= W; }
+  else if (m == 2) { float f = floor(t * 25.), n = floor(h1(vec2(f, 3.)) * 24.); vec2 cell = vec2(mod(n, 6.), floor(n / 6.)), s = clamp(fract(q * .5 * vec2(1., h / w / asp * .5625) + .5 + vec2(h1(vec2(f, 5.)), h1(vec2(f, 7.)))), .01, .99); o = B((cell + s) / vec2(6., 4.)).rgb; k = min(1., k * 1.15); }
+  else if (m == 4) o = vec3(1);
+  return vec4(mix(c.rgb, o, k), c.a); }
