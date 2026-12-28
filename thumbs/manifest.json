@@ -1,9 +1,9 @@
 {
 "akira-fill": "c07990d6bf36",
-"bar-letters": "e0244acdcaff",
+"bar-letters": "b2d7a34a9a43",
 "bar-rise": "c9ece841d547",
-"bead-letters": "55c4b0d5d041",
-"box-words": "e975e4c1e499",
+"bead-letters": "fe301762fdbe",
+"box-words": "60f09b696e1a",
 "bw-chrome": "76d6d63d20c6",
 "camo-fill": "b030d177323b",
 "cartoon-cycle": "a0ae66f74c71",
@@ -71,6 +71,7 @@
 "ring-moire": "5065552fb167",
 "riso-bloom": "8c78fe29b2f6",
 "scan-dashes": "08a1fd1bc1bb",
+"scan-spin": "984a9bc48b32",
 "scanline-swap": "4cebc3d7b6f1",
 "shard-assemble": "c909f1ab1344",
 "signoff-swap": "e26a4b125ee2",
@@ -82,7 +83,7 @@
 "sphere-wrap": "63a5cc381ce2",
 "split-drip": "33da263693a3",
 "squash-scan": "2672d6aad16a",
-"star-glint": "0b2fd97629c1",
+"star-glint": "624faa39728b",
 "static-reveal": "1ad479a16624",
 "stencil-build": "91aea2e06262",
 "stretch-echo": "5255332aee60",
@@ -100,5 +101,6 @@
 "vhs-tape": "a396469ebb17",
 "wave-capsule": "f288a237408a",
 "wave-stack": "22e1cda54e00",
+"wet-ink": "a0da1e5706ce",
 "xray-wire": "23e4483ab0fe"
 }
