@@ -262,6 +262,51 @@ vec4 run(vec2 uv) { vec4 c = A(uv); float m = max(c.r, max(c.g, c.b)), a = clamp
 vec3 hu(float h) { return clamp(abs(mod(h / 60. + vec3(0, 4, 2), 6.) - 3.) - 1., 0., 1.); }
 vec4 run(vec2 uv) { vec4 c = A(uv); vec3 k = hu(hue); vec3 a = c.rgb - lum(c.rgb), b = normalize(k - lum(k) + 1e-5); float along = dot(a, b), off = length(a - b * along); float key = smoothstep(near * .5, near * .5 + soft, along - off * .8); vec3 o = c.rgb - b * max(along - off, 0.) * step(.001, key) * .9; return vec4(clamp(o, 0., 1.), c.a * (1. - key)); }
 
+//@ burnbw | Black and white glow | fx | Collage
+//@p level | What stays white | 0 | .9 | .19
+//@p hard | Contrast | .5 | 3 | 1.3
+//@p glow | Glow | 0 | 1.5 | .7
+//@p neg | Negative | 0 | 1 | 0
+//@p grain | Grain | 0 | 1 | .6
+float lv(vec2 u) { vec4 c = A(u); float l = lum(c.rgb); if (neg > .5) l = 1. - l; return c.a * smoothstep(-.2, .27, (l - level) * hard); }
+vec4 run(vec2 uv) { float s = floor(t * 12.), a0 = A(uv).a; vec2 j = (vec2(h1(floor(uv * res / 2.2) + s), h1(floor(uv * res / 2.2) + s + 40.)) - .5) * 3.4 / res; float l = pow(lv(uv + j), 1.25), r = 0., w = 0.;
+  for (int i = 0; i < 8; i++) { float g = float(i) * .7854; vec2 d = vec2(cos(g), sin(g)); r += lv(uv + d * 11. / res); w += lv(uv + d.yx * 34. / res); } r /= 8.; w /= 8.;
+  vec3 k = vec3(1., .925, .84) * l + (vec3(1., .2, .07) * r * (1. - l * .9) * .42 + vec3(.85, .16, .06) * w * (1. - l) * .25) * glow; float n = h1(floor(uv * res / 2.4) + s * 7.) - .5; k *= 1. + n * grain * .6 * (.3 + .7 * l); float al = max(a0, max(k.r, max(k.g, k.b))); return vec4(k / max(al, 1e-3), al); }
+
+//@ linedraw | Line drawing | fx | Collage
+//@p width | Line width | .5 | 6 | 2.2
+//@p detail | Fine lines | 0 | 1 | .75
+//@p rough | Broken pencil | 0 | 1 | .5
+float lq(vec2 u) { vec4 c = A(u); return lum(c.rgb) * c.a + c.a * .35; }
+vec4 run(vec2 uv) { float s = floor(t * 12.); vec2 w = (vec2(ns(uv * res / 28. + s * 3.), ns(uv * res / 28. + 50. + s * 3.)) - .5) * 4. / res, u = uv + w, d = width / res; float a = 0., b = 0.; for (int i = -1; i < 2; i++) { vec2 o = vec2(float(i)) * d * .6; a += lq(u + vec2(d.x, o.y)) - lq(u + vec2(-d.x, o.y)); b += lq(u + vec2(o.x, d.y)) - lq(u + vec2(o.x, -d.y)); }
+  float lo = mix(.34, .10, detail), e = smoothstep(lo, lo * 2.4, length(vec2(a, b)) / 3.); e *= mix(1., smoothstep(.1, .45, ns(uv * res / 5. + s * 11.) + .22), rough); e *= .82 + .36 * h1(floor(uv * res / 2.2) + s); float al = max(A(uv).a, e); return vec4(vec3(1., .93, .85) * e / max(al, 1e-3), al); }
+
+//@ printdots | Big print dots | fx | Collage
+//@p size | Dot size | 5 | 40 | 13
+//@p level | What stays white | 0 | .9 | .2
+//@p neg | Negative | 0 | 1 | 0
+vec4 run(vec2 uv) { vec2 q = uv * res; vec2 r = vec2(q.x + q.y, q.y - q.x) * .7071 * 6.2832 / size; float w = (cos(r.x) + cos(r.y)) * .25 + .5, l = 0.; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec4 c = A(uv + vec2(x, y) * size * .3 / res); float q0 = lum(c.rgb); if (neg > .5) q0 = 1. - q0; l += c.a * smoothstep(-.2, .27, (q0 - level) * 1.3); } l /= 9.;
+  float k = clamp((l * 1.05 - w * .92) * 5. + .5, 0., 1.) * step(.06, l), n = h1(floor(q / 2.4) + floor(t * 12.)) - .5; return vec4(vec3(1., .925, .84) * k * (1. + n * .4), max(A(uv).a, k)); }
+
+//@ onecolour | One flat colour | fx | Collage
+//@p col | 0 red, 1 orange, 2 blue, 3 cream, 4 black | 0 | 4 | 0
+//@p shapes | Keep the photo's shapes | 0 | 1 | 0
+//@p grain | Grain | 0 | 1 | .5
+vec4 run(vec2 uv) { float a = 0.; for (int i = 0; i < 4; i++) { float g = float(i) * 1.5708 + .78; a += A(uv + vec2(cos(g), sin(g)) * 1.2 / res).a; } a /= 4.; vec3 k = col < .5 ? vec3(.86, .1, .04) : col < 1.5 ? vec3(.95, .58, .15) : col < 2.5 ? vec3(.55, .78, .93) : col < 3.5 ? vec3(1., .92, .84) : vec3(.01); float n = h1(floor(uv * res / 2.5) + floor(t * 12.)) - .5; k *= mix(1., smoothstep(.1, .6, lum(A(uv).rgb)), shapes); return vec4(k * (1. + n * grain * .55), a); }
+
+//@ warmfilm | Warm film | fx | Collage
+//@p light | Light | .3 | 2 | 1.1
+//@p glow | Glow | 0 | 1.5 | .7
+//@p grain | Grain | 0 | 1 | .5
+vec4 run(vec2 uv) { float s = floor(t * 12.); vec4 c = A(uv); vec3 k = c.rgb * light; k = mix(k, k * k * (3. - 2. * k), .75); k = mix(vec3(lum(k)), k, 1.22); vec3 g = vec3(0); for (int i = 0; i < 10; i++) { float a = float(i) * 2.4, r = 6. + float(i) * 4.; vec4 q = A(uv + vec2(cos(a), sin(a)) * r / res); g += max(q.rgb * light * q.a - .6, 0.); } k = 1. - (1. - clamp(k, 0., 1.)) * (1. - clamp(vec3(1., .42, .22) * lum(g / 10.) * 1.8 * glow * (1. - lum(k) * .6), 0., 1.));
+  float n = h1(floor(uv * res / 2.2) + s * 5.) - .5; k = k * (1. + n * .5 * grain) + n * .03 * grain; return vec4(k, c.a); }
+
+//@ backdrop | Blurred backdrop | fx | Collage
+//@p blur | Blur | 0 | 1 | .5
+//@p dark | Darker | 0 | 1 | .55
+//@p grain | Grain | 0 | 1 | .4
+vec4 run(vec2 uv) { vec4 c = vec4(0); float w = 0., r0 = h1(floor(uv * res)) * 6.2832; for (int i = 0; i < 32; i++) { float f = (float(i) + .5) / 32., a = float(i) * 2.39996 + r0 * .25; vec4 q = A(mir(uv + vec2(cos(a), sin(a)) * sqrt(f) * blur * vec2(.13, .13 * asp))); c += q; w += 1.; } c /= w; float n = h1(floor(uv * res / 2.4) + floor(t * 12.)) - .5; vec3 k = c.rgb * mix(vec3(1), c.rgb * (3. - 2. * c.rgb), .6); return vec4(k * (1. - dark) * (1. + n * grain), 1.); }
+
 //@ dissolve | Dissolve | tr | Soft
 vec4 run(vec2 uv) { return mixA(A(uv), B(uv), io(p)); }
 
