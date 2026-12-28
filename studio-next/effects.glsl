@@ -1,0 +1,275 @@
+// REEL STUDIO effects + transitions. One file, read by the browser (gl.js) AND the final render (clip-fetch fx_gl.py),
+// so a change here changes both. Each effect: a header line, its sliders, then vec4 run(vec2 uv).
+//   //@ id | Name | fx or tr | Group          fx = on a picture, tr = between two pictures
+//   //@p key | Label | min | max | default    a slider; use it in the code as a float called key
+// In run(): A(uv) = the picture (tr: the one leaving), B(uv) = the one arriving. uv (0,0) = top left. asp = width / height.
+// t = seconds since it started, L = its length in seconds, p = 0..1 through a transition, res = size in pixels.
+
+//@common
+float h1(vec2 q) { uvec2 v = uvec2(ivec2(floor(q)) + 32768); v = v * 1664525u + 1013904223u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; v.x += v.y * 1664525u; return float(v.x >> 8u) / 16777216.; }
+float ns(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + 1.), f.x), f.y); }
+float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+vec2 mir(vec2 u) { return 1. - abs(1. - mod(u, 2.)); }
+float io(float x) { x = clamp(x, 0., 1.); return x * x * (3. - 2. * x); }
+float io5(float x) { x = clamp(x, 0., 1.); return x * x * x * (x * (x * 6. - 15.) + 10.); }
+vec2 rot(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
+vec2 cam(vec2 uv, vec2 off, float ang, float z) { vec2 d = (uv - .5) * vec2(asp, 1.); d = rot(d, ang) / z; return mir(d / vec2(asp, 1.) + .5 + off); }
+vec4 mixA(vec4 a, vec4 b, float k) { float al = mix(a.a, b.a, k); return vec4(mix(a.rgb * a.a, b.rgb * b.a, k) / max(al, 1e-4), al); }
+
+//@ impact | Impact hit | fx | Hits
+//@p amount | Strength | 0 | 1 | .6
+//@p punch | Zoom punch | 0 | 1 | .5
+//@p decay | Settle time | .1 | 1.5 | .5
+//@p dir | Angle | 0 | 360 | 25
+vec4 run(vec2 uv) { float d = exp(-4.6 * t / decay), w = t / decay; vec2 way = vec2(cos(radians(dir)), sin(radians(dir)));
+  vec4 c = vec4(0); for (int i = 0; i < 6; i++) { float tt = w + float(i) * .012; float r = cos(tt * 34.) * d; c += A(cam(uv, way * r * .07 * amount, sin(tt * 25.) * d * .05 * amount, 1. + .12 * amount * d + .3 * punch * exp(-6. * w))); } return c / 6.; }
+
+//@ shake | Shake | fx | Hits
+//@p amount | Strength | 0 | 1 | .35
+//@p speed | Speed | 1 | 30 | 12
+//@p steps | Hand-made steps | 0 | 1 | 0
+vec4 run(vec2 uv) { float k = t * speed; if (steps > .5) k = floor(k) + .5; vec2 o = vec2(ns(vec2(k, 3.)), ns(vec2(k, 17.))) - .5; float a = ns(vec2(k * .8, 41.)) - .5;
+  return A(cam(uv, o * .09 * amount, a * .1 * amount, 1. + .13 * amount)); }
+
+//@ beatpulse | Beat pulse | fx | Hits
+//@p amount | Strength | 0 | 1 | .35
+//@p bpm | Beats per minute | 40 | 220 | 120
+//@p sharp | Snap | 1 | 14 | 6
+vec4 run(vec2 uv) { float b = fract(t * bpm / 60.), e = exp(-b * sharp); return A(cam(uv, vec2(0), 0., 1. + .25 * amount * e)) * vec4(vec3(1. + .25 * amount * e), 1.); }
+
+//@ flash | Flash | fx | Hits
+//@p amount | Strength | 0 | 1 | .9
+//@p decay | Fade time | .03 | 1 | .18
+//@p tint | Warm | 0 | 1 | 0
+vec4 run(vec2 uv) { vec4 c = A(uv); float f = amount * exp(-3. * t / decay); vec3 k = mix(vec3(1), vec3(1, .62, .3), tint); c.rgb = mix(c.rgb, k, clamp(f, 0., 1.)); return c; }
+
+//@ strobe | Strobe | fx | Hits
+//@p rate | Per second | 1 | 15 | 8
+//@p amount | Strength | 0 | 1 | 1
+//@p inv | Invert, not black | 0 | 1 | 0
+vec4 run(vec2 uv) { vec4 c = A(uv); float k = step(.5, fract(t * rate)) * amount; c.rgb = mix(c.rgb, inv > .5 ? 1. - c.rgb : vec3(0), k); return c; }
+
+//@ pushin | Slow push in | fx | Camera
+//@p from | From | .8 | 2 | 1
+//@p to | To | .8 | 2 | 1.18
+vec4 run(vec2 uv) { return A(cam(uv, vec2(0), 0., mix(from, to, clamp(t / max(L, .01), 0., 1.)))); }
+
+//@ drift | Handheld drift | fx | Camera
+//@p amount | Strength | 0 | 1 | .4
+//@p speed | Speed | .1 | 4 | .7
+vec4 run(vec2 uv) { float k = t * speed; vec2 o = vec2(ns(vec2(k, 7.)) + .5 * ns(vec2(k * 2.3, 9.)), ns(vec2(k, 23.)) + .5 * ns(vec2(k * 2.1, 29.))) - .75; return A(cam(uv, o * .06 * amount, (ns(vec2(k * .7, 51.)) - .5) * .05 * amount, 1. + .09 * amount)); }
+
+//@ fisheye | Fisheye | fx | Camera
+//@p amount | Bend | -1 | 1 | .5
+vec4 run(vec2 uv) { vec2 d = (uv - .5) * vec2(asp, 1.); float r2 = dot(d, d) * 2.; d *= (1. + amount * r2) / (1. + max(amount, 0.) * .5); return A(mir(d / vec2(asp, 1.) + .5)); }
+
+//@ rgbsplit | Colour split | fx | Glitch
+//@p amount | Distance | 0 | 1 | .3
+//@p dir | Angle | 0 | 360 | 0
+//@p lens | From the centre | 0 | 1 | 0
+vec4 run(vec2 uv) { vec2 o = mix(vec2(cos(radians(dir)), sin(radians(dir))), (uv - .5) * 2.2, lens) * amount * .035; vec4 c = A(uv), r = A(uv + o), b = A(uv - o); return vec4(r.r, c.g, b.b, max(c.a, max(r.a, b.a))); }
+
+//@ glitch | Block glitch | fx | Glitch
+//@p amount | Strength | 0 | 1 | .5
+//@p speed | Changes per second | 1 | 30 | 11
+//@p size | Block size | .01 | .3 | .07
+vec4 run(vec2 uv) { float f = floor(t * speed), row = floor(uv.y / (size * (.3 + h1(vec2(floor(uv.y * 7.), f))))); float on = step(1. - amount * .65, h1(vec2(row, f))); float s = (h1(vec2(row + 91., f)) - .5) * .5 * amount * on;
+  vec2 u = mir(uv + vec2(s, 0)); float k = .014 * amount * (on + .25); vec4 c = A(u); c.r = A(mir(u + vec2(k, 0))).r; c.b = A(mir(u - vec2(k, 0))).b; float hot = step(.985, h1(vec2(row * 3. + floor(uv.x * 9.), f + 7.))) * on; c.rgb = mix(c.rgb, c.gbr, hot); return c; }
+
+//@ syncloss | Sync loss | fx | Glitch
+//@p roll | Vertical roll | 0 | 1 | .3
+//@p tear | Sideways tear | 0 | 1 | .4
+//@p snow | Static | 0 | 1 | .35
+vec4 run(vec2 uv) { float y = uv.y + roll * t * .6, fr = floor(t * 30.), ln = floor(uv.y * 288.); float band = exp(-pow((fract(y * .7 - t * .23) - .5) / .09, 2.)); float dx = tear * ((h1(vec2(ln, fr)) - .5) * .02 + band * (.25 * sin(uv.y * 22. + t * 9.) + (h1(vec2(ln, fr + 5.)) - .5) * .2));
+  vec2 u = vec2(fract(uv.x + dx), fract(y)); vec4 c = A(u); float bar = step(.965, fract(y)) * step(.01, roll); c.rgb *= 1. - bar; float n = h1(vec2(floor(uv.x * 360.), ln + fr * 311.)); c.rgb = mix(c.rgb, vec3(n), snow * (.25 + .7 * band)); return c; }
+
+//@ vhs | Worn tape | fx | Tape and film
+//@p wear | Wear | 0 | 1 | .5
+//@p smear | Colour smear | 0 | 1 | .6
+vec4 run(vec2 uv) { float fr = floor(t * 25.), ln = floor(uv.y * 480.); float sw = (ns(vec2(uv.y * 5. + t * 1.4, fr * .07)) - .5) * .008 * wear + (h1(vec2(ln, fr)) - .5) * .0025 * wear; float foot = smoothstep(.955, 1., uv.y) * wear; sw += foot * (.05 + .09 * h1(vec2(ln, fr + 3.)));
+  vec2 u = vec2(uv.x + sw, uv.y); vec4 c = A(u); float y = lum(c.rgb); vec3 ch = vec3(0); float w = 0.; for (int i = 0; i < 8; i++) { float k = float(i); vec3 q = A(u - vec2(k * .0032 * smear, 0)).rgb; float g = exp(-k * .28); ch += (q - lum(q)) * g; w += g; } vec3 o = vec3(y) + ch / w * 1.15; o = mix(o, vec3(lum(o)), .12 * wear) * (1. - .06 * wear) + .035 * wear;
+  o += (h1(vec2(floor(uv.x * 420.), ln + fr * 131.)) - .5) * .13 * wear; float drop = step(.9985 - .001 * wear, h1(vec2(floor(uv.x * 26.), ln + fr * 77.))) * wear; o = mix(o, vec3(.95), drop); return vec4(o, c.a); }
+
+//@ crt | CRT screen | fx | Tape and film
+//@p lines | Scanlines | 0 | 1 | .5
+//@p bend | Curve | 0 | 1 | .3
+//@p glow | Glow | 0 | 1 | .4
+vec4 run(vec2 uv) { vec2 d = uv * 2. - 1.; d *= 1. + bend * .12 * dot(d.yx, d.yx) * .5; vec2 u = d * .5 + .5; float in_ = step(0., u.x) * step(u.x, 1.) * step(0., u.y) * step(u.y, 1.); vec4 c = A(clamp(u, 0., 1.)); vec3 g = vec3(0); for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) g += A(clamp(u + vec2(i, j) * .006, 0., 1.)).rgb; g /= 25.; vec3 o = c.rgb + g * g * glow; float s = .5 + .5 * cos(u.y * 400. * 6.2832); o *= 1. - lines * .5 * s * (1. - .5 * lum(o)); float m = mod(floor(uv.x * res.x / max(res.x / 540., 1.)), 3.); o *= mix(vec3(1), vec3(m == 0. ? 1.15 : .88, m == 1. ? 1.15 : .88, m == 2. ? 1.15 : .88), lines); return vec4(o * in_, mix(1., c.a, in_)); }
+
+//@ oldfilm | Old film | fx | Tape and film
+//@p dust | Dust and hairs | 0 | 1 | .5
+//@p gate | Gate weave | 0 | 1 | .4
+//@p flick | Flicker | 0 | 1 | .4
+//@p sepia | Sepia | 0 | 1 | .5
+vec4 run(vec2 uv) { float fr = floor(t * 16.); vec2 w = (vec2(h1(vec2(fr, 1.)), h1(vec2(fr, 2.))) - .5) * vec2(.006, .012) * gate; vec4 c = A(mir(uv + w)); vec3 o = mix(c.rgb, lum(c.rgb) * vec3(1.08, .92, .68), sepia); o *= 1. + (h1(vec2(fr, 9.)) - .5) * .4 * flick; o += (h1(floor(uv * res / max(res.x / 540., 1.)) + fr * 37.) - .5) * .12;
+  for (int i = 0; i < 5; i++) { float k = float(i); if (h1(vec2(fr, k + 20.)) < dust * .7) { vec2 q = vec2(h1(vec2(fr, k + 30.)), h1(vec2(fr, k + 40.))); vec2 d = (uv - q) * vec2(asp, 1.); d = rot(d, h1(vec2(fr, k)) * 6.3); float r = mix(.002, .009, h1(vec2(fr, k + 50.))); float s = k < 3. ? length(d * vec2(1., 1.6)) / r : length(vec2(max(abs(d.x) - .045, 0.), d.y + .25 * d.x * d.x * 60. * .04)) / .0016; o = mix(o, vec3(k == 1. ? .95 : .05), 1. - smoothstep(.7, 1.2, s)); } }
+  o *= 1. - .55 * pow(length((uv - .5) * vec2(.9, 1.)) * 1.35, 3.); return vec4(o, c.a); }
+
+//@ grain | Grain | fx | Tape and film
+//@p amount | Strength | 0 | 1 | .3
+//@p size | Size | 1 | 6 | 1.5
+//@p colour | Coloured | 0 | 1 | .3
+vec4 run(vec2 uv) { vec4 c = A(uv); vec2 q = floor(uv * res / (size * max(res.x / 540., 1.))); float f = floor(t * 24.) * 53.; vec3 n = vec3(h1(q + f), h1(q + f + 311.), h1(q + f + 733.)); n = mix(vec3(n.x), n, colour) - .5; c.rgb += n * amount * .55 * (1. - .55 * lum(c.rgb)); return c; }
+
+//@ lightleak | Light leak | fx | Light
+//@p amount | Strength | 0 | 1 | .6
+//@p speed | Speed | .05 | 3 | .5
+vec4 run(vec2 uv) { vec4 c = A(uv); float k = t * speed; float e = pow(1. - uv.x, 2.2) * ns(vec2(uv.y * 1.7 + k, k * .6)) + pow(uv.x, 3.) * ns(vec2(uv.y * 2.3 - k * .8, 9. + k * .5)) * .8; vec3 l = mix(vec3(1., .22, .05), vec3(1., .75, .3), e) * e * 1.7 * amount; c.rgb = 1. - (1. - c.rgb) * (1. - clamp(l, 0., 1.)); return c; }
+
+//@ glow | Glow | fx | Light
+//@p amount | Strength | 0 | 1 | .5
+//@p thr | Only brighter than | 0 | 1 | .55
+//@p size | Spread | .005 | .12 | .035
+vec4 run(vec2 uv) { vec4 c = A(uv); vec3 g = vec3(0); float w = 0.; for (int i = 0; i < 48; i++) { float k = (float(i) + .5) / 48., a = float(i) * 2.39996; vec2 o = vec2(cos(a) / asp, sin(a)) * sqrt(k) * size; vec4 q = A(clamp(uv + o, 0., 1.)); float f = exp(-k * 2.); g += q.rgb * q.a * smoothstep(thr, thr + .25, lum(q.rgb)) * f; w += f; } g /= w; c.rgb = 1. - (1. - clamp(c.rgb, 0., 1.)) * (1. - clamp(g * amount * 2., 0., 1.)); return c; }
+
+//@ blur | Blur | fx | Blur
+//@p amount | Strength | 0 | 1 | .3
+vec4 run(vec2 uv) { vec4 s = vec4(0); float w = 0.; for (int i = 0; i < 64; i++) { float k = (float(i) + .5) / 64., a = float(i) * 2.39996; vec2 o = vec2(cos(a) / asp, sin(a)) * sqrt(k) * amount * .11; vec4 q = A(clamp(uv + o, 0., 1.)); float f = exp(-k * 1.8); s += vec4(q.rgb * q.a, q.a) * f; w += f; } s /= w; return vec4(s.rgb / max(s.a, 1e-4), s.a); }
+
+//@ dirblur | Motion blur | fx | Blur
+//@p amount | Strength | 0 | 1 | .3
+//@p dir | Angle | 0 | 360 | 0
+vec4 run(vec2 uv) { vec2 d = vec2(cos(radians(dir)) / asp, sin(radians(dir))) * amount * .3; vec4 s = vec4(0); for (int i = 0; i < 32; i++) { vec4 q = A(mir(uv + d * ((float(i) + .5) / 32. - .5))); s += vec4(q.rgb * q.a, q.a); } s /= 32.; return vec4(s.rgb / max(s.a, 1e-4), s.a); }
+
+//@ zoomblur | Zoom blur | fx | Blur
+//@p amount | Strength | 0 | 1 | .4
+vec4 run(vec2 uv) { vec4 s = vec4(0); for (int i = 0; i < 32; i++) { float z = 1. - amount * .4 * (float(i) + .5) / 32.; vec4 q = A((uv - .5) * z + .5); s += vec4(q.rgb * q.a, q.a); } s /= 32.; return vec4(s.rgb / max(s.a, 1e-4), s.a); }
+
+//@ pixels | Big pixels | fx | Print and pixel
+//@p size | Pixel size | 2 | 80 | 14
+vec4 run(vec2 uv) { vec2 n = vec2(size) * res.x / 540. / res; return A((floor(uv / n) + .5) * n); }
+
+//@ halftone | Halftone print | fx | Print and pixel
+//@p size | Dot size | 3 | 30 | 8
+//@p colour | Keep colour | 0 | 1 | 0
+//@p dir | Angle | 0 | 90 | 35
+vec4 run(vec2 uv) { float s = size * res.x / 540.; vec2 q = rot(uv * res, radians(dir)) / s, c = floor(q) + .5; vec2 u = rot(c * s, -radians(dir)) / res; vec4 k = A(clamp(u, 0., 1.)); float r = sqrt(1. - clamp(lum(k.rgb), 0., 1.)) * .74, d = length(q - c); float ink = 1. - smoothstep(r - .08, r + .08, d); vec3 paper = vec3(.95, .93, .87); return vec4(mix(paper, mix(vec3(.06), k.rgb * .7, colour), ink), A(uv).a); }
+
+//@ photocopy | Bad photocopy | fx | Print and pixel
+//@p hard | Contrast | 0 | 1 | .7
+//@p dirt | Dirt | 0 | 1 | .5
+vec4 run(vec2 uv) { vec4 c = A(uv); float l = lum(c.rgb), m = 0.; for (int i = 0; i < 16; i++) { float a = float(i) * 2.39996; m += lum(A(clamp(uv + vec2(cos(a) / asp, sin(a)) * .012 * sqrt(float(i) + 1.) * .5, 0., 1.)).rgb); } m /= 16.; float e = l + (l - m) * 1.6; vec2 px = floor(uv * res / max(res.x / 540., 1.)); e += (h1(px) - .5) * .35 * dirt + (ns(uv * vec2(9., 60.)) - .5) * .18 * dirt; float w = mix(.45, .04, hard); float v = smoothstep(.47 - w, .47 + w, e); v = mix(v, 0., step(1. - .004 * dirt, h1(px + 77.))); return vec4(mix(vec3(.07), vec3(.93, .92, .89), v), c.a); }
+
+//@ poster | Posterise | fx | Print and pixel
+//@p steps | Levels | 2 | 12 | 4
+vec4 run(vec2 uv) { vec4 c = A(uv); float n = floor(steps); c.rgb = floor(clamp(c.rgb, 0., .9999) * n) / max(n - 1., 1.); return c; }
+
+//@ mirror | Mirror | fx | Split
+//@p side | Flip side | 0 | 1 | 0
+//@p vert | Top and bottom | 0 | 1 | 0
+vec4 run(vec2 uv) { vec2 u = uv; float x = vert > .5 ? u.y : u.x; float m = side > .5 ? .5 + abs(x - .5) : .5 - abs(x - .5); if (vert > .5) u.y = m; else u.x = m; return A(u); }
+
+//@ kaleido | Kaleidoscope | fx | Split
+//@p sides | Sides | 3 | 16 | 6
+//@p spin | Spin | -2 | 2 | .2
+vec4 run(vec2 uv) { vec2 d = (uv - .5) * vec2(asp, 1.); float r = length(d), a = atan(d.y, d.x) + spin * t, k = 3.14159 / floor(sides); a = abs(mod(a, 2. * k) - k); d = vec2(cos(a), sin(a)) * r; return A(mir(d / vec2(asp, 1.) + .5)); }
+
+//@ grid | Repeat grid | fx | Split
+//@p n | Across | 1 | 8 | 2
+//@p gap | Time stagger look | 0 | 1 | 0
+vec4 run(vec2 uv) { float k = floor(n); vec2 q = uv * k, c = floor(q); vec4 o = A(fract(q)); o.rgb *= mix(1., .55 + .45 * h1(c + floor(t * 6.)), gap); return o; }
+
+//@ grade | Colour and light | fx | Colour
+//@p expo | Exposure | -2 | 2 | 0
+//@p contrast | Contrast | 0 | 2 | 1
+//@p sat | Saturation | 0 | 2 | 1
+//@p temp | Warmth | -1 | 1 | 0
+//@p tint | Green to pink | -1 | 1 | 0
+//@p fade | Faded blacks | 0 | 1 | 0
+//@p vig | Dark corners | 0 | 1 | 0
+vec4 run(vec2 uv) { vec4 c = A(uv); vec3 o = c.rgb * pow(2., expo); o *= 1. + vec3(.22, .02, -.24) * temp + vec3(.07, -.13, .07) * tint; o = (o - .5) * contrast + .5; o = mix(vec3(lum(o)), o, sat); o = o * (1. - .22 * fade) + .13 * fade; o *= 1. - vig * .85 * pow(length((uv - .5) * vec2(1., 1.)) * 1.3, 2.4); return vec4(o, c.a); }
+
+//@ duotone | Two colours | fx | Colour
+//@p hueA | Dark colour | 0 | 360 | 265
+//@p hueB | Light colour | 0 | 360 | 75
+//@p amount | Strength | 0 | 1 | 1
+vec3 hu(float h) { return clamp(abs(mod(h / 60. + vec3(0, 4, 2), 6.) - 3.) - 1., 0., 1.); }
+vec4 run(vec2 uv) { vec4 c = A(uv); float l = clamp(lum(c.rgb), 0., 1.); vec3 a = hu(hueA) * .28, b = mix(vec3(1), hu(hueB), .6); c.rgb = mix(c.rgb, mix(a, b, smoothstep(.05, .95, l)), amount); return c; }
+
+//@ invert | Invert | fx | Colour
+//@p amount | Strength | 0 | 1 | 1
+vec4 run(vec2 uv) { vec4 c = A(uv); c.rgb = mix(c.rgb, 1. - c.rgb, amount); return c; }
+
+//@ sharpen | Sharpen | fx | Colour
+//@p amount | Strength | 0 | 2 | .6
+vec4 run(vec2 uv) { vec2 e = 1. / res * max(res.x / 540., 1.); vec4 c = A(uv); vec3 m = (A(uv + vec2(e.x, 0)).rgb + A(uv - vec2(e.x, 0)).rgb + A(uv + vec2(0, e.y)).rgb + A(uv - vec2(0, e.y)).rgb) * .25; c.rgb += (c.rgb - m) * amount * 1.5; return c; }
+
+//@ noblack | Remove black | fx | Cut out
+//@p cut | Black level | 0 | .5 | .05
+vec4 run(vec2 uv) { vec4 c = A(uv); float m = max(c.r, max(c.g, c.b)), a = clamp((m - cut) / (1. - cut), 0., 1.); return vec4(c.rgb / max(m, 1e-3), a * c.a); }
+
+//@ nogreen | Remove a colour | fx | Cut out
+//@p hue | Colour | 0 | 360 | 120
+//@p near | How close | .02 | .6 | .22
+//@p soft | Soft edge | .01 | .4 | .1
+vec3 hu(float h) { return clamp(abs(mod(h / 60. + vec3(0, 4, 2), 6.) - 3.) - 1., 0., 1.); }
+vec4 run(vec2 uv) { vec4 c = A(uv); vec3 k = hu(hue); vec3 a = c.rgb - lum(c.rgb), b = normalize(k - lum(k) + 1e-5); float along = dot(a, b), off = length(a - b * along); float key = smoothstep(near * .5, near * .5 + soft, along - off * .8); vec3 o = c.rgb - b * max(along - off, 0.) * step(.001, key) * .9; return vec4(clamp(o, 0., 1.), c.a * (1. - key)); }
+
+//@ dissolve | Dissolve | tr | Soft
+vec4 run(vec2 uv) { return mixA(A(uv), B(uv), io(p)); }
+
+//@ blurmix | Blur through | tr | Soft
+//@p amount | Blur | .1 | 1 | .5
+vec4 run(vec2 uv) { float k = sin(p * 3.14159) * amount * .1; vec4 s = vec4(0); float m = io((p - .3) / .4); for (int i = 0; i < 32; i++) { float r = sqrt((float(i) + .5) / 32.), a = float(i) * 2.39996; vec2 u = clamp(uv + vec2(cos(a) / asp, sin(a)) * r * k, 0., 1.); s += mix(A(u), B(u), m); } return s / 32.; }
+
+//@ dipblack | Dip to black | tr | Soft
+//@p white | White instead | 0 | 1 | 0
+vec4 run(vec2 uv) { vec4 c = p < .5 ? A(uv) : B(uv); float k = io(1. - abs(p - .5) * 2.); c.rgb = mix(c.rgb, vec3(white), k); c.a = max(c.a, k); return c; }
+
+//@ whip | Whip pan | tr | Camera
+//@p dir | Angle | 0 | 270 | 0
+//@p blur | Smear | 0 | 1.5 | .8
+vec4 whipAt(vec2 u, vec2 d) { vec2 q = floor(u); float n = dot(q, d); return n > .5 ? B(mir(u)) : A(mir(u)); }
+vec4 run(vec2 uv) { float a = floor(dir / 90. + .5) * 1.570796; vec2 d = round(vec2(cos(a), sin(a))); float e = io5(p), v = io5(p + .02) - io5(p - .02); vec4 s = vec4(0); for (int i = 0; i < 28; i++) { float o = ((float(i) + .5) / 28. - .5) * v * 5. * blur; vec2 u = uv + d * clamp(e + o * step(.001, p) * step(p, .999), 0., 1.); s += whipAt(u, d); } return s / 28.; }
+
+//@ slide | Slide over | tr | Camera
+//@p dir | Angle | 0 | 270 | 0
+vec4 run(vec2 uv) { float a = floor(dir / 90. + .5) * 1.570796; vec2 d = round(vec2(cos(a), sin(a))); float e = 1. - pow(1. - p, 3.); vec2 u = uv - d * (1. - e); if (u.x >= 0. && u.x <= 1. && u.y >= 0. && u.y <= 1.) return B(u); vec4 c = A(mir(uv + d * e * .25)); c.rgb *= 1. - .5 * e; return c; }
+
+//@ zoomin | Zoom through | tr | Camera
+//@p amount | How far | 1 | 8 | 4
+vec4 run(vec2 uv) { float e = io5(p), v = sin(p * 3.14159) * .35, m = smoothstep(.42, .58, p); vec4 s = vec4(0); for (int i = 0; i < 24; i++) { float o = 1. - v * (float(i) + .5) / 24.; vec4 a = A(mir((uv - .5) * o / mix(1., amount, e) + .5)), b = B(mir((uv - .5) * o / mix(1. / amount, 1., e) + .5)); s += mix(a, b, m); } return s / 24.; }
+
+//@ spin | Spin | tr | Camera
+//@p turns | Turn | -360 | 360 | 180
+vec4 run(vec2 uv) { float e = io5(p), v = io5(p + .02) - io5(p - .02), m = smoothstep(.46, .54, p); vec4 s = vec4(0); for (int i = 0; i < 24; i++) { float o = ((float(i) + .5) / 24. - .5) * v * 2., k = radians(turns); float z = 1. + .5 * sin(p * 3.14159); s += mix(A(cam(uv, vec2(0), (e + o) * k, z)), B(cam(uv, vec2(0), (e + o - 1.) * k, z)), m); } return s / 24.; }
+
+//@ glitchcut | Glitch cut | tr | Broken
+//@p amount | Strength | 0 | 1 | .7
+vec4 run(vec2 uv) { float f = floor(p * 9.), k = sin(p * 3.14159) * amount, row = floor(uv.y * (6. + 22. * h1(vec2(f, 1.)))); float s = (h1(vec2(row, f)) - .5) * k * .7 * step(.45, h1(vec2(row, f + 9.))); vec2 u = mir(uv + vec2(s, 0)); float w = step(h1(vec2(row, f + 31.)), smoothstep(.2, .8, p)), sp = .03 * k; vec4 a = mix(A(u), B(u), w); a.r = mix(A(mir(u + vec2(sp, 0))), B(mir(u + vec2(sp, 0))), w).r; a.b = mix(A(mir(u - vec2(sp, 0))), B(mir(u - vec2(sp, 0))), w).b; return a; }
+
+//@ signal | Lost signal | tr | Broken
+//@p snow | Static | 0 | 1 | .8
+vec4 run(vec2 uv) { float k = sin(p * 3.14159), fr = floor(t * 30.), ln = floor(uv.y * 288.); float dx = k * ((h1(vec2(ln, fr)) - .5) * .12 + .2 * sin(uv.y * 14. + t * 21.) * k); vec2 u = vec2(fract(uv.x + dx), fract(uv.y + k * k * .8 * step(p, .5) + k * k * -.8 * step(.5, p))); vec4 c = p < .5 ? A(u) : B(u); float n = h1(vec2(floor(uv.x * 360.), ln + fr * 311.)); c.rgb = mix(c.rgb, vec3(n), snow * smoothstep(.25, .95, k)); c.a = max(c.a, k); return c; }
+
+//@ filmburn | Film burn | tr | Light
+//@p warm | Warm | 0 | 1 | .8
+vec4 run(vec2 uv) { float k = sin(p * 3.14159), n = ns(uv * vec2(2.4, 3.1) + vec2(p * 3., 4.)) * .65 + ns(uv * 7. + p * 5.) * .35; float e = smoothstep(1. - k * 1.25, 1.15 - k * .75, n + .25 * k); vec4 c = mixA(A(uv), B(uv), smoothstep(.4, .6, p)); vec3 f = mix(vec3(1), mix(vec3(1., .16, .02), vec3(1., .85, .45), e), warm); c.rgb = 1. - (1. - clamp(c.rgb, 0., 1.)) * (1. - clamp(f * e * 1.5, 0., 1.)); c.a = max(c.a, e); return c; }
+
+//@ flashcut | Flash cut | tr | Light
+vec4 run(vec2 uv) { vec4 c = p < .5 ? A(uv) : B(uv); float k = p < .5 ? pow(p * 2., 5.) : exp(-(p - .5) * 9.); c.rgb += k * 1.1; c.a = max(c.a, k); return clamp(c, 0., 1.); }
+
+//@ lumamelt | Bright parts first | tr | Shapes
+//@p flip | Dark parts first | 0 | 1 | 0
+//@p soft | Soft edge | .01 | .5 | .12
+vec4 run(vec2 uv) { vec4 a = A(uv), b = B(uv); float l = lum(a.rgb); l = flip > .5 ? l : 1. - l; return mixA(a, b, smoothstep(l * (1.) , l + soft, p * (1. + soft))); }
+
+//@ wipe | Wipe | tr | Shapes
+//@p dir | Angle | 0 | 360 | 0
+//@p rough | Torn edge | 0 | 1 | 0
+vec4 run(vec2 uv) { vec2 d = vec2(cos(radians(dir)), sin(radians(dir))); float r = (abs(d.x) + abs(d.y)) * .5, x = dot(uv - .5, d) / r * .5 + .5; x += rough * ((ns(uv * vec2(14., 14. / asp)) - .5) * .1 + (ns(uv * vec2(70., 70. / asp)) - .5) * .03); float e = p * (1. + .14 * rough) - .07 * rough, k = smoothstep(e - .003, e + .003, x); vec4 c = mixA(B(uv), A(uv), k); float rim = rough * smoothstep(.022, .0, abs(x - e - .012)); c.rgb = mix(c.rgb, vec3(.95, .93, .88), rim * step(.002, p) * step(p, .998)); return c; }
+
+//@ iris | Circle open | tr | Shapes
+vec4 run(vec2 uv) { float r = length((uv - .5) * vec2(asp, 1.)), R = .5 * length(vec2(asp, 1.)) * 1.02 * io(p); return mixA(B(uv), A(uv), smoothstep(R - .004, R + .004, r)); }
+
+//@ blinds | Strips | tr | Shapes
+//@p n | How many | 2 | 24 | 8
+//@p vert | Upright | 0 | 1 | 0
+vec4 run(vec2 uv) { float x = (vert > .5 ? uv.x : uv.y) * floor(n), i = floor(x), k = clamp(p * 1.6 - i / floor(n) * .6, 0., 1.); return fract(x) < io(k) ? B(uv) : A(uv); }
+
+//@ pixelcut | Pixels | tr | Broken
+vec4 run(vec2 uv) { float k = sin(p * 3.14159), s = max(1., floor(k * k * 60.)) * res.x / 540.; vec2 u = s <= res.x / 540. ? uv : (floor(uv * res / s) + .5) * s / res; return mixA(A(u), B(u), smoothstep(.4, .6, p)); }
+
+//@ ripple | Ripple | tr | Broken
+//@p amount | Strength | 0 | 1 | .5
+vec4 run(vec2 uv) { vec2 d = (uv - .5) * vec2(asp, 1.); float r = length(d), k = sin(p * 3.14159); vec2 o = d / max(r, 1e-3) * sin(r * 42. - p * 24.) * .05 * amount * k / vec2(asp, 1.); return mixA(A(mir(uv + o)), B(mir(uv + o)), io(p)); }
