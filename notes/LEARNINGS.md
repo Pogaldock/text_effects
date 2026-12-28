@@ -341,3 +341,11 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - dragged pixels: keep the BRIGHTEST colour met on the way, not the last one before the edge.
 - contour lines need a truly smooth surface (B-spline of small averages); a sampled blur gives jagged lines.
 - Test every effect as a caption with Reel Studio's capLearn on two words: 18 of 102 hold the word clean and change well. They are the tap-to-apply tiles (studio-next/caps/list.json + a small clip each).
+
+### 28 Dec, second look at the saved GIFs
+- beads. A mix of "bead shape" and "whole word" by x position looks like a wipe. Final: one bead PER LETTER, bead and letter both as distance fields, so halfway is a real in-between; start times by distance travelled so beads don't pile up. Letter cells follow the slant of the font.
+- star glints. All glints on one clock look like a crown. Each needs its own rhythm, one long ray leaning away from the middle, a mirrored second one, short extras; the word itself never whites out except for the swap.
+- scanimate spin. Size and turn were measured every 4 pictures (NA table). Old copies: brightness = freshness; blue channel sampled late and blurred gives yellow left edges and blue right ones for free.
+- wet ink. Drawing order = distance walked inside the ink from its left end, so script letters are drawn along the stroke. Hairs = noise read at the nearest edge point, so each one stands straight out.
+- broken tiles. Uniform random tiles look like confetti: real memory corruption comes in rows, runs of the SAME wrong tile and clumps, with big clean areas.
+- Fredoka and Pacifico (both OFL) are now in fonts/.

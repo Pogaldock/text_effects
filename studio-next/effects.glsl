@@ -126,6 +126,20 @@ vec4 run(vec2 uv) { vec2 as = vec2(asp, 1.), q = uv * as; float cs = size * .62;
 vec4 run(vec2 uv) { float rh = rows * res.y / 1920. / res.y; vec2 as = vec2(asp, 1.), D = vec2(cos(radians(dir)), sin(radians(dir))), N = vec2(-D.y, D.x), q = uv * as; float al = dot(q, D), ac = (floor(dot(q, N) / rh) + .5) * rh; float r = h1(vec2(floor(dot(q, N) / rh), 3.)), r2 = ns(vec2(dot(q, N) * 26., 7.)); float am = amount * mix(1., .5 - .5 * cos(t * 1.726), breathe); float far = am * am * (.12 + 1.25 * r2 * r2 + .5 * r) * 1.1; vec2 o = al * D + ac * N; vec4 src = A(uv), got = src; float th = mix(1.02, thr, smoothstep(0., .25, am)) - .5 * smoothstep(.6, 1., am);
   if (lum(src.rgb) > th) { const int S = 70; float st = max(far / float(S), 1. / res.y), a0 = floor(al / st) * st; for (int i = 1; i <= S; i++) { vec2 u = (D * (a0 - st * float(i)) + ac * N) / as; if (st * float(i) > far) break; if (u.x < 0. || u.y < 0. || u.x > 1. || u.y > 1.) break; vec4 c = A(u); if (lum(c.rgb) < th) break; if (lum(c.rgb) > lum(got.rgb) - .015) got = c; } } return vec4(got.rgb, src.a); }
 
+//@ tiles | Broken tiles | fx | Glitch
+//@p amount | How broken | 0 | 1 | .42
+//@p size | Tile size | .008 | .06 | .027
+//@p speed | Changes per second | 0 | 20 | 5
+//@p crush | Console colours | 0 | 1 | .8
+//@p blue | Blue tiles | 0 | 1 | .5
+vec4 run(vec2 uv) { vec2 as = vec2(asp, 1.); float px = size / 8.; vec2 T = floor(uv * as / size), q = (floor(uv * as / px) + .5) * px; vec4 src = A(uv); float k = floor(t * speed);
+  float slow = floor(k / 4.) * .31, clump = ns(T * vec2(.10, .16) + vec2(slow, 3.)) * .6 + ns(T * vec2(.24, .55) + vec2(20., slow)) * .4, row = h1(vec2(T.y, floor(k / 6.) + 2.)), run0 = h1(vec2(floor(T.x / 3.), T.y) + 31.), own = h1(T + floor(k * h1(T + 5.)) * 13.);
+  float on = step(1., (clump + (row - .5) * .22 + (run0 - .5) * .20) * 1.1 + (own - .5) * .42 + amount * .75 - .02 + step(.985, own) * step(.02, amount));
+  vec3 c = A(q / as).rgb; vec2 inT = fract(q / size) * 8.;
+  if (on > .5) { float rl = 1. + floor(h1(vec2(T.y, 8.)) * 5.), run_ = floor(T.x / rl), id = floor(h1(vec2(run_, T.y) + floor(k * h1(T.yx) * .6)) * 26.), pal = h1(vec2(id, 4.)); vec2 at = vec2(h1(vec2(id, 1.)), h1(vec2(id, 2.))); at = floor(at / (size / as)) * (size / as); vec2 fl = h1(vec2(id, 3.)) > .5 ? vec2(7. - inT.x + .0, inT.y) : inT; c = A(clamp(at + fl / 8. * size / as, 0., 1.)).rgb; float l = lum(c); vec2 g = floor(inT); float kind = h1(vec2(id, 6.)), pat = kind < .3 ? step(.5, h1(vec2(g.x, id))) : kind < .5 ? step(.5, h1(vec2(id, g.y))) : kind < .7 ? step(.62, h1(vec2(min(g.x, 7. - g.x), g.y) + id)) : h1(g + id * 17.);
+    if (pal < blue * .62) { float v = clamp((l - .3) * 1.6 + pat * .75, 0., 1.); c = v < .34 ? vec3(.07, .03, .75) : v < .62 ? vec3(.22, .42, .86) : v < .8 ? vec3(.55, .76, .95) : vec3(.93, .9, 1.); } else if (pal > .9) c = mod(g.x + g.y, 2.) < 1. ? c * 1.5 + .1 : c * .4; else if (pal > .82) c = floor(c.gbr * 3.) / 2.5; else c = (c - .5) * 1.5 + .5 + (pat - .5) * .22; }
+  float by = mod(floor(q.x / px) + floor(q.y / px) * 2., 4.) / 4. - .375; vec3 cr = floor(c * 6. + .5 + by * .9) / 6.; cr = mix(vec3(lum(cr)), cr, 1.25); c = mix(on > .5 ? c : src.rgb, clamp(cr, 0., 1.), crush); return vec4(c, src.a); }
+
 //@ marble | Marble lines | fx | Print and pixel
 //@p lines | How many lines | 3 | 40 | 20
 //@p soft | Smoothness | .004 | .06 | .014

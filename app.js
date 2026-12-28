@@ -2,7 +2,7 @@
 // or pasted to Claude, and the headless renderer (tools/render.py) reproduces it exactly.
 "use strict";
 const $ = id => document.getElementById(id);
-const FONTS = ["Anton", "Antonio", "Archivo Black", "Inter", "Space Grotesk", "Space Mono", "Instrument Serif", "Unbounded", "Syne", "DM Serif Display", "Bebas Neue", "Oswald", "Barlow Condensed", "Source Sans 3", "Rubik Mono One", "Major Mono Display", "Pinyon Script", "UnifrakturMaguntia", "Grenze Gotisch", "Jacquard 24", "IBM Plex Mono"];
+const FONTS = ["Anton", "Antonio", "Archivo Black", "Inter", "Space Grotesk", "Space Mono", "Instrument Serif", "Unbounded", "Syne", "DM Serif Display", "Bebas Neue", "Oswald", "Barlow Condensed", "Source Sans 3", "Rubik Mono One", "Major Mono Display", "Pinyon Script", "Pacifico", "Fredoka", "UnifrakturMaguntia", "Grenze Gotisch", "Jacquard 24", "IBM Plex Mono"];
 const ASPECTS = { "9:16": [9, 16], "1:1": [1, 1], "4:5": [4, 5], "4:3": [4, 3], "16:9": [16, 9] };
 const DEF = { effect: "", text: "ETERNAL\nHUNGER", font: "Anton", weight: 400, italic: false, size: 0.16, leading: 0.95, tracking: 0, upper: true, margin: 0.88, offsetY: 0,
   ink: "#ffffff", bg: "#000000", transparent: false, aspect: "9:16", preview: 720, exportRes: 1080, fps: 30, speed: 1, loops: 1, seed: 7, params: {}, stepFps: 0, wrap: false };
@@ -189,7 +189,7 @@ $("fontq").addEventListener("input", () => renderGlobals());
 const FONT_CATS = ["Sans", "Serif", "Display", "Mono", "Script", "Gothic", "Symbols"];
 const CAT = { "Anton": "Display", "Antonio": "Sans", "Archivo Black": "Display", "Inter": "Sans", "Space Grotesk": "Sans", "Space Mono": "Mono", "Instrument Serif": "Serif",
   "Unbounded": "Display", "Syne": "Display", "DM Serif Display": "Serif", "Bebas Neue": "Display", "Oswald": "Sans", "Barlow Condensed": "Sans", "Source Sans 3": "Sans",
-  "Rubik Mono One": "Display", "Major Mono Display": "Mono", "Pinyon Script": "Script", "UnifrakturMaguntia": "Gothic", "Grenze Gotisch": "Gothic", "Jacquard 24": "Gothic", "IBM Plex Mono": "Mono" };
+  "Rubik Mono One": "Display", "Major Mono Display": "Mono", "Pinyon Script": "Script", "Pacifico": "Script", "Fredoka": "Display", "UnifrakturMaguntia": "Gothic", "Grenze Gotisch": "Gothic", "Jacquard 24": "Gothic", "IBM Plex Mono": "Mono" };
 let fontCat = "All"; const USER_FONTS = new Set();
 try { Object.assign(CAT, JSON.parse(localStorage.getItem("fontCats") || "{}")); } catch (e) {}
 const catOf = f => CAT[f] || guessByName(f);
