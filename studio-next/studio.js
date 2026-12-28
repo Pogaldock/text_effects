@@ -1365,13 +1365,14 @@ async function uploadToBranch(branch, path, bytes, message) {   // git data API:
   const items = [];
   for (const [p2, by] of files) { let r = ""; for (let i = 0; i < by.length; i += 0x8000) r += String.fromCharCode(...by.subarray(i, i + 0x8000));
     let blob = null; for (let k = 0; ; k++) { try { blob = await j("git/blobs", { method: "POST", body: JSON.stringify({ content: btoa(r), encoding: "base64" }) }); break; } catch (e) { if (k >= 2) throw e; await new Promise(q => setTimeout(q, 2000 * (k + 1))); } } items.push({ path: p2, mode: "100644", type: "blob", sha: blob.sha }); }
-  let parent = null, base = null; const ref = await gh(`git/ref/heads/${branch}`);
+  for (let go = 0; ; go++) {   // someone else may save to the branch at the same moment: never overwrite, look again and add on top
+  let parent = null, base = null; const ref = await gh(`git/ref/heads/${branch}`, { cache: "no-store" });
   if (ref.ok) { parent = (await ref.json()).object.sha; base = (await j(`git/commits/${parent}`)).tree.sha; }
   const tree = await j("git/trees", { method: "POST", body: JSON.stringify({ ...(base ? { base_tree: base } : {}), tree: items }) });
   const cm = await j("git/commits", { method: "POST", body: JSON.stringify({ message, tree: tree.sha, parents: parent ? [parent] : [] }) });
-  if (parent) await j(`git/refs/heads/${branch}`, { method: "PATCH", body: JSON.stringify({ sha: cm.sha, force: true }) });
-  else await j("git/refs", { method: "POST", body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: cm.sha }) });
-  return cm.sha;
+  try { if (parent) await j(`git/refs/heads/${branch}`, { method: "PATCH", body: JSON.stringify({ sha: cm.sha, force: false }) });
+  else await j("git/refs", { method: "POST", body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: cm.sha }) }); return cm.sha; }
+  catch (e) { if (go >= 5) throw e; await new Promise(q => setTimeout(q, 400 + Math.random() * 900 * (go + 1))); } }
 }
 async function render() {
   if (BASE) { msg("Render needs the real project (test mode)"); return; }
