@@ -26,7 +26,7 @@ async function loadEdit() {
   if (BASE) { ED = await (await fetch(BASE + "/edit.json", { cache: "no-store" })).json(); return; }
   const r = await gh(`contents/reels/${PROJ}/edit.json?ref=main`);
   if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error("key");
-  const j = await r.json(); SHA = j.sha; ED = JSON.parse(b64dec(j.content));
+  const j = await r.json(); SHA = j.sha; ED = JSON.parse(b64dec(j.content)); SHARED = JSON.stringify(ED);
   const t = await (await gh(`git/trees/${ED.media.branch}?recursive=1`)).json();
   for (const f of t.tree || []) TREE[f.path] = f.sha;
 }
@@ -61,9 +61,9 @@ async function putFile(path, text, sha, message) {
 async function save() {
   if (BASE) { LS.set("studio-draft-" + PROJ, JSON.stringify(ED)); dirty = false; msg("Saved in this browser (test mode)"); return true; }
   msg("Saving…");
-  try { const snap = JSON.stringify(ED); SHA = await putFile(`reels/${PROJ}/edit.json`, dump(ED), SHA, "Reel Studio: Rowan's edit"); dirty = JSON.stringify(ED) !== snap; LS.set("studio-draft-" + PROJ, ""); msg("Saved " + new Date().toLocaleTimeString()); return true; }
+  try { const snap = JSON.stringify(ED); SHA = await putFile(`reels/${PROJ}/edit.json`, dump(ED), SHA, "Reel Studio: Rowan's edit"); SHARED = snap; LS.set("studio-base-" + PROJ, SHARED); dirty = JSON.stringify(ED) !== snap; LS.set("studio-draft-" + PROJ, dirty ? JSON.stringify(ED) : ""); msg("Saved " + new Date().toLocaleTimeString()); return true; }
   catch (e) {
-    if (/sha|match|conflict/i.test(e.message)) { const mine = JSON.stringify(ED); await pullRemote(true); UNDO.push(mine); msg("Claude changed the edit at the same moment: loaded his version. Ctrl+Z brings yours back."); return false; }
+    if (/sha|match|conflict/i.test(e.message)) { if ((save.again = (save.again || 0) + 1) > 4) { save.again = 0; msg("Couldn't save just now, trying again shortly"); return false; } try { const m = await togetherNow(); const ok = !dirty || await save(); save.again = 0; if (m) msg(m); return ok; } catch (x) { save.again = 0; msg("Save failed: " + x.message); return false; } }
     msg("Save failed: " + e.message); return false;
   }
 }
@@ -387,13 +387,13 @@ async function pullRemote(force) {
   try {
     const r = await gh(`contents/reels/${PROJ}/edit.json?ref=main`, { cache: "no-store" }); if (!r.ok) return;
     const j = await r.json(); if (j.sha === SHA && !force) return;
-    if (dirty && !force) { msg("Claude changed the edit: saving yours first…"); return; }
+    if (drag) return; if (dirty && !force) { const m = await togetherNow(); if (m) msg(m); if (dirty) autosave(); return; }
     const c = await (await gh(`commits?path=reels/${PROJ}/edit.json&per_page=1`)).json();
-    UNDO.push(JSON.stringify(ED)); ED = JSON.parse(b64dec(j.content)); SHA = j.sha; dirty = false;
+    { const was = JSON.parse(SHARED || JSON.stringify(ED)), now = JSON.parse(b64dec(j.content)); carry(was, now); ED = now; } SHA = j.sha; SHARED = JSON.stringify(ED); LS.set("studio-base-" + PROJ, SHARED); dirty = false;
     if (SEL && !listOf(SEL.kind)[SEL.i]) SEL = null;
     for (const x of ED.bg) if (!["camera", "black"].includes(x.src)) img(x.src);
     renderTL(); renderInsp(); checks(); draw(); renderCapPanel(); loadRunner();
-    msg("Updated by Claude: " + ((c[0]?.commit?.message || "").replace(/^Reel Studio: /, "")) + " (Ctrl+Z to undo)");
+    msg("Updated by Claude: " + ((c[0]?.commit?.message || "").replace(/^Reel Studio: /, "")));
   } finally { syncing = false; }
 }
 setInterval(() => pullRemote(), 15000);
@@ -1434,7 +1434,8 @@ async function boot() {
   if (!BASE && !LS.get("tok", "")) { $("login").classList.add("on"); msg("Add your GitHub key"); return; }
   try { await loadEdit(); } catch (e) { if (e.message === "key") { $("login").classList.add("on"); msg("That key can't open the project"); } else msg("Couldn't load: " + e.message); return; }
   const draft = LS.get("studio-draft-" + PROJ, "");
-  if (draft && draft !== JSON.stringify(ED) && confirm("You have unsaved changes from last time on this computer. Bring them back?")) { UNDO.push(JSON.stringify(ED)); ED = JSON.parse(draft); dirty = true; }
+  if (draft && draft !== JSON.stringify(ED) && confirm("You have unsaved changes from last time on this computer. Bring them back?")) { UNDO.push(JSON.stringify(ED)); const base = LS.get("studio-base-" + PROJ, ""); ED = base && base !== SHARED && !BASE ? merge3(JSON.parse(base), JSON.parse(draft), JSON.parse(SHARED), "", []) : JSON.parse(draft); dirty = true; }   // what Claude changed since then stays too
+  LS.set("studio-base-" + PROJ, SHARED || "");
   if (!ED.captions) ED.captions = WD().map((w, i, a) => ({ s: w.s, e: Math.min(a[i + 1]?.s ?? w.e + 1, w.e + .8), text: w.w }));
   await loadFx("effects.glsl?v=" + Date.now());
   await document.fonts.load(`75px "${CS().font}"`);
