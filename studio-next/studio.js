@@ -293,12 +293,13 @@ const capText = (c, st) => { let t = c.text.replace(/[,.?!:;“”"]/g, "").repl
 const fxrun = document.createElement("iframe"); fxrun.style.cssText = "position:fixed;left:-3000px;top:0;width:600px;height:1000px;border:0";
 document.body.appendChild(fxrun); let RUN = null, RUNKEY = "", RUNTXT = null;
 const encState = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, "");
-function runnerWin() { return new Promise(res => { if (fxrun.dataset.ok) return res(fxrun.contentWindow); fxrun.src = "../index.html#view=1";
+let RUNW = null, TKW = null;   // one start each: two at once would reload the page under the first, which then waits forever
+function runnerWin() { return RUNW ||= new Promise(res => { if (fxrun.dataset.ok) return res(fxrun.contentWindow); fxrun.src = "../index.html#view=1";
   const chk = () => { const w = fxrun.contentWindow; if (w && w.headless && w.FX && w.FX.list.length) { fxrun.dataset.ok = 1; res(w); } else setTimeout(chk, 100); }; fxrun.onload = chk; }); }
 // live takeovers (tk.fx = a Text Effects design incl. its text) get their own hidden copy of the effects site
 const tkrun = document.createElement("iframe"); tkrun.style.cssText = "position:fixed;left:-3000px;top:0;width:600px;height:1000px;border:0"; document.body.appendChild(tkrun);
 let TKRUN = { key: "", w: null, D: 1, loading: "" };
-function tkWin() { return new Promise(res => { if (tkrun.dataset.ok) return res(tkrun.contentWindow); tkrun.src = "../index.html#view=1";
+function tkWin() { return TKW ||= new Promise(res => { if (tkrun.dataset.ok) return res(tkrun.contentWindow); tkrun.src = "../index.html#view=1";
   const chk = () => { const w = tkrun.contentWindow; if (w && w.headless && w.FX && w.FX.list.length) { tkrun.dataset.ok = 1; res(w); } else setTimeout(chk, 100); }; tkrun.onload = chk; }); }
 function fxState(fx, res, transparent) { const st = { ...fx, exportRes: res, aspect: "9:16", transparent: !!transparent }; delete st.start; delete st.freeze; delete st.cap; return st; }
 async function resolveFin(w, st) { if (st.fin && st.fin.preset) { const FP = w.eval("FINISH_PRESETS"); if (FP[st.fin.preset]) st.fin = { ...FP[st.fin.preset], ...st.fin, on: true }; } return st; }
