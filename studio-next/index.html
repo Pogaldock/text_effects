@@ -83,6 +83,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 #login input { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; margin:8px 0; }
 #designov { position:fixed; inset:0; z-index:30; background:#000; display:flex; flex-direction:column; }
 #designov .dbar { display:flex; align-items:center; gap:10px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); } #designov .dbar span { color:var(--dim); } #designov .sp { flex:1; }
+#ctM { display:none; } #ctw { background:var(--panel); border-bottom:1px solid var(--line); padding:8px 12px; display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; } #ctS { width:100%; max-width:760px; height:74px; touch-action:none; cursor:ew-resize; flex:1 1 420px; } .ctr { display:flex; align-items:center; gap:8px; color:var(--dim); } .ctr label { display:flex; align-items:center; gap:8px; } .ctr i { font-style:normal; color:var(--text); width:44px; } .ctr .seg button { color:var(--text); } .ctr .seg button.on { color:#111; }
 #designov iframe { flex:1; border:0; width:100%; }
 #renderov { position:fixed; inset:0; z-index:40; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; }
 #renderov > div { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; width:440px; }
@@ -164,6 +165,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 <div id="issuelist"></div>
 <div id="login"><div><b>GitHub key</b><div class="note">The same key your wall uses (it's shared on this site). Paste it once.</div><input id="tok" type="password" placeholder="github_pat_…"><button id="tokok" class="big">Use key</button></div></div>
 <script src="../lib/mp4-muxer.js"></script>
+<script>document.write('<script src="../capclock.js?v=' + Date.now() + '"><\/script>');</script>
 <!-- always the newest editor code: GitHub Pages lets browsers keep files for 10 minutes, so a plain reload could run an old copy -->
 <script>for (const f of ["motion.js", "gl.js", "merge.js", "studio.js", "sound.js", "elements.js", "bring.js", "tools.js", "tidy.js", "phone.js"]) document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>');</script>
 <script>addEventListener("load", () => { const w = () => { if (typeof toggleSoundMode !== "function" || !document.getElementById("sndmode")) return setTimeout(w, 200); document.getElementById("sndmode").onclick = () => toggleSoundMode(); document.getElementById("sndexp").onclick = () => exportSound(); }; w(); });</script>

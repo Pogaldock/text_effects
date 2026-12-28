@@ -45,12 +45,14 @@ const fxDur = () => { const fx = FX.byId[S.effect]; const D = fx.phases ? TL(fx,
 // starting at "start into effect" and held after "freeze", exactly as the studio and the render will show them.
 let CP = null;
 function capTime(t) {
+  if (CP.spans) { const x = capAtTime(CP.spans, CP.cap, ((t % CP.total) + CP.total) % CP.total); CP.show = x ? (x.plain ? "plain" : "") : "none"; if (!x) return CP.cap.h0; const w = CP.spans[x.i].text; if (w !== S.text) { S.text = w; apply(S.preview); } return x.t; }
   const tt = ((t % CP.total) + CP.total) % CP.total; let w = CP.words[CP.words.length - 1];
   for (const x of CP.words) if (x[1] <= tt && tt < x[2]) { w = x; break; }
   if (w[0] !== S.text) { S.text = w[0]; apply(S.preview); }
   let age = tt - w[1]; if (CP.freeze > 0) age = Math.min(age, CP.freeze); return age + (CP.start || 0);
 }
-function renderAt(t) { if (CP && !busy) t = capTime(t); E.finish = FIN; if (FIN.on && FIN.handFps > 0) t = handTime(t, FIN); else if (S.stepFps > 0) t = Math.floor(t * S.stepFps + 1e-6) / S.stepFps; const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
+const JUST = op => ({ id: "@plain", params: {}, render(E) { return F.out(E, E.letters(() => ({ op }), 0, null)); } });   // just the word (1) or nothing (0)
+function renderAt(t) { if (CP && !busy) { t = capTime(t); if (CP.spans && CP.show) { E.finish = FIN; E.frame(JUST(CP.show === "plain" ? 1 : 0), {}, 0, 0); return; } } E.finish = FIN; if (FIN.on && FIN.handFps > 0) t = handTime(t, FIN); else if (S.stepFps > 0) t = Math.floor(t * S.stepFps + 1e-6) / S.stepFps; const fx = FX.byId[S.effect], D = fxDur(), p = ((t % D) + D) % D / D; E.frame(fx, P(), t * S.speed, p); }
 
 // ---------- UI ----------
 const NICE = { size: "text size", leading: "line spacing", tracking: "letter spacing", margin: "max width", offsetY: "move up/down", upper: "UPPERCASE", wrap: "wrap into a paragraph",
@@ -344,7 +346,9 @@ window.headless = {
   loadImage(dataUrl) { return new Promise(r => { const im = new Image(); im.onload = () => { E.image = im; r(true); }; im.src = dataUrl; }); },
   load(state) { loadGFonts(state.gfonts); const lk = (FX.byId[state.effect] || {}).look || {}; FIN = { ...FINISH_DEF, ...(state.fin || {}) }; const st2 = { ...state }; delete st2.fin; S = { ...DEF, ...lk, ...st2, params: { ...state.params } }; if (!FX.byId[S.effect]) throw new Error("unknown effect " + S.effect); busy = true; return new Promise(r => setTimeout(r, (state.gfonts || []).length ? 1500 : 0)).then(() => document.fonts.load(`${S.weight} 80px "${S.font}"`)).then(() => { apply(S.exportRes); return { w: E.w, h: E.h, duration: fxDur() }; }); },
   frame(t) { renderAt(t); return true; },
-  capPlay(o) { CP = o && o.words && o.words.length ? { ...o, total: o.words[o.words.length - 1][2] } : null; if (!CP) dirtyLayout = true; },
+  capPlay(o) { CP = o && o.words && o.words.length ? { ...o, total: o.words[o.words.length - 1][2], spans: o.cap ? capSpans(o.words, o.cap) : null } : null; if (!CP) dirtyLayout = true; },
+  plain() { E.finish = FIN; E.frame(JUST(1), {}, 0, 0); return true; },   // what "clean" looks like
+  duration: () => fxDur(),
   // Reel Studio captions: swap the words without reloading the effect (fast), and read the current design back
   setText(t) { if (S.text === t) return; S.text = t; apply(S.exportRes); },
   state() { const o = shareState(); delete o.text; return JSON.parse(JSON.stringify(o)); },

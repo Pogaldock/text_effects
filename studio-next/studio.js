@@ -300,7 +300,7 @@ const tkrun = document.createElement("iframe"); tkrun.style.cssText = "position:
 let TKRUN = { key: "", w: null, D: 1, loading: "" };
 function tkWin() { return new Promise(res => { if (tkrun.dataset.ok) return res(tkrun.contentWindow); tkrun.src = "../index.html#view=1";
   const chk = () => { const w = tkrun.contentWindow; if (w && w.headless && w.FX && w.FX.list.length) { tkrun.dataset.ok = 1; res(w); } else setTimeout(chk, 100); }; tkrun.onload = chk; }); }
-function fxState(fx, res, transparent) { const st = { ...fx, exportRes: res, aspect: "9:16", transparent: !!transparent }; delete st.start; delete st.freeze; return st; }
+function fxState(fx, res, transparent) { const st = { ...fx, exportRes: res, aspect: "9:16", transparent: !!transparent }; delete st.start; delete st.freeze; delete st.cap; return st; }
 async function resolveFin(w, st) { if (st.fin && st.fin.preset) { const FP = w.eval("FINISH_PRESETS"); if (FP[st.fin.preset]) st.fin = { ...FP[st.fin.preset], ...st.fin, on: true }; } return st; }
 async function loadTk(tk) {
   const key = JSON.stringify(tk.fx); if (TKRUN.key === key || TKRUN.loading === key) return; TKRUN.loading = key;
@@ -310,9 +310,28 @@ const tkSpan = (tk, D) => tk.span ?? (tk.fx ? D : tk.dur);   // seconds of the c
 async function loadRunner() {
   const fx = ED.look.capfx; if (!fx) { RUN = null; return; }
   const key = JSON.stringify(fx); if (key === RUNKEY && RUN) return; RUNKEY = key; RUN = null;
-  const w = await runnerWin(); const st = { ...fx, text: "WORD", transparent: true, exportRes: 540, aspect: "9:16" }; delete st.start; delete st.freeze;
+  if (!fx.cap && !fx.start && !fx.freeze) { const r = await capLearn(fx); if (!r || ED.look.capfx !== fx) return; fx.cap = r.cap; renderInsp(); return loadRunner(); }   // a new design: find its clean word once
+  const w = await runnerWin(); const st = { ...fx, text: "WORD", transparent: true, exportRes: 540, aspect: "9:16" }; delete st.start; delete st.freeze; delete st.cap;
   if (st.fin && st.fin.preset) { const FP = w.eval("FINISH_PRESETS"); if (FP[st.fin.preset]) st.fin = { ...FP[st.fin.preset], ...st.fin, on: true }; }
   try { await w.headless.load(st); RUN = w; RUNTXT = "WORD"; draw(); } catch (e) { msg("Caption effect didn't load: " + e.message); }
+}
+// ---- timing (../capclock.js): the word holds, the effect is the change between two words
+const capClean = t => t.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " ";
+const capWords = () => ED.captions.filter(c => keepAt(c.s + .01) || keepAt(c.e - .01)).map(c => [capClean(c.text), OUT(c.s), OUT(c.e), c]).sort((a, b) => a[1] - b[1]);
+const capNew = f => ({ ...f, len: +Math.max(.12, Math.min(.4, (f.sw - f.h1) + (f.h0 - f.sw - f.skip + f.D))).toFixed(2), at: "swap", ...(f.score < .45 ? { plain: true } : {}) });
+let LEARN = 0; async function capLearn(design, words = ["operations", "through"], cells = 0, known = null) {   // plays the effect once, small and hidden, and finds where its word is clean. cells = also pictures for the strip
+  const me = ++LEARN, w = await runnerWin(); RUN = null; RUNKEY = ""; const st = { ...fxState(design, 270, true), text: words[0] }; delete st.cap; const D = (await w.headless.load(await resolveFin(w, st))).duration || 1, n = Math.max(20, Math.min(60, Math.round(D * 24))), c = w.E.cv;
+  const [s, g] = mk(54, 96, { willReadFrequently: true }), grab = () => { g.fillStyle = "#000"; g.fillRect(0, 0, 54, 96); g.drawImage(c, 0, 0, 54, 96); const d = g.getImageData(0, 0, 54, 96).data, o = new Float32Array(5184); for (let i = 0; i < 5184; i++) o[i] = (d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11) / 255; return o; };
+  w.headless.plain(); let P = grab(); const F = []; if (Math.max(...P) < .15) P = null;   // dark ink on nothing: judged by its shape instead
+  const shape = () => { g.globalCompositeOperation = "copy"; g.drawImage(c, 0, 0, 54, 96); g.globalCompositeOperation = "source-over"; const d = g.getImageData(0, 0, 54, 96).data; return Float32Array.from({ length: 5184 }, (_, i) => d[i * 4 + 3] / 255); }, look = P ? grab : shape; if (!P) { w.headless.plain(); P = shape(); }
+  if (!known) for (let i = 0; i < n; i++) { w.headless.frame(i / n * D); F.push(look()); if (i % 4 === 3) { await new Promise(r => setTimeout(r)); if (me !== LEARN) return null; } }
+  const cap = known || capNew(capFind(F, P, D)), gapped = t => t >= cap.sw ? t + (cap.skip || 0) : t; let pics = null;
+  if (cells) { let y0 = 96, y1 = 0; P.forEach((v, i) => { if (v > .12) { const y = Math.floor(i / 54); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); } }); const mid = (y0 + y1) / 192, hh = Math.max(.05, (y1 - y0) / 96 * .95), H = c.height, base = (cap.h0 + cap.h1) / 2; pics = [];
+    for (const word of words) { w.headless.setText(word); const [q, x] = mk(cells * 120, 60); x.fillStyle = "#000"; x.fillRect(0, 0, q.width, 60); const put = k => { const sh = Math.min(H, Math.max(c.width / 2, H * hh * 2)), sw = Math.min(c.width, sh * 2); x.drawImage(c, (c.width - sw) / 2, Math.max(0, Math.min(H - sh, mid * H - sh / 2)), sw, sh, k * 120, 0, 119, 60); }; for (let k = 0; k < cells; k++) { w.headless.frame(gapped(base + (k + .5) / cells * (D - (cap.skip || 0))) % D); put(k); } const [p2, x2] = mk(120, 60); w.headless.plain(); { const sh = Math.min(H, Math.max(c.width / 2, H * hh * 2)), sw = Math.min(c.width, sh * 2); x2.fillStyle = "#000"; x2.fillRect(0, 0, 120, 60); x2.drawImage(c, (c.width - sw) / 2, Math.max(0, Math.min(H - sh, mid * H - sh / 2)), sw, sh, 0, 0, 119, 60); } pics.push([q, p2]); await new Promise(r => setTimeout(r)); if (me !== LEARN) return null; } }
+  return { cap, pics };
+}
+function capShow(w, words, spans, cap, o, last) {   // draws the right moment for reel time o into the engine's canvas. Gives the word on screen ("" = nothing), and whether it's a still
+  const x = capAtTime(spans, cap, o); if (!x) return null; const txt = words[x.i][0]; if (txt !== last) w.headless.setText(txt); if (x.plain) w.headless.plain(); else w.headless.frame(x.t); return { txt, still: x.plain ? x.i : null };
 }
 function drawCaptionFx(c, st) {
   const fx = ED.look.capfx, txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " ";
@@ -323,6 +342,7 @@ function drawCaptionFx(c, st) {
 }
 function drawCaption() { if (CLEAN) return;
   const st = CS(), c = capAt(T); CAP_Y = H * st.y;
+  { const cap = ED.look.capfx?.cap; if (cap) { if (!RUN) return; const W_ = capWords(), x = capShow(RUN, W_, capSpans(W_, cap), cap, OUT(T), RUNTXT); if (x) { RUNTXT = x.txt; ctx.drawImage(RUN.E.cv, 0, (st.y - .5) * H, W, H); } return; } }
   if (!c) return;
   if (ED.look.capfx) { if (RUN) drawCaptionFx(c, st); return; } const age = T - c.s, left = c.e - T, txt = capText(c, st); let size = st.size * S;
   const F = sz => `${sz}px "${st.font}"`;
@@ -874,6 +894,7 @@ function wireYou() {
   if ($("hfxP")) $("hfxP").onchange = e => change(() => { ED.look.himfx = { ...HIMFX(), preset: e.target.value }; }, "Filter on you: " + e.target.value);
   if ($("hfxLoad")) $("hfxLoad").onclick = e => { e.preventDefault(); himWin(); }; if ($("youAll")) { $("youAll").onclick = () => { YOUALL = true; renderInsp(); }; $("youOne").onclick = () => { YOUALL = false; renderInsp(); }; } }
 const CAP_FONTS = ["Anton", "Bebas Neue", "Oswald", "Archivo Black", "Antonio", "Barlow Condensed", "Unbounded", "Syne", "Space Grotesk", "Rubik Mono One", "DM Serif Display", "Instrument Serif", "Grenze Gotisch", "IBM Plex Mono"];
+const CAPAT = [["swap", "words swap"], ["ready", "already there"], ["start", "change starts"]];
 function capStyleUI() {
   const st = CS(), sel = (id, v, opts) => `<select id="${id}">${opts.map(o => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   const fx = ED.look.capfx;
@@ -882,9 +903,8 @@ function capStyleUI() {
   if (fx) return head + `<div class="row"><button id="cDesign" class="big" style="flex:1">Design caption effect…</button></div>
     <div class="note">Effect: <b>${fx.effect}</b> · font ${fx.font}. Opens the full Text Effects app on one of your words: every effect, slider and finish.</div>` +
     slider("height on screen", st.y, .06, .92, .005, v => CS().y = +v.toFixed(3)) +
-    slider("start into effect (s)", fx.start || 0, 0, 3, .01, v => ED.look.capfx.start = +v.toFixed(2)) +
-    slider("freeze after (s, 0 = never)", fx.freeze || 0, 0, 3, .01, v => ED.look.capfx.freeze = +v.toFixed(2)) +
-    `<div class="note">Each word plays the effect from "start into effect" when it lands. "Freeze after" holds it still once it has arrived. Scrub across words to see it.</div>`;
+    (fx.cap ? slider("the change takes (s)", fx.cap.len, .04, 1, .01, v => ED.look.capfx.cap.len = +v.toFixed(2)) + `<div class="row"><label>when it's said</label><div class="seg">${CAPAT.map(([k, l]) => `<button data-cat="${k}" class="${fx.cap.at === k ? "on" : ""}">${l}</button>`).join("")}</div></div><div class="note">The word holds still, the effect is the change to the next word.</div>`
+      : fx.start || fx.freeze ? `<div class="row"><button id="cWords" class="big" style="flex:1">Hold each word, effect only between words</button></div><div class="note">This design still uses the old timing.</div>` : `<div class="note">Finding where this effect shows the word clean…</div>`);
   return head + `
     <div class="row"><label>font</label><select id="cfont">${CAP_FONTS.map(f => `<option ${f === st.font ? "selected" : ""} style="font-family:'${f}'">${f}</option>`).join("")}</select></div>
     <div class="row"><label>colour</label><input type="color" id="ccol" value="${st.color}" style="flex:none;width:44px;height:26px;background:none;border:0"><button id="cupper" class="${st.upper ? "on" : ""}">CAPITALS</button></div>` +
@@ -900,9 +920,9 @@ function capStyleUI() {
     `<div class="note">Scrub across a word (or press ←/→) to see the in and out. Double-click a slider to reset it.</div>`;
 }
 function wireCapStyle() {
-  $("cEng").onclick = () => { if (!ED.look.capfx) change(() => { ED.look.capfx = { effect: "stretch-echo", font: "Anton", upper: true, size: .16, ink: "#ffffff", start: .22, freeze: .14, fin: { preset: "Rowan glow scatter (readable)" } }; }, "Captions use the Text Effects engine"); loadRunner(); };
+  $("cEng").onclick = () => { if (!ED.look.capfx) change(() => { ED.look.capfx = { effect: "stretch-echo", font: "Anton", upper: true, size: .16, ink: "#ffffff", fin: { preset: "Rowan glow scatter (readable)" } }; }, "Captions use the Text Effects engine"); loadRunner(); };
   $("cSimple").onclick = () => change(() => { delete ED.look.capfx; }, "Simple captions");
-  if (ED.look.capfx) { $("cDesign").onclick = designCaption; return; }
+  if (ED.look.capfx) { $("cDesign").onclick = designCaption; document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => change(() => { ED.look.capfx.cap.at = b.dataset.cat; }, "When the word is said: " + b.textContent)); if ($("cWords")) $("cWords").onclick = () => change(() => { delete ED.look.capfx.start; delete ED.look.capfx.freeze; }, "Each word holds, the effect is the change"); return; }
   $("cfont").onchange = async e => { await document.fonts.load(`60px "${e.target.value}"`); change(() => { CS().font = e.target.value; }, "Caption font"); };
   $("ccol").oninput = e => { CS().color = e.target.value; dirty = true; draw(); }; $("ccol").onchange = () => change(() => {}, "Caption colour");
   $("cupper").onclick = () => change(() => { CS().upper = !CS().upper; }, "Caption case");
@@ -918,25 +938,35 @@ function designFx(state, what, onUse) {   // the full Text Effects app over the 
   $("dCancel").onclick = () => ov.remove();
   $("dUse").onclick = () => { try { const d = fr.contentWindow.headless.state(); d.text = fr.contentWindow.eval("S.text"); delete d.preview; ov.remove(); onUse(d); } catch (e) { msg("Couldn't read the design: " + e.message); } };
 }
-function designCaption() {   // the full Text Effects app over the studio, playing your real captions in a row with their real timing
-  const fx = ED.look.capfx || {}, now = OUT(T);
-  const caps = ED.captions.filter(c => keepAt(c.s + .01)).map(c => ({ c, o: OUT(c.s) })).sort((a, b) => a.o - b.o);
-  let k = caps.findIndex(x => x.o >= now - .01); if (k < 0) k = 0;
-  const run = caps.slice(k, k + 14); let acc = 0; const words = run.map(({ c }) => { const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " ", d = Math.max(.08, c.e - c.s), w = [txt, acc, acc + d]; acc += d; return w; });
-  const st = { ...fx, text: (words[0] || ["WORD"])[0], aspect: "9:16" }; delete st.start; delete st.freeze;
-  let start = fx.start || 0, freeze = fx.freeze || 0;
+function designCaption() {   // the full Text Effects app over the studio, playing your real captions with their real timing, and a strip that shows the change between two words
+  const fx = ED.look.capfx || {}, all = capWords(); if (!all.length) { msg("No captions yet"); return; } let k = all.findIndex(x => x[2] > OUT(T)); if (k < 0) k = 0; const run = all.slice(k, k + 14), o0 = run[0][1], words = run.map(w => [w[0], w[1] - o0, w[2] - o0]);
+  const pair = run.length > 1 ? [run[0][0], run[1][0]] : [run[0][0], run[0][0]], N = PHONE ? 6 : 10; const st = { ...fx, text: pair[0], aspect: "9:16" }; delete st.start; delete st.freeze; delete st.cap;
+  let cap = fx.cap ? { ...fx.cap } : null, pics = null, mine = !!fx.cap, was = "", eff = fx.effect, busy = false, shut_ = false;
   const ov = document.createElement("div"); ov.id = "designov";
-  ov.innerHTML = `<div class="dbar"><b>Design the caption effect</b><span>Playing your next ${words.length} captions with their real timing (from ${fmt(T)})</span>
-    <label style="margin-left:14px">start into effect <input type="range" id="dSt" min="0" max="3" step=".01" value="${start}" style="width:120px"> <i id="dStv">${start.toFixed(2)} s</i></label>
-    <label style="margin-left:10px">freeze after <input type="range" id="dFr" min="0" max="2" step=".01" value="${freeze}" style="width:120px"> <i id="dFrv">${freeze ? freeze.toFixed(2) + " s" : "never"}</i></label>
-    <span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">${PHONE ? "Use" : "Use for captions"}</button></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
-  document.body.appendChild(ov); const fr = ov.querySelector("iframe");
-  const push = () => { try { fr.contentWindow.headless.capPlay({ words, start, freeze }); } catch (e) {} };
-  const wait = () => { const w = fr.contentWindow; if (w && w.headless && w.headless.capPlay && w.FX && w.FX.list.length) push(); else setTimeout(wait, 150); }; fr.onload = wait;
-  $("dSt").oninput = e => { start = +e.target.value; $("dStv").textContent = start.toFixed(2) + " s"; push(); };
-  $("dFr").oninput = e => { freeze = +e.target.value; $("dFrv").textContent = freeze ? freeze.toFixed(2) + " s" : "never"; push(); };
+  ov.innerHTML = `<div class="dbar"><b>Design the captions</b><span>Playing your next ${words.length} captions with their real timing</span><span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">${PHONE ? "Use" : "Use for captions"}</button></div>
+    <div id="ctw"><canvas id="ctS"></canvas><div class="ctr"><label>the change takes <input type="range" id="ctL" min=".04" max="1" step=".01"><i id="ctLv"></i></label><button id="ctA" title="Find the clean word again">Auto</button><button id="ctM">More</button></div>
+    <div class="ctr ctx"><span>when a word is said</span><div class="seg" id="ctAt">${CAPAT.map(([q, l]) => `<button data-q="${q}">${l}</button>`).join("")}</div></div><div class="ctr ctx"><span>while it holds</span><div class="seg" id="ctP"><button data-q="1">just the word</button><button data-q="">the effect's look</button></div></div></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
+  document.body.appendChild(ov); const fr = ov.querySelector("iframe"), cs = $("ctS"), g = cs.getContext("2d"), w_ = () => fr.contentWindow;
+  const push = () => { try { w_().headless.capPlay({ words, cap }); } catch (e) {} };
+  const view = () => { if (!cap) return null; const b = cap._b ?? (cap.h0 + cap.h1) / 2; const V = cap.D - (cap.skip || 0); return { b, V, a: (cap.h1 - b) / V, m: (cap.sw - b) / V, z: (cap.h0 + V - b) / V }; };   // the strip: one loop of the effect, from the middle of a hold to the middle of the next
+  const paint = () => { const r = cs.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), Wd = Math.max(200, r.width), Hd = 74; if (cs.width !== Math.round(Wd * d)) { cs.width = Math.round(Wd * d); cs.height = Hd * d; } g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, Wd, Hd); g.font = "11.5px Inter, sans-serif"; g.textBaseline = "middle"; const v = view(); if (!v || !pics) { g.fillStyle = "#8b8a90"; g.fillText("Finding the clean word in this effect…", 8, 28); return; }
+    const X_ = q => 8 + q * (Wd - 16), cw = (Wd - 16) / N, hold = [[0, v.a, 0], [v.z, 1, 1]]; for (let i = 0; i < N; i++) { const q = (i + .5) / N, z = q < v.m ? 0 : 1; g.drawImage(pics[z][0], i * 120, 0, 119, 60, X_(i / N), 0, cw - 1, 50); }
+    for (const [p, q, z] of hold) { const x = X_(p), w = X_(q) - x; if (cap.plain) { g.save(); g.beginPath(); g.rect(x, 0, w, 50); g.clip(); g.fillStyle = "#000"; g.fillRect(x, 0, w, 50); const pw = Math.max(cw, 60); g.drawImage(pics[z][1], z ? x + w - pw : x, 0, pw, 50); g.restore(); } g.fillStyle = "rgba(201,255,90,.16)"; g.fillRect(x, 0, w, 50); }
+    g.strokeStyle = "#c9ff5a"; g.lineWidth = 2; for (const q of [v.a, v.z]) { const x = X_(q); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 50); g.stroke(); g.fillStyle = "#c9ff5a"; g.beginPath(); g.roundRect(x - 6, 15, 12, 20, 4); g.fill(); } const xm = X_(v.m); g.strokeStyle = "#fff"; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(xm, 0); g.lineTo(xm, 50); g.stroke(); g.setLineDash([]); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(xm - 7, 54); g.lineTo(xm + 7, 54); g.lineTo(xm, 45); g.fill();
+    const lab = (t, a, b, c) => { g.fillStyle = c; const m = g.measureText(t).width; g.fillText(t, Math.max(8, Math.min(Wd - 8 - m, (X_(a) + X_(b)) / 2 - m / 2)), 64); }, room = (a, b) => X_(b) - X_(a); if (room(0, v.a) > 44) lab("holds", 0, v.a, "#c9ff5a"); if (room(v.a, v.z) > 60) lab("the change", v.a, v.z, "#e8e6e1"); if (room(v.z, 1) > 44) lab("holds", v.z, 1, "#c9ff5a"); };
+  const sync = () => { paint(); if (!cap) return; $("ctL").value = cap.len; $("ctLv").textContent = cap.len.toFixed(2) + " s"; $("ctAt").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.q === cap.at)); $("ctP").querySelectorAll("button").forEach(b => b.classList.toggle("on", !!b.dataset.q === !!cap.plain)); push(); };
+  const learn = async auto => { busy = true; const d = w_().headless.state(), r = await capLearn(d, pair, N).catch(e => { console.warn("caption timing", e); return null; }); if (!r || shut_) return; busy = false; pics = r.pics; if (auto || !mine || !cap || d.effect !== eff || Math.abs(cap.D - r.cap.D) > .02) { const keep = cap && d.effect === eff && !auto ? { len: cap.len, at: cap.at } : cap && !auto ? { at: cap.at } : {}; cap = { ...r.cap, ...keep }; mine = false; } eff = d.effect; sync(); };
+  const seen = () => { try { const s = w_().headless.state(); return JSON.stringify(s); } catch (e) { return ""; } }; let pend = "";
+  const watch = setInterval(() => { if (!ov.isConnected) { clearInterval(watch); shut_ = true; LEARN++; RUNKEY = ""; loadRunner(); return; } const n = seen(); if (!n || n === was) return; if (n !== pend) { pend = n; pics = null; paint(); return; } was = n; learn(); }, 350);   // you changed the effect or a slider: look at it again once you stop
+  const ready = () => { const w = w_(); if (w && w.headless && w.headless.capPlay && w.FX && w.FX.list.length) { sync(); } else setTimeout(ready, 150); }; fr.onload = ready;
+  cs.onpointerdown = e => { const v = view(); if (!v || !pics) return; e.preventDefault(); cs.setPointerCapture(e.pointerId); cap._b = v.b; const r = cs.getBoundingClientRect(), at = ev => Math.max(0, Math.min(1, (ev.clientX - r.left - 8) / (r.width - 16))), q0 = at(e), which = [["a", v.a], ["m", v.m], ["z", v.z]].sort((p, q) => Math.abs(p[1] - q0) - Math.abs(q[1] - q0) || (q0 > p[1] ? 1 : -1))[0][0]; let last = 0;
+    const mv = ev => { const q = at(ev), V = view(), D = V.V; mine = true; if (which === "a") cap.h1 = V.b + Math.min(q, V.m) * D; else if (which === "z") cap.h0 = V.b + (Math.max(q, V.m) - 1) * D; else cap.sw = V.b + Math.max(V.a, Math.min(V.z, q)) * D; cap._b = V.b; live(); };
+    const live = () => { paint(); if (performance.now() - last > 120) { last = performance.now(); push(); } }; cs.onpointermove = mv; cs.onpointerup = cs.onpointercancel = () => { cs.onpointermove = cs.onpointerup = null; delete cap._b; sync(); capLearn(w_().headless.state(), pair, N, { ...cap }).then(r => { if (r && !shut_) { pics = r.pics; paint(); } }).catch(() => {}); }; mv(e); };
+  $("ctL").oninput = e => { if (!cap) return; cap.len = +e.target.value; $("ctLv").textContent = cap.len.toFixed(2) + " s"; push(); }; $("ctA").onclick = () => { if (!busy) learn(true); };
+  $("ctM").onclick = () => $("ctM").classList.toggle("on", $("ctw").classList.toggle("more"));
+  $("ctAt").onclick = e => { const q = e.target.dataset.q; if (q && cap) { cap.at = q; sync(); } }; $("ctP").onclick = e => { const q = e.target.dataset.q; if (q != null && cap) { if (q) cap.plain = true; else delete cap.plain; mine = true; sync(); } };
   $("dCancel").onclick = () => ov.remove();
-  $("dUse").onclick = () => { try { const w = fr.contentWindow; w.headless.capPlay(null); const d = w.headless.state(); change(() => { ED.look.capfx = { ...d, start, freeze }; delete ED.look.capfx.preview; }, "Caption effect: " + d.effect); ov.remove(); loadRunner(); } catch (e) { msg("Couldn't read the design: " + e.message); } };
+  $("dUse").onclick = async () => { $("dUse").disabled = true; try { const w = w_(); if (busy || !cap) { $("dUse").textContent = "…"; for (let i = 0; i < 100 && (busy || !cap); i++) await new Promise(r => setTimeout(r, 100)); } w.headless.capPlay(null); const d = w.headless.state(); change(() => { ED.look.capfx = { ...d, cap }; delete ED.look.capfx.preview; }, "Caption effect: " + d.effect); ov.remove(); } catch (e) { $("dUse").disabled = false; msg("Couldn't read the design: " + e.message); } };
 }
 
 // ---------------------------------------------------------------- preview handles: drag the crop, drag/scroll yourself, drag the caption
@@ -1264,21 +1294,22 @@ async function renderCaptionLayer() {
   enc.configure({ codec, width: CW * 3, height: CH, bitrate: 3e6, framerate: FPS, bitrateMode: "variable", hardwareAcceleration: HWACC });
   const ov = document.createElement("div"); ov.id = "renderov"; ov.innerHTML = `<div><b>Drawing captions and live takeovers with the Text Effects engine</b><div class="pbar"><i></i></div><span></span></div>`; document.body.appendChild(ov);
   const bar = ov.querySelector("i"), lab = ov.querySelector("span"), t0 = performance.now();
+  const cap = fx?.cap, CWS = cap ? capWords() : [], SPN = cap ? capSpans(CWS, cap) : [];
   let lastKey = null;
   for (let fi = 0; fi < NF; fi++) {
     const t = SRC(fi / FPS), tk = activeTk(t);
     // frames that look exactly like the previous one (no caption, or a word held after "freeze", no live takeover): reuse the last picture
-    const c0 = fx && (!tk || tk.caps) ? capAt(t) : null, age0 = c0 ? (fx.freeze > 0 ? Math.min(t - c0.s, fx.freeze) : null) : -1;
-    const sameKey = (tk && tk.fx) ? null : (c0 ? (age0 !== null ? c0.s + "|" + age0 : null) : "blank");
+    const c0 = fx && !cap && (!tk || tk.caps) ? capAt(t) : null, age0 = c0 ? (fx.freeze > 0 ? Math.min(t - c0.s, fx.freeze) : null) : -1;
+    const x0 = cap && (!tk || tk.caps) ? capAtTime(SPN, cap, fi / FPS) : null, sameKey = (tk && tk.fx) ? null : x0 ? (x0.plain ? "plain" + x0.i : null) : (c0 ? (age0 !== null ? c0.s + "|" + age0 : null) : "blank");
     if (sameKey && sameKey === lastKey) { const vf = new VideoFrame(pk, { timestamp: Math.round(fi * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: fi % 60 === 0 }); vf.close(); if (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5)); if (fi % 60 === 0) { bar.style.width = (fi / NF * 100) + "%"; lab.textContent = `frame ${fi} of ${NF}`; await new Promise(r => setTimeout(r)); } continue; }
     lastKey = sameKey; g.fillStyle = "#000"; g.fillRect(0, 0, CW * 3, CH);
     if (tk && tk.fx) { const key = JSON.stringify(tk.fx); if (tkLoaded !== key) { D = (await w2.headless.load(await resolveFin(w2, fxState(tk.fx, CW, false)))).duration || 1; tkLoaded = key; }
       w2.headless.frame(CLK(tk.s, t) / tk.dur * tkSpan(tk, D) + (tk.offset || 0)); g.drawImage(w2.E.cv, 0, 0, CW, CH); }
-    const c = fx && (!tk || tk.caps) ? capAt(t) : null;
+    const c = cap ? x0 : fx && (!tk || tk.caps) ? capAt(t) : null;
     if (c) {
       if (!capLoaded) { await w.headless.load(await resolveFin(w, { ...fxState(fx, CW, true), text: "WORD" })); capLoaded = true; last = null; }
-      const txt = c.text.replace(/[,.?!:;“”"]/g, "").replace(/^'|'$/g, "") || " "; if (txt !== last) { w.headless.setText(txt); last = txt; }
-      let age = t - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze); w.headless.frame(age + (fx.start || 0));
+      if (cap) last = capShow(w, CWS, SPN, cap, fi / FPS, last).txt;
+      else { const txt = capClean(c.text); if (txt !== last) { w.headless.setText(txt); last = txt; } let age = t - c.s; if (fx.freeze > 0) age = Math.min(age, fx.freeze); w.headless.frame(age + (fx.start || 0)); }
       g.drawImage(w.E.cv, CW, dy, CW, CH); g.save(); g.filter = "brightness(0) invert(1)"; g.drawImage(w.E.cv, CW * 2, dy, CW, CH); g.restore();
     }
     const vf = new VideoFrame(pk, { timestamp: Math.round(fi * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: fi % 60 === 0 }); vf.close();
