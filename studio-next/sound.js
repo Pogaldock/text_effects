@@ -1,5 +1,5 @@
-// Reel Studio: the sound stage. Music + sound-effect lanes, a sound library, playback with the picture, and the data the
-// render mixes (pipeline: .github/workflows/reel-cloud.yml "join" step, same maths).
+// Reel Studio: the sound stage. Music + sound-effect lanes, a sound library, playback with the picture, and Export sound.
+// The video render (clip-fetch .github/workflows/reel-cloud.yml) carries the voice and the censor beeps; music and effects come with Export sound.
 //   ED.music = [{o, src, in, len, gain, fi, fo, duck}]   o = start in REEL seconds (music runs on, whatever you cut)
 //   ED.sfx   = [{s, src, in, len, gain, fi, fo}]         s = start in TAKE seconds (moves with what it hits)
 //   ED.sounds = {name: {credit, title, url, dur}}        files: studio-media <project>/audio/<name>
@@ -21,6 +21,7 @@ function setLanes() {   // sound stage open: the picture lanes fold to thin stri
 const audioPath = n => ED.media.dir + "/audio/" + n;
 function audioFiles() { const pre = ED.media.dir + "/audio/"; return Object.keys(TREE).filter(k => k.startsWith(pre) && !k.endsWith(".json")).map(k => k.slice(pre.length)); }
 async function sndLoad(name) {
+  if (isSynth(name)) return SND[name] = SND[name] || beepSound(name);
   if (SND[name]?.buf) return SND[name]; if (SND[name]?.p) return SND[name].p;
   const p = (async () => {
     const sha = TREE[audioPath(name)]; if (!sha) throw new Error("not uploaded: " + name);
@@ -43,11 +44,12 @@ function sndStop() { for (const s of PLAYING_SRC) { try { s.stop(); } catch (e) 
 async function sndPlay() {
   sndStop(); if (!(ED.music?.length || ED.sfx?.length)) return;
   ACX = ACX || new AudioContext(); if (ACX.state !== "running") await ACX.resume();
-  const O = OUT(T), now = ACX.currentTime + .03;
+  const O = OUT(T), now = ACX.currentTime + .03; if (typeof watchVoice === "function") watchVoice(true);
   for (const b of [...MUS(), ...SFX()]) {
+    if (b.beep && !beepOn(b)) continue;
     const r0 = sndStart(b); if (r0 + b.len <= O) continue;
     let S; try { S = await sndLoad(b.src); } catch (e) { continue; } if (!playing) return;
-    const skip = Math.max(0, O - r0), src = ACX.createBufferSource(), g = ACX.createGain(); src.buffer = S.buf; src.connect(g); g.connect(ACX.destination);
+    const skip = Math.max(0, O - r0), src = ACX.createBufferSource(), g = ACX.createGain(); src.buffer = S.buf; src.connect(g); if (b.beep) g.connect(ACX.destination); else { const m = ACX.createGain(); g.connect(m); m.connect(ACX.destination); muteUnder(m.gain, r => now + r - O, O); }
     const at = now + Math.max(0, r0 - O), v = Math.pow(10, (b.gain || 0) / 20);
     // fades as gain ramps (from where playback starts)
     const tIn = b.fi || 0, tOut = b.fo || 0, len = b.len;
@@ -75,12 +77,12 @@ function renderSoundLanes(lane) {
     ln.ondragleave = () => ln.classList.remove("drop");
     ln.ondrop = e => { const n = e.dataTransfer.getData("text/studio-snd"); ln.classList.remove("drop"); if (!n) return; e.preventDefault(); const r = $("content").getBoundingClientRect(); addSound(kind, n, (e.clientX - r.left) / PXS); };
     L.forEach((b, i) => {
-      const r0 = sndStart(b), d = document.createElement("div"); d.className = "blk sndb " + kind + (SEL && SEL.kind === kind && SEL.i === i ? " sel" : "");
+      if (b.beep && !beepOn(b)) return; const r0 = sndStart(b), d = document.createElement("div"); d.className = "blk sndb " + kind + (b.beep ? " beepb" : "") + (SEL && SEL.kind === kind && SEL.i === i ? " sel" : "");
       d.style.left = r0 * PXS + "px"; d.style.width = Math.max(4, b.len * PXS - 1) + "px"; d.dataset.k = kind; d.dataset.i = i;
-      const nm = (SNDS()[b.src]?.title || b.src).replace(/\.\w+$/, "");
+      const nm = b.beep ? `${BEEPS[b.src] || SNDS()[b.src]?.title || "Beep"}${b.word ? " · " + b.word : ""}` : (SNDS()[b.src]?.title || b.src).replace(/\.\w+$/, "");
       if (SOUNDMODE) { const c = document.createElement("canvas"); c.width = Math.min(4000, Math.max(4, Math.round(b.len * PXS))); c.height = ln.offsetHeight - 6 || 40; d.appendChild(c);
         const S = SND[b.src]; if (S?.peaks) drawPeaks(c, S, b.in || 0, b.len, b.gain); else sndLoad(b.src).then(S2 => drawPeaks(c, S2, b.in || 0, b.len, b.gain)).catch(() => {}); }
-      d.insertAdjacentHTML("beforeend", `<span>${esc(nm)}${b.gain ? ` ${b.gain > 0 ? "+" : ""}${b.gain} dB` : ""}${b.duck ? " · ducks" : ""}</span>`);
+      d.insertAdjacentHTML("beforeend", `<span>${esc(nm)}${b.gain && !b.beep ? ` ${b.gain > 0 ? "+" : ""}${b.gain} dB` : ""}${b.duck ? " · ducks" : ""}</span>`);
       // fades drawn as ramps, their little squares are handles
       for (const side of ["fi", "fo"]) { const f = document.createElement("div"); f.className = "fade " + side; f.style.width = (b[side] || 0) * PXS + "px"; d.appendChild(f);
         const hd = document.createElement("div"); hd.className = "fh " + side; hd.style[side === "fi" ? "left" : "right"] = Math.max(0, (b[side] || 0) * PXS - 4) + "px"; hd.title = side === "fi" ? "Drag: fade in" : "Drag: fade out"; hd.onpointerdown = ev => dragFade(ev, b, side); d.appendChild(hd); }
@@ -184,17 +186,17 @@ async function exportSound() {
     const voice = await takeAudio(); card.set(35, "loading music and effects…");
     // voice bus: cut like the reel, compressed
     const comp = ox.createDynamicsCompressor(); comp.threshold.value = -24; comp.ratio.value = 3; comp.attack.value = .005; comp.release.value = .15; comp.knee.value = 6;
-    const vb = ox.createGain(); vb.gain.value = 1.4; comp.connect(vb); vb.connect(ox.destination);
+    const vb = ox.createGain(); vb.gain.value = 1.4; comp.connect(vb); vb.connect(ox.destination); const vm = ox.createGain(); vm.connect(comp); muteUnder(vm.gain, r => r);
     let o = 0; const F = .006;
-    for (const [a, b] of ED.keep) { const s = ox.createBufferSource(), g = ox.createGain(); s.buffer = voice; s.connect(g); g.connect(comp); const L = b - a;
+    for (const [a, b] of ED.keep) { const s = ox.createBufferSource(), g = ox.createGain(); s.buffer = voice; s.connect(g); g.connect(vm); const L = b - a;
       g.gain.setValueAtTime(0, o); g.gain.linearRampToValueAtTime(1, o + F); g.gain.setValueAtTime(1, o + L - F); g.gain.linearRampToValueAtTime(0, o + L); s.start(o, a, L); o += L; }
     // voice envelope (for music that dips under it): 20 ms windows of the cut voice
     const ch = voice.getChannelData(0), vr = voice.sampleRate, env = []; o = 0;
     for (const [a, b] of ED.keep) { for (let t = a; t < b; t += .02) { let m = 0; for (let i = Math.floor(t * vr), e = Math.min(ch.length, Math.floor((t + .02) * vr)); i < e; i += 8) m = Math.max(m, Math.abs(ch[i])); env.push(m); } }
     const talking = x => { const i = Math.floor(x / .02); for (let k = Math.max(0, i - 4); k <= Math.min(env.length - 1, i + 15); k++) if (env[k] > .05) return true; return false; };
     for (const b of [...MUS(), ...SFX()]) {
-      let S; try { S = await sndLoad(b.src); } catch (e) { continue; }
-      const r0 = sndStart(b), v = Math.pow(10, (b.gain || 0) / 20), s = ox.createBufferSource(), g = ox.createGain(); s.buffer = S.buf; s.connect(g); g.connect(ox.destination);
+      if (b.beep && !beepOn(b)) continue; let S; try { S = await sndLoad(b.src); } catch (e) { continue; }
+      const r0 = sndStart(b), v = Math.pow(10, (b.gain || 0) / 20), s = ox.createBufferSource(), g = ox.createGain(); s.buffer = S.buf; s.connect(g); if (b.beep) g.connect(comp); else { const m = ox.createGain(); g.connect(m); m.connect(ox.destination); muteUnder(m.gain, r => r); }
       const lvl = x => v * Math.min(1, b.fi > 0 ? x / b.fi : 1, b.fo > 0 ? (b.len - x) / b.fo : 1) * (b.duck && talking(r0 + x) ? .35 : 1);
       g.gain.setValueAtTime(lvl(0), r0); for (let x = .05; x < b.len; x += .05) g.gain.linearRampToValueAtTime(Math.max(0, lvl(x)), r0 + x); g.gain.linearRampToValueAtTime(0, r0 + b.len);
       s.start(r0, b.in || 0, b.len);

@@ -57,6 +57,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 .sndt { display:flex; align-items:center; gap:6px; padding:6px; border:1px solid var(--line); border-radius:6px; margin-bottom:5px; cursor:grab; grid-column:1/-1; }
 .sndt div { flex:1; min-width:0; } .sndt b { display:block; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .sndt span { font-size:10px; color:var(--dim); }
 .sndt button { padding:3px 7px; }
+.sndb.beepb { background:#a3342c !important; } .sndb.beepb span { font-weight:600; } .sndb.beepb .fh, .sndb.beepb .fade { display:none; }
 #sndmode.on { background:var(--acc); color:#000; }
 .blk { position:absolute; top:3px; bottom:3px; border-radius:5px; overflow:hidden; white-space:nowrap; font-size:11px; padding:2px 6px; cursor:pointer; border:1px solid rgba(255,255,255,.12); user-select:none; }
 .blk.sel { outline:2px solid var(--acc); z-index:3; } .blk.bad { box-shadow:inset 0 0 0 2px var(--bad); }
@@ -167,7 +168,7 @@ header .sp { flex:1; } #status { color:var(--dim); white-space:nowrap; overflow:
 <script src="../lib/mp4-muxer.js"></script>
 <script>document.write('<script src="../capclock.js?v=' + Date.now() + '"><\/script>');</script>
 <!-- always the newest editor code: GitHub Pages lets browsers keep files for 10 minutes, so a plain reload could run an old copy -->
-<script>for (const f of ["motion.js", "gl.js", "merge.js", "studio.js", "sound.js", "elements.js", "bring.js", "tools.js", "tidy.js", "phone.js"]) document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>');</script>
+<script>for (const f of ["motion.js", "gl.js", "merge.js", "studio.js", "sound.js", "elements.js", "bring.js", "tools.js", "tidy.js", "beep.js", "phone.js"]) document.write('<script src="' + f + '?v=' + Date.now() + '"><\/script>');</script>
 <script>addEventListener("load", () => { const w = () => { if (typeof toggleSoundMode !== "function" || !document.getElementById("sndmode")) return setTimeout(w, 200); document.getElementById("sndmode").onclick = () => toggleSoundMode(); document.getElementById("sndexp").onclick = () => exportSound(); }; w(); });</script>
 </body>
 </html>
