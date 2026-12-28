@@ -1,5 +1,5 @@
 // Reel Studio: the sound stage. Music + sound-effect lanes, a sound library, playback with the picture, and Export sound.
-// The video render (clip-fetch .github/workflows/reel-cloud.yml) carries the voice and the censor beeps; music and effects come with Export sound.
+// The video render (clip-fetch .github/workflows/reel-cloud.yml) gets this same mix from the Render button (result.js); Export sound gives it as a file on its own.
 //   ED.music = [{o, src, in, len, gain, fi, fo, duck}]   o = start in REEL seconds (music runs on, whatever you cut)
 //   ED.sfx   = [{s, src, in, len, gain, fi, fo}]         s = start in TAKE seconds (moves with what it hits)
 //   ED.sounds = {name: {credit, title, url, dur}}        files: studio-media <project>/audio/<name>
@@ -179,11 +179,9 @@ async function takeAudio() {
   try { blob = await hiresBlob("take.mp4"); } catch (e) { const u = await media("take.mp4"); blob = await (await fetch(u)).blob(); }
   ACX = ACX || new AudioContext(); return await ACX.decodeAudioData(await blob.arrayBuffer());
 }
-async function exportSound() {
-  const card = dlCard("Sound mix"); card.set(5, "reading your voice…");
-  try {
+async function mixSound(say) {   // -> { ch: [left, right], SR, gain, LEN, missing }. Used by Export sound and by Render: the same mix, always
     const SR = 48000, LEN = OUTLEN(), ox = new OfflineAudioContext(2, Math.ceil(LEN * SR), SR);
-    const voice = await takeAudio(); card.set(35, "loading music and effects…");
+    const voice = await takeAudio(); say(35, "loading music and effects…"); const missing = [];
     // voice bus: cut like the reel, compressed
     const comp = ox.createDynamicsCompressor(); comp.threshold.value = -24; comp.ratio.value = 3; comp.attack.value = .005; comp.release.value = .15; comp.knee.value = 6;
     const vb = ox.createGain(); vb.gain.value = 1.4; comp.connect(vb); vb.connect(ox.destination); const vm = ox.createGain(); vm.connect(comp); muteUnder(vm.gain, r => r);
@@ -195,21 +193,26 @@ async function exportSound() {
     for (const [a, b] of ED.keep) { for (let t = a; t < b; t += .02) { let m = 0; for (let i = Math.floor(t * vr), e = Math.min(ch.length, Math.floor((t + .02) * vr)); i < e; i += 8) m = Math.max(m, Math.abs(ch[i])); env.push(m); } }
     const talking = x => { const i = Math.floor(x / .02); for (let k = Math.max(0, i - 4); k <= Math.min(env.length - 1, i + 15); k++) if (env[k] > .05) return true; return false; };
     for (const b of [...MUS(), ...SFX()]) {
-      if (b.beep && !beepOn(b)) continue; let S; try { S = await sndLoad(b.src); } catch (e) { continue; }
+      if (b.beep && !beepOn(b)) continue; let S; try { S = await sndLoad(b.src); } catch (e) { missing.push(b.src); continue; }
       const r0 = sndStart(b), v = Math.pow(10, (b.gain || 0) / 20), s = ox.createBufferSource(), g = ox.createGain(); s.buffer = S.buf; s.connect(g); if (b.beep) g.connect(comp); else { const m = ox.createGain(); g.connect(m); m.connect(ox.destination); muteUnder(m.gain, r => r); }
       const lvl = x => v * Math.min(1, b.fi > 0 ? x / b.fi : 1, b.fo > 0 ? (b.len - x) / b.fo : 1) * (b.duck && talking(r0 + x) ? .35 : 1);
       g.gain.setValueAtTime(lvl(0), r0); for (let x = .05; x < b.len; x += .05) g.gain.linearRampToValueAtTime(Math.max(0, lvl(x)), r0 + x); g.gain.linearRampToValueAtTime(0, r0 + b.len);
       s.start(r0, b.in || 0, b.len);
     }
-    card.set(55, "mixing…"); const out = await ox.startRendering();
+    say(55, "mixing…"); const out = await ox.startRendering();
     // level: about -14 LUFS (RMS of the loud parts), peaks kept under -1 dB
     const L0 = out.getChannelData(0), R0 = out.getChannelData(1); let sum = 0, n = 0, pk = 0;
     for (let i = 0; i < L0.length; i += 4) { const x = (L0[i] + R0[i]) / 2, a2 = x * x; if (a2 > 1e-5) { sum += a2; n++; } pk = Math.max(pk, Math.abs(L0[i]), Math.abs(R0[i])); }
     const rms = Math.sqrt(sum / Math.max(1, n)), gain = Math.min(Math.pow(10, -14 / 20) / Math.max(rms, 1e-6) * .8, .89 / Math.max(pk, 1e-6));
-    card.set(80, "writing the file…");
-    const wav = toWav([L0, R0], SR, gain), name = `${PROJ}_sound_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.wav`;
+    return { ch: [L0, R0], SR, gain, LEN, missing };
+}
+async function exportSound() {
+  const card = dlCard("Sound mix"); card.set(5, "reading your voice…");
+  try {
+    const { ch, SR, gain, LEN, missing } = await mixSound((p, t) => card.set(p, t)); card.set(80, "writing the file…");
+    const wav = toWav(ch, SR, gain), name = `${PROJ}_sound_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.wav`;
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([wav], { type: "audio/wav" })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    card.done(true, `${name} downloaded · ${LEN.toFixed(1)} s, starts at the video's first frame`);
+    card.done(!missing.length, missing.length ? `downloaded, but without ${missing.join(", ")}: couldn't load it` : `${name} downloaded · ${LEN.toFixed(1)} s, starts at the video's first frame`);
   } catch (e) { card.done(false, e.message); console.error(e); }
 }
 function toWav(chs, sr, gain) {

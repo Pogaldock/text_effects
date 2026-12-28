@@ -1460,17 +1460,12 @@ async function render() {
   if (!(await save())) return;
   if (needsLayer() && !(await renderCaptionLayer())) return;
   // the filter on you is applied by the render itself (pipeline/compositor/himfx.py): nothing to prepare here
-  msg("Starting the render on GitHub…");
-  let sha = null; const r0 = await gh(`contents/reels/${PROJ}/render-request.json?ref=main`); if (r0.ok) sha = (await r0.json()).sha;
-  try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at: new Date().toISOString(), from: "reel studio", captions: needsLayer() ? `captions:${PROJ}/captions.mp4` : null }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
+  let sound = null; try { sound = await sendMix(); } catch (e) { console.error(e); msg("Couldn't put the sound together: " + e.message + ". Nothing was rendered"); return; }   // result.js
+  msg("Starting the render on GitHub…"); const at = new Date().toISOString();
+  let sha = null; const r0 = await gh(`contents/reels/${PROJ}/render-request.json?ref=main`, { cache: "no-store" }); if (r0.ok) sha = (await r0.json()).sha;
+  try { await putFile(`reels/${PROJ}/render-request.json`, JSON.stringify({ project: PROJ, at, from: "reel studio", captions: needsLayer() ? `captions:${PROJ}/captions.mp4` : null, ...(sound || {}) }, null, 1) + "\n", sha, "Reel Studio: render " + PROJ); }
   catch (e) { msg("Render request failed: " + e.message); return; }
-  msg("Render started: about 6 min on 8 GitHub machines. Claude can send it to you when it's done."); pollRuns(Date.now());
-}
-async function pollRuns(since) {
-  const r = await gh("actions/workflows/reel-cloud.yml/runs?per_page=1"); if (!r.ok) return;
-  const run = (await r.json()).workflow_runs?.[0]; if (!run || new Date(run.created_at) < since - 60000) { setTimeout(() => pollRuns(since), 15000); return; }
-  if (run.status !== "completed") { msg(`Rendering on GitHub (${run.status})… started ${new Date(run.created_at).toLocaleTimeString()}`); setTimeout(() => pollRuns(since), 20000); }
-  else msg(run.conclusion === "success" ? "Render done. Download it from the GitHub run, or ask Claude to send it." : "Render failed: tell Claude.");
+  followRender(Date.now());
 }
 
 // ---------------------------------------------------------------- keys + buttons
