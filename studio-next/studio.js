@@ -927,13 +927,13 @@ function designCaption() {   // the full Text Effects app over the studio, playi
   let start = fx.start || 0, freeze = fx.freeze || 0;
   const ov = document.createElement("div"); ov.id = "designov";
   ov.innerHTML = `<div class="dbar"><b>Design the caption effect</b><span>Playing your next ${words.length} captions with their real timing (from ${fmt(T)})</span>
-    <label style="margin-left:14px">start into effect <input type="range" id="dSt" min="0" max="3" step=".01" value="${start}" style="width:120px"> <i id="dStv">${start.toFixed(2)}</i> s</label>
+    <label style="margin-left:14px">start into effect <input type="range" id="dSt" min="0" max="3" step=".01" value="${start}" style="width:120px"> <i id="dStv">${start.toFixed(2)} s</i></label>
     <label style="margin-left:10px">freeze after <input type="range" id="dFr" min="0" max="2" step=".01" value="${freeze}" style="width:120px"> <i id="dFrv">${freeze ? freeze.toFixed(2) + " s" : "never"}</i></label>
-    <span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">Use for captions</button></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
+    <span class="sp"></span><button id="dCancel">Cancel</button><button id="dUse" class="big">${PHONE ? "Use" : "Use for captions"}</button></div><iframe src="../index.html#s=${encState(st)}"></iframe>`;
   document.body.appendChild(ov); const fr = ov.querySelector("iframe");
   const push = () => { try { fr.contentWindow.headless.capPlay({ words, start, freeze }); } catch (e) {} };
   const wait = () => { const w = fr.contentWindow; if (w && w.headless && w.headless.capPlay && w.FX && w.FX.list.length) push(); else setTimeout(wait, 150); }; fr.onload = wait;
-  $("dSt").oninput = e => { start = +e.target.value; $("dStv").textContent = start.toFixed(2); push(); };
+  $("dSt").oninput = e => { start = +e.target.value; $("dStv").textContent = start.toFixed(2) + " s"; push(); };
   $("dFr").oninput = e => { freeze = +e.target.value; $("dFrv").textContent = freeze ? freeze.toFixed(2) + " s" : "never"; push(); };
   $("dCancel").onclick = () => ov.remove();
   $("dUse").onclick = () => { try { const w = fr.contentWindow; w.headless.capPlay(null); const d = w.headless.state(); change(() => { ED.look.capfx = { ...d, start, freeze }; delete ED.look.capfx.preview; }, "Caption effect: " + d.effect); ov.remove(); loadRunner(); } catch (e) { msg("Couldn't read the design: " + e.message); } };
