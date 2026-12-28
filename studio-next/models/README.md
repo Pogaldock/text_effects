@@ -1,0 +1,6 @@
+# Models used by Reel Studio's smart tools (all run in the browser, nothing is uploaded)
+- yunet.onnx: face finder, OpenCV Zoo (MIT)
+- rvm.onnx: people cut out of video, Robust Video Matting, unmodified from https://github.com/PeterL1n/RobustVideoMatting (GPL-3.0)
+- sam_enc.onnx, sam_dec.onnx: click an object, SlimSAM-77 from huggingface.co/Xenova/slimsam-77-uniform (Apache-2.0)
+- beats.onnx: music beats, Beat This! small, https://github.com/CPJKU/beat_this (MIT)
+- loaded from huggingface.co on first use: onnx-community/ormbg-ONNX (Apache-2.0, stills background removal), opencv/inpainting_lama (LaMa, fills in what's removed)

@@ -29,7 +29,9 @@ window.look = {
   // for the final render: raw RGBA in and out (top row first), as base64
   raw(b64, name, t, w, h, o) { const s = atob(b64), px = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) px[i] = s.charCodeAt(i); this.run(px, name, t, w, h, o);
     const gl = E.gl, a = new Uint8Array(w * h * 4), row = w * 4, b = new Uint8Array(a.length); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a);
-    for (let y = 0; y < h; y++) b.set(a.subarray((h - 1 - y) * row, (h - y) * row), y * row); let q = ""; for (let i = 0; i < b.length; i += 32768) q += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return btoa(q); }
+    for (let y = 0; y < h; y++) b.set(a.subarray((h - 1 - y) * row, (h - y) * row), y * row); let q = ""; for (let i = 0; i < b.length; i += 32768) q += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return btoa(q); },
+  // the same through the render's own little web server: plain bytes, no text in between (twice as fast at full size)
+  async wire(name, t, w, h, o, n = 1) { const px = new Uint8Array(await (await fetch("/__frame", { cache: "no-store" })).arrayBuffer()); for (let i = 0; i < n; i++) this.run(px, name, t, w, h, o); const gl = E.gl, a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); await fetch("/__done", { method: "POST", body: a }); }
 };
 E = new Engine(cv); OPT.preload(E);
 const wait = () => { if (performance.now() > 1200) { look.ready = true; } else setTimeout(wait, 100); }; wait();   // the colour tables load on their own

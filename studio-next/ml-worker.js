@@ -1,0 +1,54 @@
+"use strict";
+// The models behind the smart tools, in a background thread so the editor never freezes. Everything runs on this computer: nothing is uploaded.
+// Uses the graphics card when the browser allows it. The first answer from the graphics card is compared with the processor's: if they disagree, the processor is used.
+const CDN = new URL("ort/", location.href).href;   // ONNX Runtime Web 1.31.1 (MIT), kept here so the tools never depend on another site
+importScripts(CDN + "ort.webgpu.min.js"); ort.env.wasm.wasmPaths = CDN; ort.env.logLevel = "error";
+const HF = "https://huggingface.co/", FILES = { face: "models/yunet.onnx", rvm: "models/rvm.onnx", samE: "models/sam_enc.onnx", samD: "models/sam_dec.onnx", beats: "models/beats.onnx", subject: HF + "onnx-community/ormbg-ONNX/resolve/main/onnx/model_quantized.onnx", fill: HF + "opencv/inpainting_lama/resolve/main/inpainting_lama_2025jan.onnx" };
+const GPU_OK = new Set(["rvm", "fill"]);   // the others are small whole-number models that only run on the processor
+const SES = {}, USED = {}, BYTES = {}; let CUR = 0;
+async function bytesOf(name) {   // downloads once, then stays in this browser
+  if (BYTES[name]) return BYTES[name]; const url = new URL(FILES[name], location.href).href, c = await caches.open("studio-models"); let r = await c.match(url);
+  if (!r) { let q = null; for (let k = 0; k < 4 && !(q && q.ok); k++) { if (k) await new Promise(r => setTimeout(r, 1500 * k)); q = await fetch(url).catch(() => null); } if (!q) throw new Error("no internet?"); if (!q.ok) throw new Error(`couldn't download the ${name} model (${q.status})`); const tot = +q.headers.get("content-length") || 0, rd = q.body.getReader(), P = []; let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; P.push(value); got += value.length; if (tot) postMessage({ id: CUR, dl: Math.min(1, got / tot), mb: tot / 1e6 }); } const b = new Blob(P); await c.put(url, new Response(b)); r = new Response(b); }
+  return BYTES[name] = new Uint8Array(await r.arrayBuffer());
+}
+const make = async (name, ep) => ort.InferenceSession.create(await bytesOf(name), { executionProviders: [ep], graphOptimizationLevel: "all" });
+let GPU = null; const hasGpu = async () => GPU ??= !!(self.navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null));
+async function session(name, probe) {
+  if (SES[name]) return SES[name];
+  if (GPU_OK.has(name) && await hasGpu()) try { const g = await make(name, "webgpu"), c = await make(name, "wasm"), [a, b] = [await probe(g), await probe(c)]; let d = 0, n = 0; for (let i = 0; i < a.length; i += 37) { d += Math.abs(a[i] - b[i]); n++; } const range = name === "fill" ? 255 : 1; if (n && d / n < .03 * range) { USED[name] = "graphics card"; c.release(); return SES[name] = g; } g.release(); USED[name] = "processor"; return SES[name] = c; } catch (e) { console.warn(name, "graphics card failed, using the processor:", e.message); }
+  USED[name] = "processor"; return SES[name] = await make(name, "wasm");
+}
+const T4 = (d, s) => new ort.Tensor("float32", d, s);
+function chw(px, w, h, mean, std, bgr) { const n = w * h, o = new Float32Array(n * 3); for (let c = 0; c < 3; c++) { const s = bgr ? 2 - c : c, m = mean[c], k = 1 / std[c]; for (let i = 0; i < n; i++) o[c * n + i] = (px[i * 4 + s] - m) * k; } return o; }
+const U8 = f => { const o = new Uint8Array(f.length); for (let i = 0; i < f.length; i++) o[i] = Math.max(0, Math.min(255, f[i] * 255 + .5)); return o; };
+let REC = null, EMB = null;
+const OPS = {
+  async face({ px }) {   // YuNet. px = 640x640. Gives [x, y, w, h, score] in 0..640
+    const s = await session("face"), r = await s.run({ input: T4(chw(px, 640, 640, [0, 0, 0], [1, 1, 1], true), [1, 3, 640, 640]) }), out = [];
+    for (const st of [8, 16, 32]) { const n = 640 / st, c = r["cls_" + st].data, o = r["obj_" + st].data, b = r["bbox_" + st].data; for (let i = 0; i < n * n; i++) { const p = Math.sqrt(Math.max(0, Math.min(1, c[i])) * Math.max(0, Math.min(1, o[i]))); if (p < .55) continue; const w = Math.exp(b[i * 4 + 2]) * st, h = Math.exp(b[i * 4 + 3]) * st; out.push([(i % n + b[i * 4]) * st - w / 2, (Math.floor(i / n) + b[i * 4 + 1]) * st - h / 2, w, h, p]); } }
+    out.sort((a, b) => b[4] - a[4]); const keep = []; for (const a of out) if (!keep.some(b => { const x = Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])), y = Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1])), i = x * y; return i / (a[2] * a[3] + b[2] * b[3] - i) > .3; })) keep.push(a); return keep;
+  },
+  async rvm({ px, w, h, ds, first }) {   // people, one video frame after the other. Gives the see-through map
+    const z = () => T4(new Float32Array(1), [1, 1, 1, 1]), src = T4(chw(px, w, h, [0, 0, 0], [255, 255, 255]), [1, 3, h, w]), D = T4(new Float32Array([ds]), [1]), feed = R => ({ src, r1i: R[0], r2i: R[1], r3i: R[2], r4i: R[3], downsample_ratio: D });
+    const s = await session("rvm", async q => (await q.run(feed([z(), z(), z(), z()]))).pha.data); if (first || !REC) { REC = [z(), z(), z(), z()]; for (let i = 0; i < 3; i++) { const r = await s.run(feed(REC)); REC = [r.r1o, r.r2o, r.r3o, r.r4o]; } }
+    const r = await s.run(feed(REC)); REC = [r.r1o, r.r2o, r.r3o, r.r4o]; return U8(r.pha.data);
+  },
+  async subject({ px }) { const s = await session("subject"); return U8((await s.run({ pixel_values: T4(chw(px, 1024, 1024, [0, 0, 0], [255, 255, 255]), [1, 3, 1024, 1024]) })).alphas.data); },
+  async samE({ px }) { const s = await session("samE"), r = await s.run({ pixel_values: T4(chw(px, 1024, 1024, [123.675, 116.28, 103.53], [58.395, 57.12, 57.375]), [1, 3, 1024, 1024]) }); EMB = r; await session("samD"); return true; },
+  async samD({ pts, prior }) {   // pts = [[x, y, 1 keep | 0 leave out]] in 0..1024. Gives a 256x256 map (0..255). prior = last map, to keep the same thing from frame to frame
+    const n = pts.length, s = await session("samD"), r = await s.run({ input_points: T4(new Float32Array(pts.flatMap(p => [p[0], p[1]])), [1, 1, n, 2]), input_labels: new ort.Tensor("int64", new BigInt64Array(pts.map(p => BigInt(p[2]))), [1, 1, n]), image_embeddings: EMB.image_embeddings, image_positional_embeddings: EMB.image_positional_embeddings }), m = r.pred_masks.data, N = 65536;
+    const all = [0, 1, 2].map(k => { let v = r.iou_scores.data[k], area = 0; for (let j = 0; j < N; j++) area += m[k * N + j] > 0; if (prior) { let i = 0, u = 0; for (let j = 0; j < N; j++) { const a = m[k * N + j] > 0, b = prior[j] > 127; i += a && b; u += a || b; } v += 2 * i / Math.max(1, u); } return { k, v, area }; }).sort((a, b) => a.area - b.area), out = all.map(q => { const o = new Uint8Array(N); for (let j = 0; j < N; j++) o[j] = 255 / (1 + Math.exp(-m[q.k * N + j])); return o; });   // small, medium, big
+    let best = 0; all.forEach((q, i) => { if (q.v > all[best].v) best = i; }); return { maps: out, best, scores: all.map(q => +q.v.toFixed(3)) }; },
+  async fill({ px, mask }) {   // LaMa, 512x512. mask 0..255, white = invent this part
+    const n = 262144, M = new Float32Array(n); for (let i = 0; i < n; i++) M[i] = mask[i] > 20 ? 1 : 0; const f = { image: T4(chw(px, 512, 512, [0, 0, 0], [255, 255, 255]), [1, 3, 512, 512]), mask: T4(M, [1, 1, 512, 512]) }, s = await session("fill", async q => (await q.run(f)).output.data), r = (await s.run(f)).output.data, o = new Uint8ClampedArray(n * 4); for (let i = 0; i < n; i++) { for (let c = 0; c < 3; c++) o[i * 4 + c] = r[c * n + i]; o[i * 4 + 3] = 255; } return o; },
+  async beats({ pcm }) {   // mono, 22,050 Hz. Beat This!: 128 mel bands, 50 looks a second, in overlapping 30 s pieces
+    const N = 1024, HOP = 441, F = 513, M = 128, frames = Math.floor(pcm.length / HOP) + 1, hann = Float32Array.from({ length: N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)), hz2m = f => f < 1000 ? f * 3 / 200 : 15 + Math.log(f / 1000) * 27 / Math.log(6.4), m2hz = m => m < 15 ? m * 200 / 3 : 1000 * Math.exp((m - 15) * Math.log(6.4) / 27);
+    const lo = hz2m(30), hi = hz2m(11000), P = Array.from({ length: M + 2 }, (_, i) => m2hz(lo + (hi - lo) * i / (M + 1))), FB = Array.from({ length: M }, (_, m) => { const a = []; for (let k = 0; k < F; k++) { const f = k * 11025 / (F - 1), v = Math.min((f - P[m]) / (P[m + 1] - P[m]), (P[m + 2] - f) / (P[m + 2] - P[m + 1])); if (v > 0) a.push([k, v]); } return a; });
+    const rev = new Uint16Array(N); for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < 10; b++) r |= (i >> b & 1) << 9 - b; rev[i] = r; } const cs = Float64Array.from({ length: N / 2 }, (_, i) => Math.cos(2 * Math.PI * i / N)), sn = Float64Array.from({ length: N / 2 }, (_, i) => -Math.sin(2 * Math.PI * i / N)), re = new Float64Array(N), im = new Float64Array(N), S = new Float32Array(frames * M), mag = new Float32Array(F), at = i => { const L = pcm.length; if (i < 0) i = -i; if (i >= L) i = 2 * L - 2 - i; return pcm[i] || 0; };
+    for (let f = 0; f < frames; f++) { for (let i = 0; i < N; i++) { re[rev[i]] = at(f * HOP - N / 2 + i) * hann[i]; im[rev[i]] = 0; } for (let L = 2; L <= N; L *= 2) for (let s = 0, h = L / 2, q = N / L; s < N; s += L) for (let k = 0; k < h; k++) { const c = cs[k * q], d = sn[k * q], a = s + k, b = a + h, x = re[b] * c - im[b] * d, y = re[b] * d + im[b] * c; re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y; } for (let k = 0; k < F; k++) mag[k] = Math.hypot(re[k], im[k]) / 32; for (let m = 0; m < M; m++) { let v = 0; for (const [k, w] of FB[m]) v += mag[k] * w; S[f * M + m] = Math.log1p(1000 * v); } }
+    const s = await session("beats"), C = 1500, B = 6, bt = new Float32Array(frames).fill(-1e3), db = new Float32Array(frames).fill(-1e3);
+    for (let a = -B; a < frames - B; a += C - 2 * B) { const x = new Float32Array(C * M); for (let i = 0; i < C; i++) { const f = a + i; if (f >= 0 && f < frames) x.set(S.subarray(f * M, f * M + M), i * M); } const r = await s.run({ spect: T4(x, [1, C, M]) }); for (let i = B; i < C - B; i++) if (a + i >= 0 && a + i < frames) { bt[a + i] = r.beat.data[i]; db[a + i] = r.downbeat.data[i]; } postMessage({ id: CUR, pc: Math.min(1, (a + C) / frames) }); }
+    const pk = v => { const o = []; for (let i = 0; i < frames; i++) { if (v[i] <= 0) continue; let m = true; for (let k = -3; k <= 3; k++) if (v[i + k] > v[i]) m = false; if (m && (!o.length || i - o.at(-1) > 1)) o.push(i); } return o.map(i => i / 50); }; const beat = pk(bt), down = pk(db).map(d => beat.reduce((a, b) => Math.abs(b - d) < Math.abs(a - d) ? b : a, beat[0] ?? d)); return { beat, down: [...new Set(down)] };
+  }
+};
+let Q = Promise.resolve(); onmessage = e => { Q = Q.then(async () => { const m = e.data; CUR = m.id; try { const out = await OPS[m.op](m); postMessage({ id: m.id, out, used: USED[{ samE: "samE" }[m.op] || m.op] }); } catch (er) { postMessage({ id: m.id, err: er.message || String(er) }); } }); };

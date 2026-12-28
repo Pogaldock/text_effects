@@ -103,6 +103,7 @@ async function tkVid(clip) {
 // so they move when you play AND when you scrub, timed like the render (from the start of their block).
 const ANIM = {};
 const URLS = {};   // images that live on the web (from your library or a search): name -> address; the render downloads them
+let CLEAN = 0;   // tools.js: 1 = the picture without elements, captions, credit and filter; 2 = without you either
 let URLHOOK = null;   // bring.js: files made in this session
 const imgURL = async name => { const l = URLHOOK && URLHOOK(name); if (l) return l; const u = await media("imgs/" + name); if (u) return u; const x = URLS[name] || ([...ED.bg, ...(ED.over || [])].find(b => b.src === name && b.url) || (ED.bin || []).find(b => b.name === name))?.url; return x || null; };
 function img(name) {
@@ -190,7 +191,7 @@ function himAt(t) {   // size/position of the cut-out at t, gliding from the pre
   return { scale: p.scale + (cur.scale - p.scale) * e, x: p.x + (cur.x - p.x) * e, y: (p.y || 0) + (cur.y - (p.y || 0)) * e };
 }
 function drawHim(scale, xc, lift = 0) {
-  HIM_BOX = null;
+  HIM_BOX = null; if (CLEAN & 2) return;
   if (vAlpha.readyState < 2 || vTake.readyState < 2) return;
   sctx.drawImage(vAlpha, 0, 0, 54, 96); const d = sctx.getImageData(0, 0, 54, 96).data;
   let x0 = 99, x1 = -1, y0 = 99, y1 = -1;
@@ -238,7 +239,7 @@ function himFx(src) {   // returns the filtered picture of you (or src untouched
   try { HW.headless.filterFrame(src, HFIN, T, W, H, false); return HE.cv; } catch (e) { console.warn("him filter", e); return src; }
 }
 let FI = 0;
-function finish(k) {   // preview of the subtle finish: colour speckle + vignette (halation only shows in the render)
+function finish(k) { if (CLEAN) return;   // preview of the subtle finish: colour speckle + vignette (halation only shows in the render)
   if (k <= 0) return;
   ctx.save(); ctx.globalCompositeOperation = "overlay"; ctx.globalAlpha = .16 * k; ctx.imageSmoothingEnabled = false;
   ctx.drawImage(NOISE[(FI++ >> 1) % 4], 0, 0, W, H); ctx.restore();
@@ -283,7 +284,7 @@ function drawCaptionFx(c, st) {
   RUN.headless.frame(age + (fx.start || 0));
   ctx.drawImage(RUN.E.cv, 0, (st.y - .5) * H, W, H);
 }
-function drawCaption() {
+function drawCaption() { if (CLEAN) return;
   const st = CS(), c = capAt(T); CAP_Y = H * st.y;
   if (!c) return;
   if (ED.look.capfx) { if (RUN) drawCaptionFx(c, st); return; } const age = T - c.s, left = c.e - T, txt = capText(c, st); let size = st.size * S;
@@ -309,7 +310,7 @@ const CRED = () => ({ pos: "top-left", size: 28, ...(ED.look.credit || {}) });
 const credUI = () => `<h3 style="margin-top:14px">Credits (all images)</h3><div class="row"><label>where</label><select id="credpos">${["top-left", "top-right", "bottom-left", "bottom-right"].map(o => `<option ${o === CRED().pos ? "selected" : ""}>${o}</option>`).join("")}</select></div>` +
   slider("credit size", CRED().size, 10, 60, 1, v => ED.look.credit = { ...CRED(), size: v });
 const wireCred = () => { if ($("credpos")) $("credpos").onchange = e => change(() => { ED.look.credit = { ...CRED(), pos: e.target.value }; }, "Credits: " + e.target.value); };
-function drawCredit(c) {   // same placement maths as reel.py credit()
+function drawCredit(c) { if (CLEAN) return;   // same placement maths as reel.py credit()
   if (!c) return; const k = CRED(), top = k.pos.startsWith("top"), left = k.pos.endsWith("left");
   ctx.save(); ctx.font = `${k.size * S}px Anton`; ctx.textAlign = left ? "left" : "right"; ctx.textBaseline = top ? "top" : "bottom"; ctx.fillStyle = "rgba(255,255,255,.53)";
   ctx.fillText(c, left ? 16 * S : W - 16 * S, top ? 16 * S : H - 16 * S); ctx.restore();
@@ -1079,7 +1080,7 @@ function dlCard(label) {   // a little progress card, bottom left
   let box = $("dl"); if (!box) { box = document.createElement("div"); box.id = "dl"; document.body.appendChild(box); }
   const c = document.createElement("div"); c.innerHTML = `<span style="float:right;cursor:pointer;color:var(--dim)" title="hide">×</span><b></b><div class="t" style="color:var(--dim)"></div><div class="pbar"><i style="width:3%"></i></div>`; c.querySelector("b").textContent = label; box.appendChild(c);
   c.firstChild.onclick = () => c.remove(); setTimeout(() => c.remove(), 15 * 60 * 1000);
-  return { set(pc, t) { c.querySelector("i").style.width = Math.max(3, pc) + "%"; c.querySelector(".t").textContent = t; },
+  return { gone: () => !c.isConnected, set(pc, t) { c.querySelector("i").style.width = Math.max(3, pc) + "%"; c.querySelector(".t").textContent = t; },
     done(ok, t) { c.className = ok ? "ok" : "bad"; this.set(100, t); setTimeout(() => c.remove(), ok ? 8000 : 20000); } };
 }
 function notify(title, body) {   // a message in the studio + a desktop notification (if allowed)

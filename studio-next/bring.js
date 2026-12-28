@@ -1,6 +1,7 @@
 "use strict";
 // BRING: getting things into the reel fast. The real wall inside the studio, pasted links and pictures, GIFs, files with
 // see-through backgrounds, and Text Effects designs as elements. Shares studio.js globals.
+const LOCALF = {};   // the same at full size
 const LOCAL = {};   // files made or dropped in this session: shown at once, while they upload behind
 const BIN = () => (ED.bin = ED.bin || []);   // things picked but not used yet: [{name, url, credit}], saved with the reel so Claude sees them too
 
@@ -10,7 +11,7 @@ const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q)), bytes = a
 function sized(src, w, h, max) { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(src, 0, 0, c.width, c.height); return c; }
 let UPQ = Promise.resolve();   // one upload at a time: two commits at once on the same branch would lose one
 function saveFile(name, full, prev, thumb, credit) {
-  LOCAL[name] = URL.createObjectURL(new Blob([prev || full], { type: /mp4$/.test(name) ? "video/mp4" : "" })); if (thumb) THUMB[name] = URL.createObjectURL(new Blob([thumb]));
+  LOCALF[name] = new Blob([full]); LOCAL[name] = URL.createObjectURL(new Blob([prev || full], { type: /mp4$/.test(name) ? "video/mp4" : "" })); if (thumb) THUMB[name] = URL.createObjectURL(new Blob([thumb]));
   (ED.clips = ED.clips || {})[name] = { ...(ED.clips[name] || {}), credit: credit || "SYMBIOZE", new: true };
   if (BASE) return Promise.resolve();
   const d = ED.media.dir, card = dlCard("Saving " + name.slice(0, 32)); card.set(20, "uploading… you can keep working");
@@ -19,15 +20,15 @@ function saveFile(name, full, prev, thumb, credit) {
     catch (e) { card.done(false, "not saved: " + e.message + ". Keep this tab open and try again"); throw e; } });
 }
 // a see-through clip: draw(i) gives a canvas (with alpha) for frame i. Colour (times alpha) on the left half, alpha on the right. Two sizes in one pass.
-async function makeCut(n, fps, w, h, draw, say) {
+async function makeCut(n, fps, w, h, draw, say, solid) {   // solid = an ordinary clip, nothing see-through
   const outs = [];
-  for (const max of [1, .5]) { const W2 = evenN(w * max), H2 = evenN(h * max), pk = document.createElement("canvas"); pk.width = W2 * 2; pk.height = H2; const g = pk.getContext("2d", { alpha: false }), tmp = document.createElement("canvas"); tmp.width = W2; tmp.height = H2; const tg = tmp.getContext("2d");
-    let codec = null; for (const c of ["avc1.42003e", "avc1.640033", "avc1.4d0033", "avc1.640028", "avc1.42001f"]) if ((await VideoEncoder.isConfigSupported({ codec: c, width: W2 * 2, height: H2, bitrate: 6e6, framerate: fps })).supported) { codec = c; break; } if (!codec) throw new Error("this browser can't make video that size");
-    const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: W2 * 2, height: H2 }, fastStart: "in-memory" }); let err = null; const enc = new VideoEncoder({ output: (a, b) => mux.addVideoChunk(a, b), error: e => err = e }); enc.configure({ codec, width: W2 * 2, height: H2, bitrate: Math.round(W2 * H2 * 2 * fps * (max === 1 ? .16 : .12)), framerate: fps });
+  for (const max of [1, .5]) { const W2 = evenN(w * max), H2 = evenN(h * max), pk = document.createElement("canvas"); pk.width = solid ? W2 : W2 * 2; pk.height = H2; const g = pk.getContext("2d", { alpha: false }), tmp = document.createElement("canvas"); tmp.width = W2; tmp.height = H2; const tg = tmp.getContext("2d");
+    let codec = null; for (const c of ["avc1.42003e", "avc1.640033", "avc1.4d0033", "avc1.640028", "avc1.42001f"]) if ((await VideoEncoder.isConfigSupported({ codec: c, width: pk.width, height: H2, bitrate: 6e6, framerate: fps })).supported) { codec = c; break; } if (!codec) throw new Error("this browser can't make video that size");
+    const mux = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: "avc", width: pk.width, height: H2 }, fastStart: "in-memory" }); let err = null; const enc = new VideoEncoder({ output: (a, b) => mux.addVideoChunk(a, b), error: e => err = e }); enc.configure({ codec, width: pk.width, height: H2, bitrate: Math.round(W2 * H2 * 2 * fps * (max === 1 ? .16 : .12)), framerate: fps });
     outs.push({ W2, H2, pk, g, tmp, tg, mux, enc, err: () => err }); }
   let first = null;
   for (let i = 0; i < n; i++) { const c = await draw(i); if (!first) first = sized(c, c.width, c.height, 160);
-    for (const o of outs) { const { g, tg, tmp, W2, H2 } = o; g.fillStyle = "#000"; g.fillRect(0, 0, W2 * 2, H2); g.drawImage(c, 0, 0, W2, H2); tg.globalCompositeOperation = "copy"; tg.drawImage(c, 0, 0, W2, H2); tg.globalCompositeOperation = "source-in"; tg.fillStyle = "#fff"; tg.fillRect(0, 0, W2, H2); g.drawImage(tmp, W2, 0);
+    for (const o of outs) { const { g, tg, tmp, W2, H2 } = o; g.fillStyle = "#000"; g.fillRect(0, 0, W2 * 2, H2); g.drawImage(c, 0, 0, W2, H2); if (!solid) { tg.globalCompositeOperation = "copy"; tg.drawImage(c, 0, 0, W2, H2); tg.globalCompositeOperation = "source-in"; tg.fillStyle = "#fff"; tg.fillRect(0, 0, W2, H2); g.drawImage(tmp, W2, 0); }
       const f = new VideoFrame(o.pk, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); o.enc.encode(f, { keyFrame: i % 15 === 0 }); f.close(); if (o.err()) throw o.err(); while (o.enc.encodeQueueSize > 6) await tick(); }
     if (i % 5 === 0) { say && say(i / n); await new Promise(r => setTimeout(r)); } }
   for (const o of outs) { await o.enc.flush(); o.mux.finalize(); }
