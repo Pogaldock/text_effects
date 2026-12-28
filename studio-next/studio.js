@@ -195,13 +195,13 @@ function drawImageItem(it) {
   ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H);
   if (!f) return; const im = f.d, iw = f.w, ih = f.h;
   const mode = it.crop ?? [.5, .5];
-  const BR = .74 * (it.bright || 1); ctx.save(); ctx.filter = `brightness(${BR}) saturate(.8)`;
+  const TN = ED.look.tone ?? 1, SAT = 1 - .2 * TN, BR = (1 - .26 * TN) * (it.bright || 1); ctx.save(); ctx.filter = `brightness(${BR}) saturate(${SAT})`;
   if (mode === "tile") {
     const th = ih * W / iw, n = Math.ceil(H / th); let y = -Math.floor((th * n - H) / 2);
     while (y < H) { ctx.drawImage(im, 0, y, W, th); y += th; }
   } else if (mode === "fit") {
-    const [sw, sh] = cover(iw, ih); ctx.filter = `blur(${15 * QK}px) brightness(${.41 * (it.bright || 1)}) saturate(.8)`; ctx.drawImage(im, (W - sw) / 2, (H - sh) / 2, sw, sh);
-    ctx.filter = `brightness(${BR}) saturate(.8)`; const h2 = ih * W / iw, y0 = Math.max(0, H * .3 - h2 / 2 + 100 * S); ctx.drawImage(im, 0, y0, W, h2);
+    const [sw, sh] = cover(iw, ih); ctx.filter = `blur(${15 * QK}px) brightness(${.55 * BR}) saturate(${SAT})`; ctx.drawImage(im, (W - sw) / 2, (H - sh) / 2, sw, sh);
+    ctx.filter = `brightness(${BR}) saturate(${SAT})`; const h2 = ih * W / iw, y0 = Math.max(0, H * .3 - h2 / 2 + 100 * S); ctx.drawImage(im, 0, y0, W, h2);
   } else if (mode === "rot90") {
     const [sw, sh] = cover(ih, iw); ctx.translate(W / 2, H / 2); ctx.rotate(-Math.PI / 2); ctx.drawImage(im, -sh / 2, -sw / 2, sh, sw);
   } else {
@@ -249,7 +249,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 function picLevel(it) {   // average brightness (0..1) of what the block shows, after the usual grade
   const f = imgFrame(it.src, bgClock(it, it.s)); if (!f) return null;
   const c = document.createElement("canvas"); c.width = 27; c.height = 48; const g = c.getContext("2d", { willReadFrequently: true });
-  try { g.drawImage(f.d, 0, 0, 27, 48); const d = g.getImageData(0, 0, 27, 48).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]; return m / (d.length / 4) / 255 * .74 * (it.bright || 1); } catch (e) { return null; }
+  try { g.drawImage(f.d, 0, 0, 27, 48); const d = g.getImageData(0, 0, 27, 48).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]; return m / (d.length / 4) / 255 * (1 - .26 * (ED.look.tone ?? 1)) * (it.bright || 1); } catch (e) { return null; }
 }
 function brightnessCheck() {
   const items = ED.bg.map((b, i) => ({ b, i })).filter(({ b }) => !["camera", "black"].includes(b.src) && ED.keep.some(([a, e]) => Math.min(e, b.e) - Math.max(a, b.s) > .1));
@@ -807,6 +807,7 @@ function renderInsp() {
   if (!it) {
     box.innerHTML = capStyleUI() + youUI(null) + credUI() + `<h3 style="margin-top:16px">Finish</h3>` +
       slider("finish", ED.look.filter, 0, 1.5, .05, v => ED.look.filter = v) + slider("finish on takeovers", ED.look.takeover_filter, 0, 1.5, .05, v => ED.look.takeover_filter = v) +
+      slider("tone pictures down for captions (0 = full colour)", ED.look.tone ?? 1, 0, 1, .05, v => ED.look.tone = v) +
       `<h3 style="margin-top:16px">Brightness</h3><div class="row"><button id="brCheck">Check picture brightness</button></div><div id="brList"></div>` +
       `<div class="note">Click any block on the timeline to change it. Everything slides freely; edges stick to a word only when you're right next to one (hold Alt to stop that).</div>`;
     wireCapStyle(); wireCred(); wireYou(); $("brCheck").onclick = brightnessCheck; return;
