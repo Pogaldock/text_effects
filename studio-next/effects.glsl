@@ -401,15 +401,6 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
   return vec4(mix(a.rgb, col, al), max(a.a, al)); }
 
 //@ y2k_stars | Y2K stars | fx | Collage | y2k.png
-//@v y2k_orbits | Y2K orbits | set=2
-//@v y2k_bursts | Y2K bursts | set=3
-//@v y2k_sigils | Y2K sigils | set=4
-//@v y2k_hearts | Y2K hearts | set=5
-//@v y2k_whoops | Y2K whoops | set=6
-//@v y2k_wings | Y2K wings | set=7
-//@v y2k_thorns | Y2K thorns | set=8
-//@v y2k_mix | Y2K mix of everything | set=9
-//@p set | Shapes: 1 stars, 2 orbits, 3 bursts, 4 sigils, 5 hearts, 6 whoops, 7 wings, 8 thorns, 9 all | 1 | 9 | 1
 //@p many | How many | 0 | 1 | .75
 //@p size | Size | .4 | 1.5 | 1
 //@p front | How many sit in front (always whole) | 0 | 1 | .3
@@ -423,7 +414,7 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
 //@p snap | Movement: 0 smooth, 1 four views like a real 3D camera, 2 straight flip (same as the wiggle) | 0 | 2 | 1
 //@p place | Shuffle where they sit | 0 | 20 | 0
 float touch(vec2 q, float r) { float v = M(q).y, e = r + clear; for (int k = 0; k < 12; k++) { float a = float(k) * .5236, z = k % 2 == 0 ? e : e * .62; v += step(.12, M(q + vec2(cos(a) / asp, sin(a)) * z).y); } return v / 13.; }   // how much of the subject is inside this circle
-vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(max(2., floor(asp * 5.4 + .5)), 5.), g = floor(uv * G); float s = floor(t * rate + 1e-3), sd = floor(place) * 131., al = 0., gl = 0., pick = floor(set + .5), cell = min(asp / G.x, 1. / G.y) * .5;
+vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(max(2., floor(asp * 5.4 + .5)), 5.), g = floor(uv * G); float s = floor(t * rate + 1e-3), sd = floor(place) * 131., al = 0., gl = 0., pick = floor(1. + .5), cell = min(asp / G.x, 1. / G.y) * .5;
   float ff = fract(t * speed + 1e-3), mv = snap < .5 ? sin(6.28319 * floor(t * 12. + 1e-3) / 12. * speed) : snap < 1.5 ? 1. - abs(floor(ff * 6.) - 3.) * 2. / 3. : (ff < .5 ? -1. : 1.); vec2 w = vec2(mv * swing * .055, 0.);
   vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = g + vec2(i, j); if (c.x < 0. || c.y < 0. || c.x >= G.x || c.y >= G.y) continue; float id = c.x + 1. + c.y * 11. + sd; if (h1(vec2(id, 5.)) > many) continue; vec2 far2 = max(abs((uv - (c + .5) / G) * S) - .5 / G * S, 0.); if (max(far2.x, far2.y) > cell * .95 + .02) continue; bool fr = h1(vec2(id, 33.)) < front;
@@ -435,7 +426,7 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(max(2., flo
   vec3 bg = ink > .5 && ink < 1.5 ? a.rgb * (1. - gl * glow * .7) : 1. - (1. - a.rgb) * (1. - base * gl * glow); return vec4(mix(bg, base, al), max(a.a, max(al, gl * glow * .5))); }
 
 //@ shape | Colour, glow, movement | sh | Collage | y2k.png
-//@p n | Which shape | 0 | 31 | 0
+//@p n | Which star | 0 | 3 | 0
 //@p glow | Glow | 0 | 1 | .55
 //@p ink | Colour: 0 white, 1 black, 2 the colour below | 0 | 2 | 0
 //@p hue | The colour | 0 | 360 | 85
