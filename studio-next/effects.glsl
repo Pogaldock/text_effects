@@ -599,3 +599,26 @@ vec4 run(vec2 uv) { vec4 c = A(uv); vec2 q = (uv - vec2(x, y)) / vec2(w, h) * 2.
   else if (m == 2) { float f = floor(t * 25.), n = floor(h1(vec2(f, 3.)) * 24.); vec2 cell = vec2(mod(n, 6.), floor(n / 6.)), s = clamp(fract(q * .5 * vec2(1., h / w / asp * .5625) + .5 + vec2(h1(vec2(f, 5.)), h1(vec2(f, 7.)))), .01, .99); o = B((cell + s) / vec2(6., 4.)).rgb; k = min(1., k * 1.15); }
   else if (m == 4) o = vec3(1);
   return vec4(mix(c.rgb, o, k), c.a); }
+
+//@ intape | Sits in the footage | in | Live
+//@p amount | Strength | 0 | 1 | 1
+//@p soft | Softness | 0 | 1 | .5
+//@p br | - | 0 | 1 | .05
+//@p bg | - | 0 | 1 | .05
+//@p bb | - | 0 | 1 | .05
+//@p wr | - | 0 | 1 | .9
+//@p wg | - | 0 | 1 | .9
+//@p wb | - | 0 | 1 | .9
+//@p sat | - | 0 | 1 | 1
+//@p cx | - | 0 | 1 | .5
+//@p cy | - | 0 | 1 | .2
+// A = the shot so far, B = the drawing on its own. The drawing gets this shot's black and white, composite video's sideways smear and hard edges,
+// noise copied from a calm patch of the same picture (cx, cy), and a real burst of static passes in FRONT of it. live.js / elements.py measure the rest.
+vec2 cc(vec3 c) { return vec2(c.r - lum(c), c.b - lum(c)); }
+vec4 run(vec2 uv) { vec2 px = vec2(1. / asp, 1.) / 480. * max(soft * 2., .12); vec3 lo = vec3(br, bg, bb), hi = vec3(wr, wg, wb), a0 = A(uv).rgb; float al = 0., Yn = 0., Yw = 0., n1 = 0., n2 = 0., n3 = 0.; vec2 C = vec2(0);
+  for (int i = -8; i <= 8; i++) { float x = float(i); vec2 u = uv + vec2(x * px.x, 0.); vec4 b = B(u); vec3 c = mix(A(u).rgb, lo + b.rgb * (hi - lo), b.a); float g1 = exp(-x * x * 1.3), g2 = exp(-x * x * .125), g3 = exp(-(x + 1.) * (x + 1.) * .049), y = lum(c); Yn += y * g1; n1 += g1; Yw += y * g2; al += b.a * g2; n2 += g2; C += cc(c) * g3; n3 += g3; }
+  al /= n2; if (al < .004) return vec4(a0, 1.); Yn /= n1; Yw /= n2; C = C / n3 * sat; float Y = Yn + .75 * (Yn - Yw); vec3 o = vec3(Y + C.x, 0., Y + C.y); o.g = (Y - .2126 * o.r - .0722 * o.b) / .7152;
+  vec2 ps = vec2(.07 / asp, .07) * .8, q = vec2(cx, cy) + (abs(fract(uv / ps / 2.) * 2. - 1.) - .5) * ps, e = vec2(1. / asp, 1.) / 480.; o += (A(q).rgb - .25 * (A(q + vec2(2. * e.x, 0.)).rgb + A(q - vec2(2. * e.x, 0.)).rgb + A(q + vec2(0., 2. * e.y)).rgb + A(q - vec2(0., 2. * e.y)).rgb)) * 1.1;
+  float row = 0.; for (int i = 0; i < 24; i++) { vec2 u = vec2((float(i) + .5) / 24., uv.y); row += min(length(cc(A(u).rgb) - cc(A(u + vec2(3. * e.x, 0.)).rgb)), .25); } row /= 24.;
+  float here = 0.; for (int i = -2; i <= 2; i++) here += length(cc(A(uv + vec2(float(i) * 2. * e.x, 0.)).rgb) - cc(A(uv + vec2(float(i) * 2. * e.x + 3. * e.x, 0.)).rgb)) / 5.;
+  float hot = smoothstep(.045, .085, row) * clamp(here / .07, 0., 1.), m = clamp(al * 1.5, 0., 1.); vec4 b0 = B(uv); vec3 plain = mix(a0, b0.rgb, b0.a); return vec4(mix(plain, mix(mix(a0, o, m), a0, hot), amount), 1.); }

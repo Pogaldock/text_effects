@@ -9,6 +9,7 @@
 //   rot   degrees        op  0..1                  crop  [left, top, right, bottom] cut off, 0..1 of the source
 //   flip  mirrored       under  true = behind you  blend normal | screen | multiply | overlay | add
 //   in    seconds into the clip    rate / ramp     speed (motion.js)      k   keyframes (motion.js)      step  hand-made steps a second
+//   fit, alive, behind   lives in real footage (live.js)
 //   fx    [{ id, v: { slider: value } }]  effects.glsl; slider n of effect i can be keyed as k["fx<i>.<slider>"]
 // Backgrounds can also carry: fx, rate/ramp, tr = { id, d, v } (transition into this picture, centred on the cut)
 
@@ -54,8 +55,8 @@ function drawEl(it) {
   if (st.length) { const w = Math.max(2, Math.min(EXP ? 2160 : 1080, Math.round(b.w * (EXP ? 2 : 1)))), h = Math.max(2, Math.min(EXP ? 3840 : 1920, Math.round(w / f.ar))); if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; } ovx.clearRect(0, 0, w, h); ovx.drawImage(f.d, sx, sy, sw, sh, 0, 0, w, h);
     try { src = runChain(st, ov, null, w, h, st.some(q => needsMap(q.f)) ? mapEl(it, w, h) : null); } catch (e) { src = ov; fxTaint(it); } sx = sy = 0; sw = w; sh = h; }
   if (it.ani) { const a = aniAt(it, elT(it), elLen(it)); b.x += a.x * W; b.y += a.y * H; b.w *= a.s; b.h *= a.s; b.r += a.r * Math.PI / 180; b.op *= a.o; if (b.op <= 0 || b.w < 1) return; }
-  ctx.save(); ctx.globalAlpha = Math.min(1, b.op); ctx.globalCompositeOperation = BLEND[it.blend] || "source-over"; const sway = it.sway ?? (it.src === "@shape" ? 1 : 0); const gm = sway && glue(it), [rx, ry] = gm ? unglue(gm, b.x, b.y) : [b.x, b.y]; ctx.translate(b.x + (sway ? swayAt(rx / W, ry / H) * W * sway * (gm ? gm.s : 1) : 0), b.y); ctx.rotate(b.r); if (it.flip) ctx.scale(-1, 1);
-  ctx.imageSmoothingQuality = "high"; ctx.drawImage(src, sx, sy, sw, sh, -b.w / 2, -b.h / 2, b.w, b.h); ctx.restore();
+  const live = it.fit || it.behind?.length, g = live ? liveBegin() : ctx, al = aliveAt(it, elT(it), b.h); g.save(); g.globalAlpha = Math.min(1, b.op); g.globalCompositeOperation = live ? "source-over" : BLEND[it.blend] || "source-over"; const sway = it.sway ?? (it.src === "@shape" ? 1 : 0); const gm = sway && glue(it), [rx, ry] = gm ? unglue(gm, b.x, b.y) : [b.x, b.y]; g.translate(b.x + (sway ? swayAt(rx / W, ry / H) * W * sway * (gm ? gm.s : 1) : 0), b.y); g.rotate(b.r); if (al) { g.translate(0, b.h / 2 - al.hop); g.rotate(al.r); g.translate(0, -b.h / 2); } if (it.flip) g.scale(-1, 1);
+  g.imageSmoothingQuality = "high"; g.drawImage(src, sx, sy, sw, sh, -b.w / 2, -b.h / 2, b.w, b.h); g.restore(); if (live) liveEnd(it, b);
 }
 let TAINTED = false; function fxTaint(it) { if (TAINTED) return; TAINTED = true; msg("A web picture here can't show effects in the preview (its site blocks it). The render still applies them."); }
 const elsNow = () => OVER().filter(it => it.s <= T && T < it.e).sort((a, b) => (a.row || 0) - (b.row || 0));
