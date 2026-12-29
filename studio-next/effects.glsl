@@ -400,41 +400,51 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
     vec3 p0 = pen(floor(mod(c.x + c.y * 2. + floor(h1(vec2(id, 6.)) * 2.), 6.))); vec3 ho = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .04; col = ink < .5 ? p0 : ink < 1.5 ? vec3(.985, .98, .96) : ink < 2.5 ? vec3(.03) : ho; al = o; }
   return vec4(mix(a.rgb, col, al), max(a.a, al)); }
 
-//@ marks | Skulls and eyes, photocopy | fx | Collage | @marks.png
-//@v marks_pen | Skulls and eyes, pen lines | look=2
-//@v marks_star | Y2K stars | look=3
-//@v marks_mix | Y2K stars with eyes and skulls | look=4
-//@p look | Look: 1 photocopy, 2 pen lines, 3 Y2K stars, 4 stars with eyes and skulls | 1 | 4 | 1
-//@p many | How many | 0 | 1 | .6
-//@p size | Size | .4 | 1.6 | 1
-//@p eyes | Skulls or eyes: 0 only skulls, 1 only eyes | 0 | 1 | .5
-//@p front | How many may sit in front of the subject | 0 | 1 | 0
+//@ y2k_stars | Y2K stars | fx | Collage | y2k.png
+//@v y2k_orbits | Y2K orbits | set=2
+//@v y2k_bursts | Y2K bursts | set=3
+//@v y2k_sigils | Y2K sigils | set=4
+//@v y2k_hearts | Y2K hearts | set=5
+//@v y2k_whoops | Y2K whoops | set=6
+//@v y2k_wings | Y2K wings | set=7
+//@v y2k_thorns | Y2K thorns | set=8
+//@v y2k_mix | Y2K mix of everything | set=9
+//@p set | Shapes: 1 stars, 2 orbits, 3 bursts, 4 sigils, 5 hearts, 6 whoops, 7 wings, 8 thorns, 9 all | 1 | 9 | 1
+//@p many | How many | 0 | 1 | .75
+//@p size | Size | .4 | 1.5 | 1
+//@p front | How many sit in front (always whole) | 0 | 1 | .3
+//@p clear | Space kept around the subject | 0 | .1 | .03
 //@p glow | Glow | 0 | 1 | .55
 //@p ink | Colour: 0 white, 1 black, 2 the colour below | 0 | 2 | 0
 //@p hue | The colour | 0 | 360 | 85
-//@p rate | New copy, times per second | 0 | 24 | 10
+//@p rate | Redrawn, times per second | 0 | 24 | 10
 //@p swing | Swings along with the 3D wiggle | 0 | 1 | .4
 //@p speed | Swings per second (same as the wiggle) | .1 | 4 | 1.8
 //@p snap | Movement: 0 smooth, 1 four views like a real 3D camera, 2 straight flip (same as the wiggle) | 0 | 2 | 1
 //@p place | Shuffle where they sit | 0 | 20 | 0
-float bld(vec2 v, float an, float len, float w) { float x = v.x * cos(an) + v.y * sin(an), y = abs(-v.x * sin(an) + v.y * cos(an)), k = clamp(abs(x) / len, 0., 1.); return abs(x) < len ? w * pow(1. - k, 2.6) + .014 * (1. - k) - y : -max(y, abs(x) - len); }
-vec2 star(vec2 v, float kind, float k) { float r = h1(vec2(k, 1.)) - .5, q = h1(vec2(k, 2.)) - .5, u = h1(vec2(k, 3.)) - .5, d, g = -1.;   // long thin points, a little different on every copy. Gives (inside > 0, ring)
-  if (kind < .5) d = max(bld(v, 1.5708, .97 + r * .1, .27), bld(v, 0., .72 + q * .1, .27)); else if (kind < 1.5) { d = max(max(bld(v, 1.5708, .97 + r * .1, .15), bld(v, 0., .92 + q * .1, .15)), max(bld(v, .7854, .48 + u * .08, .11), bld(v, -.7854, .48 - u * .08, .11))); vec2 e = vec2(v.x * .9 + v.y * .45, v.y * .9 - v.x * .45) / vec2(.80, .27); g = .05 - abs(length(e) - 1.); }
-  else d = max(bld(v, 1.5708, .97 + r * .1, .22), max(bld(v, .5236, .80 + q * .1, .18), bld(v, -.5236, .80 + u * .1, .18))); return vec2(d, g * .24); }
-vec3 tile(vec2 v, float id) { vec2 u = v * .5 + .5; if (u.x < .004 || u.y < .004 || u.x > .996 || u.y > .996) return vec3(.5, 0., 0.); return texture(tb, (vec2(mod(id, 4.), floor(id / 4.)) + u) / vec2(4., 2.)).rgb; }
-vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g = floor(uv * G); float s = floor(t * rate + 1e-3), lk = floor(look + .5), al = 0., gl = 0., sd = floor(place) * 17.; vec3 col = vec3(0); if (textureSize(tb, 0).x < 1500) lk = 3.; float sub = hasm > .5 ? M(uv).y : 0.;
-  float ff = fract(t * speed + 1e-3), mv = snap < .5 ? sin(6.28319 * floor(t * 12. + 1e-3) / 12. * speed) : snap < 1.5 ? 1. - abs(floor(ff * 6.) - 3.) * 2. / 3. : (ff < .5 ? -1. : 1.); vec2 w = vec2(mv * swing * .055, 0.); vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc;
-  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 c = g + vec2(i, j); float id = c.x + 2. + (c.y + 2.) * 9. + sd; if (h1(vec2(id, 5.)) > many * .8) continue; float r0 = h1(vec2(id, 3.)), k = id * 31. + s, r1 = h1(vec2(id, 21.));
-    vec2 q = (c + .5 + vec2(mod(c.y, 2.) * .36 - .18, 0.) + (vec2(h1(vec2(id, 11.)), h1(vec2(id, 12.))) - .5) * .42) / G; bool fr = h1(vec2(id, 33.)) < front; q += w * (fr ? .35 : -.62 - .3 * r1) + (vec2(h1(vec2(k, 7.)), h1(vec2(k, 8.))) - .5) * .004 / S;
-    float R = (.042 + .062 * r0 * r0) * size * (1. + .07 * sin(s * 1.5708 + id * 2.)) * (lk > 2.5 ? 1.42 : 1.), an = (h1(vec2(id, 14.)) - .5) * (lk > 2.5 ? .45 : .9) + .07 * mv; vec2 v = rot((uv - q) * S / R, an); if (dot(v, v) > 6.) continue; float px = 1. / (R * res.y), kd = floor(h1(vec2(id, 15.)) * 2.99), ti = (h1(vec2(id, 16.)) < eyes ? 4. : 0.) + mod(c.x + c.y * 2. + sd + 9., 3.), o = 0., gg = 0.; vec3 cc = base;
-    float hide = fr ? 1. : 1. - smoothstep(.06, .4, sub);
-    if (lk > 2.5) { vec2 z = star(v, kd, k); o = max(smoothstep(-px, px, z.x), smoothstep(-px, px, z.y)); gg = (.62 * exp(-max(-z.x, 0.) * 9.) + .28 * exp(-length(v) * 1.7)) * smoothstep(2.4, 1.2, length(v)); }
-    if (lk < 2.5 || lk > 3.5) { float sc = lk > 3.5 ? 1.75 : 1.; vec2 n = (vec2(ns(v * 3.1 + k * 7.), ns(v * 3.1 + k * 7. + 40.)) - .5) * .035, u = v * sc + n; vec3 T = tile(u, ti); float gr = (h1(floor(v * R * res.y * .55) + k) - .5) * .10, cov = smoothstep(.35, .65, T.g);
-      if (lk > 1.5 && lk < 2.5) { float ln = smoothstep(.50, .70, T.b + gr + (ns(v * 9. + k) - .5) * .16); cc = mix(ink > .5 && ink < 1.5 ? vec3(.97, .95, .92) : vec3(.015), base, ln); o = max(cov * .72, ln); o = max(o, 0.); }
-      else { float th = .47 + (h1(vec2(k, 9.)) - .5) * .09, b = smoothstep(th - .05, th + .05, T.r + gr + (ns(v * 7. + k) - .5) * .10); vec3 pc = mix(ink > .5 && ink < 1.5 ? vec3(.97, .95, .92) : vec3(.015), base, b); cc = mix(base, pc, cov); o = max(o, cov); }
-      if (lk < 2.5) { float m = 0.; for (int e = 0; e < 8; e++) { float f = float(e) * .7854; m += tile(u + vec2(cos(f), sin(f)) * .13, ti).g + .6 * tile(u + vec2(cos(f + .4), sin(f + .4)) * .3, ti).g; } gg = m / 12.8 * .55 * smoothstep(1.7, .7, length(v)); } }
-    o *= hide; gg *= hide; gl = max(gl, gg * (1. - o)); if (o > al || o > .5) { col = mix(col, cc, al > .001 ? max(o, 1. - al) : 1.); al = max(al, o); } }
-  vec3 bg = ink > .5 && ink < 1.5 ? a.rgb * (1. - gl * glow * .7) : 1. - (1. - a.rgb) * (1. - base * gl * glow); return vec4(mix(bg, col, al), max(a.a, max(al, gl * glow * .5))); }
+float touch(vec2 q, float r) { float v = M(q).y, e = r + clear; for (int k = 0; k < 12; k++) { float a = float(k) * .5236, z = k % 2 == 0 ? e : e * .62; v += step(.12, M(q + vec2(cos(a) / asp, sin(a)) * z).y); } return v / 13.; }   // how much of the subject is inside this circle
+vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(max(2., floor(asp * 5.4 + .5)), 5.), g = floor(uv * G); float s = floor(t * rate + 1e-3), sd = floor(place) * 131., al = 0., gl = 0., pick = floor(set + .5), cell = min(asp / G.x, 1. / G.y) * .5;
+  float ff = fract(t * speed + 1e-3), mv = snap < .5 ? sin(6.28319 * floor(t * 12. + 1e-3) / 12. * speed) : snap < 1.5 ? 1. - abs(floor(ff * 6.) - 3.) * 2. / 3. : (ff < .5 ? -1. : 1.); vec2 w = vec2(mv * swing * .055, 0.);
+  vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = g + vec2(i, j); if (c.x < 0. || c.y < 0. || c.x >= G.x || c.y >= G.y) continue; float id = c.x + 1. + c.y * 11. + sd; if (h1(vec2(id, 5.)) > many) continue; vec2 far2 = max(abs((uv - (c + .5) / G) * S) - .5 / G * S, 0.); if (max(far2.x, far2.y) > cell * .95 + .02) continue; bool fr = h1(vec2(id, 33.)) < front;
+    vec2 q; float R = 0.; int tries = hasm > .5 && hasm < 1.5 ? 5 : 1;   // a few places and sizes in each square: the first where it is whole wins, or the square stays empty
+    for (int n = 0; n < tries; n++) { float f = float(n), r = cell * mix(.62, 1.02, h1(vec2(id, 3.))) * size * (1. - f * .12); vec2 o = (vec2(h1(vec2(id, 11. + f)), h1(vec2(id, 71. + f))) - .5) * 2. * max(vec2(.5) / G * S - r * .8, 0.) / S; q = (c + .5) / G + o; if (hasm < .5) { R = r; break; } float v = touch(q, r * .92); if (hasm > 1.5) { R = fr ? r : r * (1. - smoothstep(0., .3, v)); break; } if (v < .01 || (fr && q.y > .56 && M(q).y > .5)) { R = r; break; } }
+    if (R < .006) continue; q += w * (fr ? .35 : -.75); float k = id * 31. + s, an = (h1(vec2(id, 14.)) - .5) * .5 + (h1(vec2(k, 2.)) - .5) * .05; vec2 v = rot((uv - q) * S / R, an) * (1. + (vec2(h1(vec2(k, 7.)), h1(vec2(k, 8.))) - .5) * .10); float L2 = length(v); if (L2 > 1.75) continue;
+    float col = pick > 8.5 ? floor(h1(vec2(id, 15.)) * 7.99) : pick - 1., row = mod(c.x + c.y * 2. + floor(h1(vec2(sd, 4.)) * 4.), 4.); vec2 u = clamp(v * .5 + .5, .004, .996); vec2 d2 = texture(tb, (vec2(col, row) + u) / vec2(8., 4.)).rg; float out2 = length(max(abs(v) - .99, 0.)), px = 1. / (R * res.y), d = (d2.r - .5) * .16 - out2, far = 1. - d2.g + out2, o = smoothstep(-px, px, d + px * .35);
+    float gg = (.62 * exp(-far * 9.) + .22 * exp(-L2 * 1.9)) * smoothstep(1.75, 1., L2); if (!fr && hasm > .5) { float on = smoothstep(.06, .4, M(uv).y); o *= 1. - on; gg *= 1. - on; } gl = max(gl, gg); al = max(al, o); }
+  vec3 bg = ink > .5 && ink < 1.5 ? a.rgb * (1. - gl * glow * .7) : 1. - (1. - a.rgb) * (1. - base * gl * glow); return vec4(mix(bg, base, al), max(a.a, max(al, gl * glow * .5))); }
+
+//@ shape | Colour, glow, movement | sh | Collage | y2k.png
+//@p n | Which shape | 0 | 31 | 0
+//@p glow | Glow | 0 | 1 | .55
+//@p ink | Colour: 0 white, 1 black, 2 the colour below | 0 | 2 | 0
+//@p hue | The colour | 0 | 360 | 85
+//@p rate | Redrawn, times per second (0 = still) | 0 | 24 | 10
+//@p swing | Swings along with the 3D wiggle | 0 | 1 | .4
+//@p speed | Swings per second (same as the wiggle) | .1 | 4 | 1.8
+vec4 run(vec2 uv) { float s = floor(t * rate + 1e-3), ff = fract(t * speed + 1e-3), mv = 1. - abs(floor(ff * 6.) - 3.) * 2. / 3., id = floor(n + .5), k = id * 31. + s;   // one shape in its own square, with room round it for the glow
+  vec2 v = (uv - .5) * 2.7; v.x -= mv * swing * .11; v = rot(v, (h1(vec2(k, 2.)) - .5) * .05) * (1. + (vec2(h1(vec2(k, 7.)), h1(vec2(k, 8.))) - .5) * .10); vec2 u = clamp(v * .5 + .5, .004, .996), d2 = texture(tb, (vec2(floor(id / 4.), mod(id, 4.)) + u) / vec2(8., 4.)).rg; float o2 = length(max(abs(v) - .99, 0.)), px = 2.7 / res.y, d = (d2.r - .5) * .16 - o2, far = 1. - d2.g + o2, L2 = length(v), o = smoothstep(-px, px, d + px * .35);
+  float gg = (.62 * exp(-far * 9.) + .22 * exp(-L2 * 1.9)) * smoothstep(1.32, .8, max(abs(uv.x - .5), abs(uv.y - .5)) * 2.7) * glow; vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc; return vec4(base, max(o, gg)); }
 
 //@ wiggle | 3D wiggle | fx | Collage
 //@p amount | How far it swings | 0 | 1 | .6

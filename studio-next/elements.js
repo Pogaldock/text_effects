@@ -91,7 +91,7 @@ const snapT = (t, lane) => { const o = OUT(t), d = snapO([o], lane); return +(d 
 const elRows = () => Math.max(1, ...OVER().map(x => (x.row || 0) + 1));
 let ELH = 21; const ELPX = n => { ELH = n; };
 function freeRow(it) { let r = it.row || 0; while (OVER().some(o => o !== it && (o.row || 0) === r && o.s < it.e - .001 && o.e > it.s + .001)) r++; it.row = r; }
-const elName = it => hideI(it) >= 0 && it.fx.length === 1 ? "hidden" + (it.trk ? ": follows" : "") : isFxLayer(it) ? "fx: " + ((it.fx || []).map(f => FX.by[f.id]?.name || f.id).join(" + ") || "none") : it.src.replace(/^[\d_r-]+/, "").replace(/\.\w+$/, "") || it.src;
+const elName = it => it.src === "@shape" ? shapeName(it) : hideI(it) >= 0 && it.fx.length === 1 ? "hidden" + (it.trk ? ": follows" : "") : isFxLayer(it) ? "fx: " + ((it.fx || []).map(f => FX.by[f.id]?.name || f.id).join(" + ") || "none") : it.src.replace(/^[\d_r-]+/, "").replace(/\.\w+$/, "") || it.src;
 function renderElLane(lane) {
   const R = elRows(); lane.style.height = R * ELH + 4 + "px";
   lane.ondragover = e => { e.preventDefault(); lane.classList.add("drop"); }; lane.ondragleave = () => lane.classList.remove("drop");
@@ -132,7 +132,7 @@ function dragKeys(e, it, t) {   // every key at that moment moves together
 function addElement(src, t, extra) {
   const o = typeof src === "string" && src.startsWith("{") ? JSON.parse(src) : { name: src }; if (o.url) URLS[o.name] = o.url; if (t == null) t = T; const len = o.name === "@fx" ? 1 : 2.5;
   const it = { id: newId(), s: +t.toFixed(3), e: +SRC(Math.min(OUTLEN() - .001, OUT(t) + len)).toFixed(3), row: 0, src: o.name, ...(o.url ? { url: o.url } : {}), ...(o.credit ? { credit: o.credit } : {}), ...(o.name === "@fx" ? { fx: [] } : { x: .5, y: .4, w: .6 }), ...extra };
-  change(() => { OVER().push(it); freeRow(it); SEL = { kind: "el", i: OVER().length - 1 }; }, o.name === "@fx" ? "Effect layer added" : "Added: drag it on the picture"); if (o.name !== "@fx") autoCredit(it); return it;
+  change(() => { OVER().push(it); freeRow(it); SEL = { kind: "el", i: OVER().length - 1 }; }, o.name === "@fx" ? "Effect layer added" : "Added: drag it on the picture"); if (o.name[0] !== "@") autoCredit(it); return it;
 }
 function splitEl() { const i = SEL.i, it = OVER()[i], at = CLK(it.s, T); if (!(T > it.s && T < it.e) || at < .05 || elLen(it) - at < .05) { msg("Put the playhead inside the element"); return; } change(() => { const [a, b] = splitItem(it, at, elLen(it)); a.e = b.s = +T.toFixed(3); b.id = newId(); OVER().splice(i, 1, a, b); SEL = { kind: "el", i: i + 1 }; }, "Split"); }
 

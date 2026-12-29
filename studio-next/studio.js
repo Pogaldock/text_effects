@@ -500,7 +500,7 @@ function checks() {
   const I = [];
   ED.bg.forEach((x, i) => { if (!["camera", "black"].includes(x.src) && !(x.credit || "").trim()) I.push({ k: "bg", i, t: x.s, m: "image without a credit" });
     else if (x.creditCheck) I.push({ k: "bg", i, t: x.s, m: `credit "${x.credit}" is only the website: who made it?` }); });
-  OVER().forEach((x, i) => { if (!isFxLayer(x) && !(x.credit || "").trim()) I.push({ k: "el", i, t: x.s, m: "image without a credit" }); });
+  OVER().forEach((x, i) => { if (x.src[0] !== "@" && !(x.credit || "").trim()) I.push({ k: "el", i, t: x.s, m: "image without a credit" }); });
   ED.bg.forEach((x, i) => { if (x.e - x.s < .2) I.push({ k: "bg", i, t: x.s, m: `on screen only ${(x.e - x.s).toFixed(2)} s` }); });
   const nchk = ED.captions.filter(c => c.check).length;
   ED.takeovers.forEach((x, i) => { const n = ED.takeovers[i + 1]; if (n && tkEnd(x) > n.s + .01) I.push({ k: "tk", i, t: x.s, m: "overlaps the next takeover" }); });
@@ -1529,7 +1529,7 @@ async function boot() {
   const [tu, au] = await Promise.all([media("take.mp4"), media("alpha.mp4")]);
   vTake.src = tu; vAlpha.src = au;
   media("peaks.json").then(u => u && fetch(u).then(r => r.json()).then(p => { PEAKS = p; drawWave(); }));
-  for (const x of [...ED.bg, ...OVER().filter(x => !isFxLayer(x))]) { if (x.url) URLS[x.src] = x.url; if (!["camera", "black"].includes(x.src)) img(x.src); }
+  for (const x of [...ED.bg, ...OVER().filter(x => x.src[0] !== "@")]) { if (x.url) URLS[x.src] = x.url; if (!["camera", "black"].includes(x.src)) img(x.src); }
   await buildLib(); renderTL(); renderInsp(); renderCapPanel(true); loadRunner();
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });
   setTimeout(() => fixAllCredits().catch(e => console.warn("credits", e)), 3000);   // any picture still without its credit gets it now

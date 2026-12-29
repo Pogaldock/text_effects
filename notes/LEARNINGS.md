@@ -386,3 +386,8 @@ Read this before every GIF. Add a line every time a check shows my first reading
   - In real ones a person moves as one piece, the ground is a ramp locked at the feet, the far wall swings 3.5 to 5 % of the width, 4 views of 80 to 100 ms played 1-2-3-4-3-2.
   - Every height of the subject gets the same average nearness (`oneAxis` in maps.js), so it can't lean or shear.
 - He picked **the real 3D camera** movement as the default (four views, 1.8 swings a second), 29 Dec.
+
+## 29 Dec: Y2K shapes instead of the photocopy marks
+- The three poster looks (photocopy, pen lines, stars with eyes and skulls) are gone: he only liked the drawn Y2K stars. Now 8 sets of 4 drawn shapes (`y2k.png`, made by `pipeline/collage/y2k_atlas.py`; it stores distances, so edges stay sharp at any size and the glow follows the shape).
+- **Never let the subject's outline cut a shape.** Half hidden shapes look like a mistake. Each is either whole in front, or in open background with room round the subject. The effect tries 5 places per square and leaves the square empty if none is clear.
+- **Shapes by hand:** `shapes.js`. A shape is a normal element (src `@shape`) whose first effect draws it, so drag, turn, keyframes, copy and undo come for free.
