@@ -371,3 +371,4 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - **Private artwork for a public effect:** a texture name starting with `@` is read from `studio-media/_shared/` with his key. Without it the marks fall back to plain stars.
 - Marks sit behind the subject by reading its map. White pen lines get lost on a busy photo, so they have a dark inside.
 - Search in the effects list hides empty headings; tiles show an effect's own artwork.
+- **Wiggle on a clip of a person:** what shows from behind them is the real background mirrored outwards from their edge, averaged over 16 directions. Stretching the last line of dots along the swing gave streaks (plant, wall). Measure the edge distance finely or the fill comes out scalloped. Clip maps only know people, not objects.
