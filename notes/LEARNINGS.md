@@ -379,3 +379,9 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Clips: no depth map, so two flat layers in opposite directions, the gap filled with the room mirrored from beside it, kept sharp.
 - Looked at and not used: Apple SHARP (licence allows only scientific research), InfiniSplat (free for personal use, but needs a graphics card).
 - **Standing rule from him: every tool here must work without Claude or any subscription.** All models for this effect are in `models/` and run in the browser.
+- **29 Dec, wiggle rebuilt on how others do it.** First try split the skateboarder's head from his body: I had stretched the relief to 2x, so every small depth mistake doubled. Read the open tools instead of guessing (DepthFlow, AGPL, method only, no code copied; Synth Wiggle, MIT; rickyars/wigglegram) and measured 13 real wigglegrams.
+  - One rule for every dot: shift = nearness minus the still point. Never exaggerate the depth.
+  - Trace a ray for each dot and stop at the first surface, so near things cover far things.
+  - Still point between the wall and the subject (DepthFlow 0.3 of the depth; ours half way). At 0.9 it behaves like a real lenticular camera: subject nearly still.
+  - In real ones a person moves as one piece, the ground is a ramp locked at the feet, the far wall swings 3.5 to 5 % of the width, 4 views of 80 to 100 ms played 1-2-3-4-3-2.
+  - Every height of the subject gets the same average nearness (`oneAxis` in maps.js), so it can't lean or shear.
