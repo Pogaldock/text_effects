@@ -398,3 +398,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - **Speed rule: don't redraw what can't have changed.** `//@q` in effects.glsl says in what steps an effect's time counts; the cloud (`fx_gl.py` moment/_MEMO) and the editor (`gl.js` KEPT, wiggle on stills) keep those pictures. Pixel-identical, checked.
 - The cloud installs its tools from a cache; a stuck download server once cost 8 minutes.
 - **Clips get a moving depth map** (`<name>.map4.mp4`, `clipMap` in maps.js): person at .75, furthest thing at .25, lined up from look to look so nothing shimmers. Works without a person too. Gaps in hair must not count as background for the filling.
+
+### Drawings window (29 Dec 2026)
+- **Claude never draws.** `drawings.js` + `cutdrawing.js` only cut, clean, turn and play what Rowan drew. "Line shake" moves his own ink by a hair, it adds no lines.
+- Cutter: light removed, distance from paper = ink, printed lines rebuilt from above and below (neighbours along the line decide together, so an outline running along a printed line survives), enlarged up to 4x, edge from the slope, black pen made one black, holes in the outline closed only when that fills a big shape. Runs in a worker.
+- A general cut-out AI (BiRefNet) was tested on 5 of his drawings: kept the notebook lines and the painted card, left paper see-through.
+- Several poses = one looping `.cut.mp4` (feet on the same spot, true sizes when from the same photo), so preview and render need nothing new. The recipe is kept on the element as `dwg`.
+- Library: `studio-media`, `_drawings/index.json`. Check line thickness at the same scale as the photo, or it looks fatter than it is.
