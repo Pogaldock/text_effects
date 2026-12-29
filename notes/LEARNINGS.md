@@ -418,3 +418,4 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - `it.ani = { in: [name, s], out: [name, s], loop: [name, per s] }` stretches with the block. Maths in `motion.js` aniAt AND clip-fetch `elements.py` ani_at: change both, then compare numerically.
 - Splitting a background: transition stays on the first half, speed ramps continue. Swapping carries effects, sliders, speed and the elements sitting on it; the transition belongs to the slot.
 - `.phone .fxt` lives in phone.css and overrides the window's grid: check the phone after any change to the effects window.
+- **Two shelves (29 Dec, evening):** Mine / From the wall. Wall ones carry `wall`, `credit`, `page`; `clip` = already moving (a .cut.mp4 beside the PNG). Credit follows into the reel, also when mixed.
