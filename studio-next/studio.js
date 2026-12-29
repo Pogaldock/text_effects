@@ -231,9 +231,10 @@ let MAT = null; function matte() { if (MAT == null && !EXP && !Q.get("gl") && /s
 function drawHim(scale, xc, lift = 0) {
   HIM_BOX = null; if (CLEAN & 2) return;
   const vT = YOU(0), vA = YOU(1), N = smC.width, U = W / N; if (!vT || !vA) return;
+  let x0 = 999, x1 = -1, y0 = 999, y1 = -1; if (EXP?.box) [x0, y0, x1, y1] = EXP.box; else {
   sctx.drawImage(vA, 0, 0, N, smC.height); const d = sctx.getImageData(0, 0, N, smC.height).data;
-  let x0 = 999, x1 = -1, y0 = 999, y1 = -1;
   for (let y = 0; y < smC.height; y++) for (let x = 0; x < N; x++) if (d[(y * N + x) * 4] > 25) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
   if (x1 < 0) return;
   const bx = x0 * U, by = y0 * U, bw = (x1 + 1) * U - bx, bh = Math.min(H, (y1 + 1) * U) - by, from = c => { const k = c.width / W; return [c, bx * k, by * k, bw * k, bh * k]; };
   const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh - lift * H, M = matte();
@@ -1344,6 +1345,7 @@ const himDeps = () => ({ keep: ED.keep, himfx: HIMFX(), him: ED.him.map(h => [h.
   cam: ED.bg.filter(b => b.src === "camera").map(b => [b.s, b.e]), tk: ED.takeovers.map(t => [t.s, t.dur]) });
 async function hiresBlob(name, onp) {   // full-size file stored in pieces on studio-media <project>/hires/, cached in the browser
   const pre = ED.media.dir + "/hires/" + name + ".part", parts = Object.keys(TREE).filter(k => k.startsWith(pre)).sort(), out = [];
+  const one = ED.media.dir + "/render/" + name; if (!parts.length && TREE[one]) { const c = await caches.open("reel-studio"), key = "https://studio.cache/" + TREE[one]; let q = await c.match(key); if (!q) { const g = await gh(`contents/${encPath(one)}?ref=${ED.media.branch}`, { headers: { Accept: "application/vnd.github.raw" } }); if (g.ok) { await c.put(key, new Response(await g.blob())); q = await c.match(key); } } if (q) { onp && onp(1); return new Blob([await q.blob()], { type: "video/mp4" }); } }   // most projects: the copy the cloud renders from
   if (!parts.length) throw new Error("the full-size " + name + " isn't uploaded for this project yet (ask Claude)");
   const cache = await caches.open("reel-studio");
   for (let i = 0; i < parts.length; i++) { const key = "https://studio.cache/" + TREE[parts[i]]; let res = await cache.match(key);
