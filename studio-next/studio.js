@@ -175,7 +175,9 @@ function vidFrame(name, t, slot = SLOT, rate = 1) {
   return { d: v, w: v.videoWidth, h: v.videoHeight };
 }
 const isVid = n => /\.(mp4|webm|mov)$/i.test(n);
+let FIXF = null;   // one exact picture of a clip, handed in by whoever is reading the clip straight through (live.js)
 function imgFrame(name, t, slot, rate) {   // what to draw for an image at t seconds into its block
+  if (FIXF && FIXF.name === name) return FIXF;
   if (isVid(name)) return vidFrame(name, t, slot, rate);
   const a = ANIM[name];
   if (a) { const tt = ((t % a.cum.at(-1)) + a.cum.at(-1)) % a.cum.at(-1); let i = 0; while (i < a.cum.length - 1 && a.cum[i] <= tt) i++; return { d: a.frames[i], w: a.w, h: a.h }; }

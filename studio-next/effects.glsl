@@ -622,3 +622,68 @@ vec4 run(vec2 uv) { vec2 px = vec2(1. / asp, 1.) / 480. * max(soft * 2., .12); v
   float row = 0.; for (int i = 0; i < 24; i++) { vec2 u = vec2((float(i) + .5) / 24., uv.y); row += min(length(cc(A(u).rgb) - cc(A(u + vec2(3. * e.x, 0.)).rgb)), .25); } row /= 24.;
   float here = 0.; for (int i = -2; i <= 2; i++) here += length(cc(A(uv + vec2(float(i) * 2. * e.x, 0.)).rgb) - cc(A(uv + vec2(float(i) * 2. * e.x + 3. * e.x, 0.)).rgb)) / 5.;
   float hot = smoothstep(.045, .085, row) * clamp(here / .07, 0., 1.), m = clamp(al * 1.5, 0., 1.); vec4 b0 = B(uv); vec3 plain = mix(a0, b0.rgb, b0.a); return vec4(mix(plain, mix(mix(a0, o, m), a0, hot), amount), 1.); }
+
+//@ inkon | His ink in this light | in | Live
+//@p bk0 | - | 0 | 1 | 0.05
+//@p bk1 | - | 0 | 1 | 0.05
+//@p bk2 | - | 0 | 1 | 0.05
+//@p wh0 | - | 0 | 1 | 0.9
+//@p wh1 | - | 0 | 1 | 0.9
+//@p wh2 | - | 0 | 1 | 0.9
+//@p da | - | 0 | 1 | 0
+//@p db | - | 0 | 1 | 0
+//@p sc | - | 0 | 1 | 1
+//@p kk | - | 0 | 1 | 1
+//@p sat | - | 0 | 1 | 1
+//@p md | - | 0 | 1 | 50
+//@p fx | - | 0 | 1 | 0
+//@p fy | - | 0 | 1 | 0
+//@p ux | - | 0 | 1 | 0
+//@p uy | - | 0 | 1 | -1
+//@p hh | - | 0 | 1 | 100
+//@p mx | - | 0 | 1 | 0
+//@p my | - | 0 | 1 | 0
+// STANDS IN THE SHOT (stand.js, and stand() in clip-fetch elements.py). A = a box of the shot, B = the drawing alone, same box. His black and white become this
+// place's black and white (l, h), strong colours stay as strong as the strongest things in this flight (sc) and go deep together (kk, md), darker near the feet,
+// smeared along the way the picture moves (mx, my), grey when the signal drops the colour (sat). Approved on the castle flight, 29 Dec 2026: "2 is good".
+vec3 toLab(vec3 c) { c = mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); vec3 q = vec3(dot(c, vec3(.412453, .357580, .180423)) / .950456, dot(c, vec3(.212671, .715160, .072169)), dot(c, vec3(.019334, .119193, .950227)) / 1.088754); q = mix(7.787 * q + 16. / 116., pow(max(q, 1e-6), vec3(1. / 3.)), step(.008856, q)); return vec3(116. * q.y - 16., 500. * (q.x - q.y), 200. * (q.y - q.z)); }
+vec3 toRgb(vec3 l) { float y = (l.x + 16.) / 116.; vec3 q = vec3(y + l.y / 500., y, y - l.z / 200.); q = mix((q - 16. / 116.) / 7.787, q * q * q, step(.206893, q)) * vec3(.950456, 1., 1.088754); vec3 c = max(vec3(dot(q, vec3(3.240479, -1.53715, -.498535)), dot(q, vec3(-.969256, 1.875991, .041556)), dot(q, vec3(.055648, -.204043, 1.057311))), 0.); return clamp(mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1. / 2.4)) - .055, step(.0031308, c)), 0., 1.); }
+vec4 run(vec2 uv) { vec4 b = vec4(0.); for (int i = -4; i <= 4; i++) { vec4 q = B(uv + vec2(mx, my) * float(i) / 8.); b += vec4(q.rgb * q.a, q.a) / 9.; } vec3 a0 = A(uv).rgb; if (b.a < .004) return vec4(a0, 1.);
+  vec3 lo = vec3(bk0, bk1, bk2), c = lo + b.rgb / b.a * (vec3(wh0, wh1, wh2) - lo), l = toLab(c); l.yz = (l.yz * sc + vec2(da, db)) * sat; float w = clamp((length(l.yz) - 10.) / 20., 0., 1.); l.x = l.x * (1. - w * (1. - kk)) + min(l.x - md, 0.) * w * .55;
+  c = toRgb(l) * (1. - .3 * exp(-clamp(dot(uv * res - vec2(fx, fy), vec2(ux, uy)) / hh, 0., 1.) / .16)); return vec4(mix(a0, c, b.a), 1.); }
+
+//@ inksharp | Keep his ink spots | in | Live
+//@p amt | - | 0 | 1 | .8
+vec4 run(vec2 uv) { vec3 s = vec3(0.); float n = 0.; for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) { vec2 d = vec2(float(i), float(j)) * 2.; float g = exp(-dot(d, d) / 13.52); s += A(uv + d / res).rgb * g; n += g; } vec3 c = A(uv).rgb; return vec4(clamp(c + (c - s / n) * amt, 0., 1.), 1.); }
+
+//@ inkout | His grain, edge and shadow | in | Live
+//@p n0 | - | 0 | 1 | 0.014
+//@p n1 | - | 0 | 1 | 0.013
+//@p n2 | - | 0 | 1 | 0.012
+//@p n3 | - | 0 | 1 | 0.014
+//@p n4 | - | 0 | 1 | 0.012
+//@p n5 | - | 0 | 1 | 0.004
+//@p nc | - | 0 | 1 | 0.17
+//@p g | - | 0 | 1 | 1
+//@p sh | - | 0 | 1 | 0.5
+//@p ox | - | 0 | 1 | 0
+//@p oy | - | 0 | 1 | 0
+//@p dot0 | - | 0 | 1 | 1.6875
+//@p sd | - | 0 | 1 | 0
+//@p fx | - | 0 | 1 | 0
+//@p fy | - | 0 | 1 | 0
+//@p ux | - | 0 | 1 | 0
+//@p uy | - | 0 | 1 | -1
+//@p hh | - | 0 | 1 | 100
+//@p mx | - | 0 | 1 | 0
+//@p my | - | 0 | 1 | 0
+// A = him through the C03, B = the drawing alone. Grain: this flight's own noise, as strong as it is at that brightness, new every picture, on the camera's 640 x 480 dots.
+uvec3 pcg(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
+vec3 dice(vec2 c, float s) { return (vec3(pcg(uvec3(ivec3(c + 512., sd * 2. + s))) >> 8u) / 16777216. - .5) * 3.4641; }
+vec3 noise3(vec2 u) { vec2 c = floor(u); float y = 0., ny = 0., nk = 0.; vec2 k = vec2(0.); for (int j = -3; j <= 3; j++) for (int i = -2; i <= 2; i++) { vec2 e = c + vec2(float(i), float(j)), d = e + .5 - u; float x = abs(d.x), w = (exp(-x * x / .8) - .13 * exp(-(x - 2.) * (x - 2.) / .5)) * exp(-d.y * d.y / 3.4); y += dice(e, 0.).x * w; ny += w * w; }
+  vec2 v = u / 2., f = floor(v); for (int j = -2; j <= 2; j++) for (int i = -3; i <= 3; i++) { vec2 e = f + vec2(float(i), float(j)), d = e + .5 - v; float w = exp(-d.x * d.x / 2.4 - d.y * d.y / 1.4); k += dice(e, 1.).yz * w; nk += w * w; } return vec3(y / sqrt(ny), k / sqrt(nk)); }
+float lev(float v) { float x = clamp((v * 255. - 20.) / 40., 0., 5.); return x < 1. ? mix(n0, n1, x) : x < 2. ? mix(n1, n2, x - 1.) : x < 3. ? mix(n2, n3, x - 2.) : x < 4. ? mix(n3, n4, x - 3.) : mix(n4, n5, x - 4.); }
+vec4 run(vec2 uv) { float a = 0.; for (int i = -4; i <= 4; i++) { vec2 m = uv + vec2(mx, my) * float(i) / 8.; a += (B(m).a * 2. + B(m + vec2(1., 1.) / res).a + B(m + vec2(-1., 1.) / res).a + B(m + vec2(1., -1.) / res).a + B(m + vec2(-1., -1.) / res).a) / 54.; }
+  vec2 P = uv * res - vec2(fx, fy), up = vec2(ux, uy), rt = vec2(-uy, ux); float lx = dot(P, rt), ly = dot(P, up), d = 0., nd = 0.; if (abs(ly) < hh * .13) for (int i = -4; i <= 4; i++) for (int j = 0; j < 3; j++) { float o = float(i) * .03, w = exp(-o * o / .005); d += w * B((vec2(fx, fy) + rt * (lx + o * hh) + up * hh * (.03 + .05 * float(j))) / res).a; nd += w; }
+  d = nd > 0. ? clamp(sh * 1.25 * d / nd * exp(-ly * ly / (hh * hh * .0026)), 0., .9) : 0.; float t0 = a + d * (1. - a); if (t0 < .003) return vec4(0.);
+  vec3 c = A(uv).rgb, n = noise3((uv * res + vec2(ox, oy)) / dot0) * lev(dot(c, vec3(.299, .587, .114))) * g; n.yz *= nc; c += vec3(n.x + 1.403 * n.y, n.x - .714 * n.y - .344 * n.z, n.x + 1.773 * n.z); return vec4(clamp(c, 0., 1.) * a / t0, t0); }

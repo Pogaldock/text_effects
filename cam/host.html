@@ -10,16 +10,17 @@ const cv = document.getElementById("cv");
 window.look = {
   ready: false,
   list: () => Object.keys(OPT.CAMS), finishes: () => Object.keys(FINISH_PRESETS).filter(n => n !== "Off"),
+  // o.set = parts of the look to change ({ breakups: 0 }), o.scale = size of the whole picture this box was cut from (1 = 1080 wide): for one thing in a shot (Reel Studio stand.js). Never remembers the frame before.
   // src = canvas, image or video frame. name = "cam:<look>" or "fin:<finish>". o = { amount, ev (12 = day, 3 = night), zoom }. The result is in the returned canvas.
   run(src, name, t, w, h, o = {}) {
     const kind = name.slice(0, 3), id = name.slice(4), gl = E.gl, amount = o.amount ?? 1, tex = gl.createTexture();
-    if (last !== name) { OPT.reset(); last = name; }
+    if (last !== name || o.set) { OPT.reset(); last = o.set ? "" : name; }
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    E.w = w; E.h = h; E.scale = Math.min(w, h) / 1080; E.time = t; E.freeAll();
+    E.w = w; E.h = h; E.scale = o.scale || Math.min(w, h) / 1080; E.time = t; E.freeAll();
     gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (src instanceof Uint8Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, src); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); E.params(gl.TEXTURE_2D, true);
-    if (kind === "cam") { OPT.sceneEV = o.ev ?? 12; OPT.zoom = o.zoom ?? .6; OPT.gain = 1; OPT.render(E, tex, OPT.flat(OPT.CAMS[id]), amount, t, null); }
+    if (kind === "cam") { OPT.sceneEV = o.ev ?? 12; OPT.zoom = o.zoom ?? .6; OPT.gain = 1; OPT.render(E, tex, { ...OPT.flat(OPT.CAMS[id]), ...(o.set || {}) }, amount, t, null); }
     else { const f = { ...FINISH_DEF, ...(FINISH_PRESETS[id] || {}), on: true, textOnly: 0 };
       for (const k of ["focus", "cnoise", "scatter", "stipple", "tv", "grain", "halation", "bloom", "warmth", "fade", "tape", "round", "dither", "soft", "vignette", "weave", "flicker", "boil"]) if (typeof f[k] === "number") f[k] *= amount;
       E.finish = f; let r = E.run(`void main(){ vec4 c=texture(uA,vUv); o=vec4(c.rgb*c.a,c.a); }`, { uA: tex }); r = F.finish(E, r, f, t);

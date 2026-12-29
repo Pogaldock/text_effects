@@ -424,3 +424,11 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Layout A (Rowan's pick, 29 Dec): `rail.js` = six groups on the left on a computer; `phone.js` MAIN has the same six. Add a new tool to a group, never to the timeline bar. `fxPicker(kind, cur, pick, host)` can live inside the page; its live tiles re-grab the frame a few times because clips load late.
 - Camera moves on a picture: `bg.mv = { n, v, a, b, o }`, maths in motion.js `mvAt` AND elements.py `mv_at`. The move is applied after the picture's effects (depth maps and cached wiggle views stay valid). What belongs to the picture (`bgk`, hidden spots under you, stars) follows through `glue`; tracking tools run with moves off (CLEAN) and store unmoved places. Anything new that sits on the picture must use elBox / setOn, or a hidden face would slide out from under its cover.
 - "You" blocks take the same `ani` as elements.
+
+## He stands in the shot (studio-next/stand.js, stand3d.js, 29 Dec 2026)
+- **Tap where he stands, pull up to size, "He stands there".** Opens by itself when a drawing is added over a flight. Approved look: red "2 natural" = Colour 1.
+- **The hold.** Real camera path of the flight (`_paths/<clip>.json` on studio-media, made by clip-fetch `flight-path.yml` when first needed, about 2 min, laptop off is fine). Until it's there: the quick 2D hold, swapped by itself unless he was moved. Castle: ground against his feet 0.4 camera dots picture to picture. 2D holds shrink or grow him on plain ground: never use them as the final hold.
+- **Read a shot straight through** (`lvRead`, decoder), never seek picture by picture: 240 s became under 20 s on the same machine.
+- **C03 on a box:** `look.run(..., { set, scale })` in cam/host.html. Auto exposure and auto white balance must be OFF there (`INK_SET`), or he changes brightness with whatever is behind him.
+- **Preview and final render share the numbers:** everything is measured once in the editor and saved in `it.fit`. Change stand.js, effects.glsl and `stand()` in clip-fetch elements.py together.
+- **Still to do:** signal bursts (rainbow lines) don't cross him yet; things in front only by hand (Goes behind…).
