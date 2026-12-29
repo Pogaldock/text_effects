@@ -1,4 +1,6 @@
 # Rebuilding saved GIFs as effects: what I got wrong first time, and the rules that came out of it
+
+**Before designing or building any tool or feature here:** first research the current best tools in the field for that exact task, show 2 to 4 real options, then use or improve what already works. Building from nothing is the last choice. Split the work: the human eye answers in one tap what is hard for a computer, the computer does the rest; easy way first, every detail reachable. Full version: `docs/TOOL-DESIGN.md` in clip-fetch.
 Read this before every GIF. Add a line every time a check shows my first reading was off.
 
 ## Process (in this order)
