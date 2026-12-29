@@ -414,6 +414,8 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
 //@p hue | The colour | 0 | 360 | 85
 //@p rate | New copy, times per second | 0 | 24 | 10
 //@p swing | Swings along with the 3D wiggle | 0 | 1 | .4
+//@p speed | Swings per second (same as the wiggle) | .1 | 4 | 2
+//@p snap | Movement: 0 smooth, 1 steps, 2 straight flip (same as the wiggle) | 0 | 2 | 1
 //@p place | Shuffle where they sit | 0 | 20 | 0
 float bld(vec2 v, float an, float len, float w) { float x = v.x * cos(an) + v.y * sin(an), y = abs(-v.x * sin(an) + v.y * cos(an)), k = clamp(abs(x) / len, 0., 1.); return abs(x) < len ? w * pow(1. - k, 2.6) + .014 * (1. - k) - y : -max(y, abs(x) - len); }
 vec2 star(vec2 v, float kind, float k) { float r = h1(vec2(k, 1.)) - .5, q = h1(vec2(k, 2.)) - .5, u = h1(vec2(k, 3.)) - .5, d, g = -1.;   // long thin points, a little different on every copy. Gives (inside > 0, ring)
@@ -421,10 +423,10 @@ vec2 star(vec2 v, float kind, float k) { float r = h1(vec2(k, 1.)) - .5, q = h1(
   else d = max(bld(v, 1.5708, .97 + r * .1, .22), max(bld(v, .5236, .80 + q * .1, .18), bld(v, -.5236, .80 + u * .1, .18))); return vec2(d, g * .24); }
 vec3 tile(vec2 v, float id) { vec2 u = v * .5 + .5; if (u.x < .004 || u.y < .004 || u.x > .996 || u.y > .996) return vec3(.5, 0., 0.); return texture(tb, (vec2(mod(id, 4.), floor(id / 4.)) + u) / vec2(4., 2.)).rgb; }
 vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g = floor(uv * G); float s = floor(t * rate + 1e-3), lk = floor(look + .5), al = 0., gl = 0., sd = floor(place) * 17.; vec3 col = vec3(0); if (textureSize(tb, 0).x < 1500) lk = 3.; float sub = hasm > .5 ? M(uv).y : 0.;
-  float ph = 6.28319 * floor(t * 10. + 1e-3) / 10. * .7; vec2 w = vec2(sin(ph), -.62 * sin(2. * ph)) * swing * vec2(.085, .085 * asp); vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc;
+  float ff = fract(t * speed + 1e-3), mv = snap < .5 ? sin(6.28319 * floor(t * 12. + 1e-3) / 12. * speed) : snap < 1.5 ? (ff < .25 ? -1. : ff < .5 ? 0. : ff < .75 ? 1. : 0.) : (ff < .5 ? -1. : 1.); vec2 w = vec2(mv * swing * .085, 0.); vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc;
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { vec2 c = g + vec2(i, j); float id = c.x + 2. + (c.y + 2.) * 9. + sd; if (h1(vec2(id, 5.)) > many * .8) continue; float r0 = h1(vec2(id, 3.)), k = id * 31. + s, r1 = h1(vec2(id, 21.));
     vec2 q = (c + .5 + vec2(mod(c.y, 2.) * .36 - .18, 0.) + (vec2(h1(vec2(id, 11.)), h1(vec2(id, 12.))) - .5) * .42) / G; bool fr = h1(vec2(id, 33.)) < front; q += w * (fr ? .35 : -.62 - .3 * r1) + (vec2(h1(vec2(k, 7.)), h1(vec2(k, 8.))) - .5) * .004 / S;
-    float R = (.042 + .062 * r0 * r0) * size * (1. + .07 * sin(s * 1.5708 + id * 2.)) * (lk > 2.5 ? 1.42 : 1.), an = (h1(vec2(id, 14.)) - .5) * (lk > 2.5 ? .45 : .9) + .09 * sin(ph + id); vec2 v = rot((uv - q) * S / R, an); if (dot(v, v) > 6.) continue; float px = 1. / (R * res.y), kd = floor(h1(vec2(id, 15.)) * 2.99), ti = (h1(vec2(id, 16.)) < eyes ? 4. : 0.) + mod(c.x + c.y * 2. + sd + 9., 3.), o = 0., gg = 0.; vec3 cc = base;
+    float R = (.042 + .062 * r0 * r0) * size * (1. + .07 * sin(s * 1.5708 + id * 2.)) * (lk > 2.5 ? 1.42 : 1.), an = (h1(vec2(id, 14.)) - .5) * (lk > 2.5 ? .45 : .9) + .07 * mv; vec2 v = rot((uv - q) * S / R, an); if (dot(v, v) > 6.) continue; float px = 1. / (R * res.y), kd = floor(h1(vec2(id, 15.)) * 2.99), ti = (h1(vec2(id, 16.)) < eyes ? 4. : 0.) + mod(c.x + c.y * 2. + sd + 9., 3.), o = 0., gg = 0.; vec3 cc = base;
     float hide = fr ? 1. : 1. - smoothstep(.06, .4, sub);
     if (lk > 2.5) { vec2 z = star(v, kd, k); o = max(smoothstep(-px, px, z.x), smoothstep(-px, px, z.y)); gg = (.62 * exp(-max(-z.x, 0.) * 9.) + .28 * exp(-length(v) * 1.7)) * smoothstep(2.4, 1.2, length(v)); }
     if (lk < 2.5 || lk > 3.5) { float sc = lk > 3.5 ? 1.75 : 1.; vec2 n = (vec2(ns(v * 3.1 + k * 7.), ns(v * 3.1 + k * 7. + 40.)) - .5) * .035, u = v * sc + n; vec3 T = tile(u, ti); float gr = (h1(floor(v * R * res.y * .55) + k) - .5) * .10, cov = smoothstep(.35, .65, T.g);
@@ -436,20 +438,24 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
 
 //@ wiggle | 3D wiggle | fx | Collage
 //@p amount | How far it swings | 0 | 1 | .45
-//@p speed | Swings per second | .1 | 3 | .7
-//@p rate | Pictures per second, 0 = smooth | 0 | 30 | 10
-//@p path | Path: 0 figure of eight, 1 side to side, 2 circle | 0 | 2 | 0
+//@p speed | Swings per second | .1 | 4 | 2
+//@p snap | Movement: 0 smooth, 1 steps (left, middle, right), 2 straight flip left and right | 0 | 2 | 1
+//@p behind | Behind the subject: 0 dark, 1 colour from the picture, 2 the colour below, 3 filled in | 0 | 3 | 0
+//@p hue | The colour | 0 | 360 | 85
+//@p rate | Pictures per second when smooth, 0 = every frame | 0 | 30 | 12
 //@p x | What stays still: across | 0 | 1 | .5
 //@p y | What stays still: down | 0 | 1 | .5
 //@p zoom | Zoom in to hide the edges | 1 | 1.2 | 1.05
-vec4 run(vec2 uv) { if (hasm < .5) return A(uv); float s = rate > .5 ? floor(t * rate + 1e-3) / rate : t, a = 6.28319 * s * speed; uv = (uv - .5) / zoom + .5;   // the picture is a real relief: every dot moves by how near it is, counted from the thing that stays still
-  vec2 w = (path < .5 ? vec2(sin(a), -.62 * sin(2. * a)) : path < 1.5 ? vec2(sin(a), 0.) : vec2(sin(a), -.7 * cos(a))) * amount * vec2(.085, .085 * asp), c0 = vec2(x, y); float d0 = hasm > 1.5 ? 1. : mix(Nb(c0), M(c0).x, step(.5, M(c0).y));
-  if (hasm > 1.5) { float on = M(uv).y; vec4 me = A(uv); if (on > .995) return me; vec2 q = mir(uv + w), e = vec2(1., asp); vec4 bg = A(q); float c = M(q).y; for (int k = 0; k < 8; k++) { float g = float(k) * .7854; c = max(c, M(q + vec2(cos(g), sin(g)) * e * .012).y); }   // a clip: two flat layers, the person and the rest
-    if (c > .02) { vec4 su = vec4(0); float W = 1e-5; for (int k = 0; k < 16; k++) { float g = float(k) * .3927; vec2 d = vec2(cos(g), sin(g)) * e; for (int n = 1; n < 18; n++) { float r = float(n) * .008; if (M(q + d * r).y < .02) { float lo = r - .008, hi = r; for (int m = 0; m < 4; m++) { float md = (lo + hi) * .5; if (M(q + d * md).y < .02) hi = md; else lo = md; } r = hi; vec2 z = mir(q + d * (1.5 * r + .014)); float ok = 1. - smoothstep(.02, .2, M(z).y), v = ok / pow(r + .004, 3.); su += A(z) * v; W += v; break; } } }   // behind the person: the real background, mirrored outwards from the edge
-      if (W > .1) bg = mix(bg, su / W, smoothstep(.02, .2, c)); } return mix(bg, me, on); }
-  vec2 b = uv, f = uv; for (int i = 0; i < 6; i++) { b = uv - w * (Nb(b) - d0); f = uv - w * (M(f).x - d0); }   // back layer and front layer, each a soft relief of its own
-  float cov = 0.; for (int i = 0; i < 12; i++) { float g = float(i) * .5236; cov = max(cov, M(b + vec2(cos(g), sin(g) * asp) * (i % 2 == 0 ? .009 : .005)).y); } cov = max(cov, M(b).y);
-  vec2 bm = mir(b), px = floor(b * res * .75); vec4 pl = vec4(P(bm), 1.); vec4 bk = mix(A(bm), pl, smoothstep(.0, .25, cov)); vec2 fm = mir(f); vec4 fr = A(fm); float al = M(f).y * step(abs(f.x - .5), .5) * step(abs(f.y - .5), .5); al = max(al, M(fm).y * step(.5, max(abs(f.x - .5), abs(f.y - .5))));
+float lr(float s, float n) { float f = fract(s + 1e-3); return n < .5 ? sin(6.28319 * s) : n < 1.5 ? (f < .25 ? -1. : f < .5 ? 0. : f < .75 ? 1. : 0.) : (f < .5 ? -1. : 1.); }   // only ever left and right
+vec4 run(vec2 uv) { if (hasm < .5) return A(uv); float s = snap < .5 && rate > .5 ? floor(t * rate + 1e-3) / rate : t; uv = (uv - .5) / zoom + .5;
+  vec2 w = vec2(lr(s * speed, floor(snap + .5)) * amount * .085, 0.), c0 = vec2(x, y); vec3 fill = vec3(.018, .016, .02); float bh = floor(behind + .5);
+  if (bh > .5 && bh < 1.5) { vec3 m = vec3(0); float W = 0.; for (int i = 0; i < 24; i++) { vec2 z = vec2(h1(vec2(i, 3.)), h1(vec2(i, 8.))); vec3 q = hasm > 1.5 ? A(z).rgb : P(z); float k = max(q.r, max(q.g, q.b)) - min(q.r, min(q.g, q.b)) + .02; m += q * k; W += k; } m /= W; float l = lum(m); fill = clamp(l + (m - l) * 1.7, 0., 1.) * .42; }
+  if (bh > 1.5 && bh < 2.5) fill = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .04;
+  if (hasm > 1.5) { float on = smoothstep(.45, .95, M(uv).y); vec2 q = mir(uv + w); float e = min(.006, abs(w.x) * .3), c = max(M(q).y, max(M(q + vec2(e, 0.)).y, M(q - vec2(e, 0.)).y)) * step(1e-4, abs(w.x)); return mix(mix(A(q), vec4(fill, 1.), smoothstep(.15, .5, c)), A(uv), on); }   // a clip: two flat layers, the person and the rest
+  float d0 = mix(Nb(c0), M(c0).x, step(.5, M(c0).y)); vec2 b = uv, f = uv; for (int i = 0; i < 6; i++) { b = uv - w * mix(Nb(b) - d0, -.75, .65); f = uv - w * (M(f).x - d0) * .7; }   // back layer and front layer, each a soft relief of its own
+  float cov = M(b).y; if (bh > 2.5) for (int i = 0; i < 12; i++) { float g = float(i) * .5236; cov = max(cov, M(b + vec2(cos(g), sin(g) * asp) * (i % 2 == 0 ? .008 : .004)).y); }
+  else { float e = min(.006, abs(w.x) * .3); cov = max(cov, max(M(b + vec2(e, 0.)).y, M(b - vec2(e, 0.)).y)) * step(1e-4, abs(w.x)); }   // dark only on the side the background has left, never an outline
+  vec2 bm = mir(b), fm = mir(f); vec4 bk = bh > 2.5 ? mix(A(bm), vec4(P(bm), 1.), smoothstep(0., .25, cov)) : mix(A(bm), vec4(fill, 1.), smoothstep(.2, .5, cov)); vec4 fr = A(fm); float al = M(f).y * step(abs(f.x - .5), .5) * step(abs(f.y - .5), .5); al = max(al, M(fm).y * step(.5, max(abs(f.x - .5), abs(f.y - .5))));
   return vec4(mix(bk.rgb, fr.rgb, al), mix(bk.a, fr.a, al)); }
 
 //@ tileflow | Square by square | tr | Collage
