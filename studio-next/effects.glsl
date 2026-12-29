@@ -414,8 +414,8 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
 //@p hue | The colour | 0 | 360 | 85
 //@p rate | New copy, times per second | 0 | 24 | 10
 //@p swing | Swings along with the 3D wiggle | 0 | 1 | .4
-//@p speed | Swings per second (same as the wiggle) | .1 | 4 | 1.2
-//@p snap | Movement: 0 smooth, 1 steps, 2 straight flip (same as the wiggle) | 0 | 2 | 0
+//@p speed | Swings per second (same as the wiggle) | .1 | 4 | 1.8
+//@p snap | Movement: 0 smooth, 1 four views like a real 3D camera, 2 straight flip (same as the wiggle) | 0 | 2 | 1
 //@p place | Shuffle where they sit | 0 | 20 | 0
 float bld(vec2 v, float an, float len, float w) { float x = v.x * cos(an) + v.y * sin(an), y = abs(-v.x * sin(an) + v.y * cos(an)), k = clamp(abs(x) / len, 0., 1.); return abs(x) < len ? w * pow(1. - k, 2.6) + .014 * (1. - k) - y : -max(y, abs(x) - len); }
 vec2 star(vec2 v, float kind, float k) { float r = h1(vec2(k, 1.)) - .5, q = h1(vec2(k, 2.)) - .5, u = h1(vec2(k, 3.)) - .5, d, g = -1.;   // long thin points, a little different on every copy. Gives (inside > 0, ring)
@@ -437,9 +437,9 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
   vec3 bg = ink > .5 && ink < 1.5 ? a.rgb * (1. - gl * glow * .7) : 1. - (1. - a.rgb) * (1. - base * gl * glow); return vec4(mix(bg, col, al), max(a.a, max(al, gl * glow * .5))); }
 
 //@ wiggle | 3D wiggle | fx | Collage
-//@p amount | How far it swings | 0 | 1 | .5
-//@p speed | Swings per second | .1 | 4 | 1.2
-//@p snap | Movement: 0 smooth, 1 four views like a real 3D camera, 2 straight flip left and right | 0 | 2 | 0
+//@p amount | How far it swings | 0 | 1 | .6
+//@p speed | Swings per second | .1 | 4 | 1.8
+//@p snap | Movement: 0 smooth, 1 four views like a real 3D camera, 2 straight flip left and right | 0 | 2 | 1
 //@p depth | How round the subject itself is (1 = as the photo says) | 0 | 1.5 | 1
 //@p pivot | Still point: 0 the background, 1 the subject | 0 | 1 | .5
 //@p behind | Behind the subject: 0 dark, 1 colour from the picture, 2 the colour below, 3 filled in | 0 | 3 | 3

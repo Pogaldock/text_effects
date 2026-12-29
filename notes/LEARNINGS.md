@@ -385,3 +385,4 @@ Read this before every GIF. Add a line every time a check shows my first reading
   - Still point between the wall and the subject (DepthFlow 0.3 of the depth; ours half way). At 0.9 it behaves like a real lenticular camera: subject nearly still.
   - In real ones a person moves as one piece, the ground is a ramp locked at the feet, the far wall swings 3.5 to 5 % of the width, 4 views of 80 to 100 ms played 1-2-3-4-3-2.
   - Every height of the subject gets the same average nearness (`oneAxis` in maps.js), so it can't lean or shear.
+- He picked **the real 3D camera** movement as the default (four views, 1.8 swings a second), 29 Dec.
