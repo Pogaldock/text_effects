@@ -432,3 +432,5 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - **C03 on a box:** `look.run(..., { set, scale })` in cam/host.html. Auto exposure and auto white balance must be OFF there (`INK_SET`), or he changes brightness with whatever is behind him.
 - **Preview and final render share the numbers:** everything is measured once in the editor and saved in `it.fit`. Change stand.js, effects.glsl and `stand()` in clip-fetch elements.py together.
 - **Still to do:** signal bursts (rainbow lines) don't cross him yet; things in front only by hand (Goes behind…).
+- **A solved path can be confidently wrong.** Gold hill: 99% of pictures placed, error 1.14, camera path nonsense, so he shrank and tipped over far away while his feet looked fine. Now the lens is held at the C03's own (279, .17), the global method goes first, and an error over 0.9 isn't accepted while there's another method to try. Path files are v 2; older ones are asked for again.
+- **Flying past him:** once he's beside the lens his place can't be computed, so he sweeps out of the frame from his last speed (`sweep` in stand3d.js).
