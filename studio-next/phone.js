@@ -180,7 +180,10 @@ if (PHONE) (() => {
 
   // ------------------------------------------------------------- the tool row: general, or for what's selected
   const btn = (k, x) => { const a = x || A[k]; return `<button class="pt ${a[3] || ""}" data-a="${k}">${svg(a[0])}<span>${a[1]}</span></button>`; };
-  const MAIN = ["tidy", "caps", "pics", "wall", "gifs", "text", "shapes", "drawings", "effects", "collage", "push", "hide", "beep", "you", "sound", "cutall", "more"];
+  // the same six groups as the strip on the computer (rail.js), then cutting, which is needed all the time
+  const group = (t, L) => () => openSheet(t, L.map(([n, k]) => `<div class="gh">${n}</div><div class="grid">${k.map(x => btn(x)).join("")}</div>`).join(""), { h: "46dvh" });
+  A.gAdd = ["add", "Add", group("Add", [["Bring in", ["pics", "wall", "mylib", "gifs", "yt", "link"]], ["Make", ["text", "shapes", "drawings", "collage", "push", "takeover"]]])]; A.gClean = ["tidy", "Clean up", group("Clean up", [["What you said", ["tidy", "beep", "nextp"]], ["In the picture", ["hide"]]])];
+  const MAIN = ["gAdd", "caps", "effects", "sound", "gClean", "you", "cutall", "more"];
   const D = ["del", "Delete", () => del(), "bad"], SP = ["split", "Split", () => splitAt()], FXB = ["fx", "Effects", () => { const it = selItem(); it.fx?.length ? part("Effects", /^Effects/) : fxPicker("fx", null, id => { change(() => { (it.fx = it.fx || []).push({ id }); }, FX.by[id].name); part("Effects", /^Effects/); }); }];
   function forSel() {
     if (RANGE) return { a: ["play", "Hear it", () => { seek(RANGE[0]); const e = OUT(RANGE[1]); play(); const w = () => { if (!playing) return; if (OUT(T) >= e) pause(); else requestAnimationFrame(w); }; w(); }], b: ["del", "Delete", () => rippleDelete(RANGE[0], RANGE[1]), "bad"], c: ["split", "Cut here", () => bladeAll()], d: ["next", "Next pause", () => nextGap()], e: ["tidy", "Tidy up", () => openTidy()] };

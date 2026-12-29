@@ -141,7 +141,7 @@ function showSounds() {
   const g = $("libgrid"), more = $("libmore"); g.innerHTML = ""; more.innerHTML = "";
   const names = [...new Set([...audioFiles(), ...Object.keys(SNDS())])].filter(n => TREE[audioPath(n)]);
   names.forEach(n => g.appendChild(soundTile(n)));
-  more.innerHTML = `<span class="src">${names.length ? "Drag onto the Music or SFX lane, or use ♪ / fx to drop it at the playhead." : "No sounds yet."} Get more: YouTube tab → pick the part → <b>Get as sound</b>, or the SYMBIOZE bar on youtube.com → <b>Send as sound</b>, or drop an audio file here.</span>`;
+  more.innerHTML = `<span class="src">${names.length ? "Drag onto the Music or SFX lane, or use ♪ / fx to drop it at the playhead." : "No sounds yet."} Get more: YouTube → pick the part → <b>Get as sound</b>, or the SYMBIOZE bar on youtube.com → <b>Send as sound</b>, or drop an audio file here.</span>`;
   g.ondragover = e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); };
   g.ondrop = e => { const f = [...e.dataTransfer.files].find(x => /^audio\//.test(x.type) || /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(x.name)); if (!f) return; e.preventDefault(); uploadSoundFile(f); };
 }

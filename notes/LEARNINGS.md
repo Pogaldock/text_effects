@@ -419,3 +419,4 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Splitting a background: transition stays on the first half, speed ramps continue. Swapping carries effects, sliders, speed and the elements sitting on it; the transition belongs to the slot.
 - `.phone .fxt` lives in phone.css and overrides the window's grid: check the phone after any change to the effects window.
 - **Two shelves (29 Dec, evening):** Mine / From the wall. Wall ones carry `wall`, `credit`, `page`; `clip` = already moving (a .cut.mp4 beside the PNG). Credit follows into the reel, also when mixed.
+- Layout A (Rowan's pick, 29 Dec): `rail.js` = six groups on the left on a computer; `phone.js` MAIN has the same six. Add a new tool to a group, never to the timeline bar. `fxPicker(kind, cur, pick, host)` can live inside the page; its live tiles re-grab the frame a few times because clips load late.
