@@ -405,3 +405,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - A general cut-out AI (BiRefNet) was tested on 5 of his drawings: kept the notebook lines and the painted card, left paper see-through.
 - Several poses = one looping `.cut.mp4` (feet on the same spot, true sizes when from the same photo), so preview and render need nothing new. The recipe is kept on the element as `dwg`.
 - Library: `studio-media`, `_drawings/index.json`. Check line thickness at the same scale as the photo, or it looks fatter than it is.
+
+## 29 Dec (night): stars stay put, wobble on flying footage
+- He doesn't want stars that draw, vanish and come back. Default: **there from the first frame, one place for the whole clip, only the hand-drawn flicker.** Drawing on and turning into others are options (off).
+- **Whatever sits on a wiggling picture moves with it**: shift = how near that spot is (same sums in effects.glsl stars, maps.js swayAt, elements.py sway). Any element has "moves with the wiggle" (stars 1, others 0).
+- Clip maps are `.map5.mp4`: the free quarter says where the person ever is (red) and always is (green), minus face and anything held out in front. So a star never needs hiding or moving.
+- Flying footage: a 4-a-second look first; nobody there = no person tracking, depth looked at every 2nd frame. Works on analog video with static. Thin beams (pylon) bend a little.
+- Exports are written in 8 MB pieces (XFile), so long reels don't fill a phone's memory.
