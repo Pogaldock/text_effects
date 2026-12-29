@@ -209,7 +209,7 @@ function drawImageItem(it) {
     const x = Math.min(Math.max(fx * sw - W / 2, 0), sw - W), y = Math.min(Math.max(fy * sh - H / 2, 0), sh - H);
     ctx.drawImage(im, -x, -y, sw, sh);
   }
-  ctx.restore(); ctx.fillStyle = "rgba(60,30,10,.1)"; ctx.fillRect(0, 0, W, H);
+  ctx.restore(); ctx.fillStyle = `rgba(60,30,10,${.1 * TN})`; ctx.fillRect(0, 0, W, H);
 }
 const HIMLOOK = () => ({ move: 0, ...(ED.look.him || {}) });
 function himAt(t) {   // size/position of the cut-out at t, gliding from the previous block over "move" seconds (same maths as reel.py him_at)

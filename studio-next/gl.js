@@ -10,7 +10,7 @@ function parseFx(src) {
     out.push({ id, name, kind, group, params: P, code, ...(tex ? { tex } : {}) }); }
   return out;
 }
-const fragOf = f => `#version 300 es\nprecision highp float; precision highp int; in vec2 vuv; out vec4 outc; uniform sampler2D ta, tb, tm; uniform vec2 res; uniform float t, L, p, asp, hasm;\n${f.params.map(q => `uniform float ${q.key};`).join(" ")}\nvec4 A(vec2 u) { return texture(ta, u); }\nvec4 B(vec2 u) { return texture(tb, u); }\nvec2 M(vec2 u) { u = clamp(u, vec2(.002), vec2(.998)); return vec2(texture(tm, vec2(u.x * .5, u.y)).g, texture(tm, vec2(.5 + u.x * .5, u.y)).g); }\n${COMMON}\n${f.code}\nvoid main() { outc = clamp(run(vuv), 0., 1.); }`;
+const fragOf = f => `#version 300 es\nprecision highp float; precision highp int; in vec2 vuv; out vec4 outc; uniform sampler2D ta, tb, tm; uniform vec2 res; uniform float t, L, p, asp, hasm;\n${f.params.map(q => `uniform float ${q.key};`).join(" ")}\nvec4 A(vec2 u) { return texture(ta, u); }\nvec4 B(vec2 u) { return texture(tb, u); }\nfloat Qm(vec2 u, vec2 o) { vec2 e = .75 / vec2(textureSize(tm, 0)); return texture(tm, clamp(u * .5, e, .5 - e) + o).g; }\nvec2 M(vec2 u) { if (hasm > 1.5) { u = clamp(u, vec2(.002), vec2(.998)); return vec2(texture(tm, vec2(u.x * .5, u.y)).g, texture(tm, vec2(.5 + u.x * .5, u.y)).g); } return vec2(Qm(u, vec2(0.)), Qm(u, vec2(.5, 0.))); }\nfloat Nb(vec2 u) { return Qm(u, vec2(.5)); }\nvec3 P(vec2 u) { vec2 e = .75 / vec2(textureSize(tm, 0)); return texture(tm, clamp(u * .5, e, .5 - e) + vec2(0., .5)).rgb; }\n${COMMON}\n${f.code}\nvoid main() { outc = clamp(run(vuv), 0., 1.); }`;
 const VERT = "#version 300 es\nin vec2 q; out vec2 vuv; uniform float flip; void main() { vuv = vec2(q.x * .5 + .5, .5 - q.y * .5 * flip); gl_Position = vec4(q, 0, 1); }";
 async function loadFx(url) { FX.list = parseFx(await (await fetch(url, { cache: "no-cache" })).text()); for (const f of FX.list) { FX.by[f.id] = f; if (f.tex) { const im = new Image(); im.onload = () => { f.img = im; REDRAW = 1; }; im.src = f.tex; } } }
 function glInit() {
@@ -37,7 +37,7 @@ function runFx(steps, a, b, w, h, m) {   // m = the picture's map (maps.js): nea
   GL.viewport(0, 0, w, h); GL.disable(GL.BLEND); GL.enableVertexAttribArray(0); GL.vertexAttribPointer(0, 2, GL.FLOAT, false, 0, 0);
   let src = TEXA;
   steps.forEach((s, i) => { const { P, u } = prog(s.f), last = i === steps.length - 1; GL.useProgram(P); GL.bindFramebuffer(GL.FRAMEBUFFER, last ? null : FBO[i % 2]);
-    GL.activeTexture(GL.TEXTURE0); GL.bindTexture(GL.TEXTURE_2D, src); GL.uniform1i(u.ta, 0); GL.activeTexture(GL.TEXTURE1); GL.bindTexture(GL.TEXTURE_2D, TEXB); GL.uniform1i(u.tb, 1); GL.activeTexture(GL.TEXTURE2); GL.bindTexture(GL.TEXTURE_2D, TEXM); GL.uniform1i(u.tm, 2); GL.uniform1f(u.hasm, m ? 1 : 0); GL.activeTexture(GL.TEXTURE0);
+    GL.activeTexture(GL.TEXTURE0); GL.bindTexture(GL.TEXTURE_2D, src); GL.uniform1i(u.ta, 0); GL.activeTexture(GL.TEXTURE1); GL.bindTexture(GL.TEXTURE_2D, TEXB); GL.uniform1i(u.tb, 1); GL.activeTexture(GL.TEXTURE2); GL.bindTexture(GL.TEXTURE_2D, TEXM); GL.uniform1i(u.tm, 2); GL.uniform1f(u.hasm, m ? (m.quad ? 1 : 2) : 0); GL.activeTexture(GL.TEXTURE0);
     GL.uniform2f(u.res, w, h); GL.uniform1f(u.asp, w / h); GL.uniform1f(u.t, s.t || 0); GL.uniform1f(u.L, s.L || 1); GL.uniform1f(u.p, s.p || 0); GL.uniform1f(u.flip, last ? 1 : -1);
     for (const q of s.f.params) GL.uniform1f(u[q.key], s.v?.[q.key] ?? q.def); GL.drawArrays(GL.TRIANGLES, 0, 3); src = TEXF[i % 2]; });
   return glCv;

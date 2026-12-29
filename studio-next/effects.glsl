@@ -409,12 +409,12 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
 //@p y | What stays still: down | 0 | 1 | .5
 //@p zoom | Zoom in to hide the edges | 1 | 1.2 | 1.05
 vec4 run(vec2 uv) { if (hasm < .5) return A(uv); float s = rate > .5 ? floor(t * rate + 1e-3) / rate : t, a = 6.28319 * s * speed; uv = (uv - .5) / zoom + .5;   // the picture is a real relief: every dot moves by how near it is, counted from the thing that stays still
-  vec2 w = (path < .5 ? vec2(sin(a), -.62 * sin(2. * a)) : path < 1.5 ? vec2(sin(a), 0.) : vec2(sin(a), -.7 * cos(a))) * amount * vec2(.085, .085 * asp); float d0 = M(vec2(x, y)).x, hi = 1., lo, d = 1.; vec2 q = uv; float D = 1.;
-  for (int i = 0; i <= 40; i++) { d = 1. - float(i) / 40.; q = uv - w * (d - d0); D = M(q).x; if (D >= d) break; hi = d; } lo = d;   // walk from near to far until something is in the way
-  for (int i = 0; i < 6; i++) { d = (hi + lo) * .5; q = uv - w * (d - d0); D = M(q).x; if (D >= d) lo = d; else hi = d; } q = uv - w * (lo - d0);
-  vec2 st = normalize(w * vec2(1., 1. / asp) + 1e-6); st = vec2(st.x, st.y * asp) * .0022; vec2 e = st * 2.; float f1 = M(q - e).x, f2 = M(q + e).x, bk = min(f1, f2), jump = abs(f1 - f2);
-  if (jump > .07 && (abs(lo - f1) > .02 && abs(lo - f2) > .02 || lo < max(f1, f2) - .02)) { vec2 g = f1 < f2 ? -st : st, back = uv - w * (bk - d0); float n = length((back - q) / st); q += g * (3. + min(n, 40.)); }   // on a cliff = the part that comes into view behind an edge: mirrored from the background beside it
-  return A(mir(q)); }
+  vec2 w = (path < .5 ? vec2(sin(a), -.62 * sin(2. * a)) : path < 1.5 ? vec2(sin(a), 0.) : vec2(sin(a), -.7 * cos(a))) * amount * vec2(.085, .085 * asp), c0 = vec2(x, y); float d0 = hasm > 1.5 ? 1. : mix(Nb(c0), M(c0).x, step(.5, M(c0).y));
+  if (hasm > 1.5) { vec2 q = uv + w; vec4 bg = A(mir(q)); float on = M(uv).y; for (int i = 1; i < 26 && i > 0; i++) { if (M(q).y < .1) break; q -= normalize(w + 1e-6) * .004 * vec2(1., asp) * (i % 2 == 0 ? float(i) : -float(i)); } return mix(A(mir(q)), A(uv), on); }   // a clip: two flat layers, him and the rest
+  vec2 b = uv, f = uv; for (int i = 0; i < 6; i++) { b = uv - w * (Nb(b) - d0); f = uv - w * (M(f).x - d0); }   // back layer and front layer, each a soft relief of its own
+  float cov = 0.; for (int i = 0; i < 12; i++) { float g = float(i) * .5236; cov = max(cov, M(b + vec2(cos(g), sin(g) * asp) * (i % 2 == 0 ? .009 : .005)).y); } cov = max(cov, M(b).y);
+  vec2 bm = mir(b), px = floor(b * res * .75); vec4 pl = vec4(P(bm), 1.); vec4 bk = mix(A(bm), pl, smoothstep(.0, .25, cov)); vec2 fm = mir(f); vec4 fr = A(fm); float al = M(f).y * step(abs(f.x - .5), .5) * step(abs(f.y - .5), .5); al = max(al, M(fm).y * step(.5, max(abs(f.x - .5), abs(f.y - .5))));
+  return vec4(mix(bk.rgb, fr.rgb, al), mix(bk.a, fr.a, al)); }
 
 //@ tileflow | Square by square | tr | Collage
 //@p n | Squares across | 8 | 60 | 30
