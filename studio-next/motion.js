@@ -57,16 +57,27 @@ function aniAt(it, t, len) {
   const add = a => { r.x += a.x; r.y += a.y; r.s *= a.s; r.r += a.r; r.o *= a.o; }; if (A.in && t < di) add(aniEnd(A.in[0], Math.max(0, t / di))); if (A.out && len - t < dq) add(aniEnd(A.out[0], Math.max(0, (len - t) / dq)));
   if (A.loop) { const [n, f] = A.loop, w = Math.sin(6.28319 * f * t); if (n === "float") r.y += .014 * w; else if (n === "sway") r.r += 9 * w; else if (n === "pulse") r.s *= 1 + .07 * w; else if (n === "spin") r.r += 360 * f * t; else if (n === "blink") r.o *= (f * t) % 1 < .5 ? 1 : 0; else if (n === "jitter" || n === "shake") { const j = Math.floor(t * f * 8 + 1e-6), m = n === "shake" ? .011 : .0035; r.x += (rnd1(j) - .5) * 2 * m; r.y += (rnd1(j + 500) - .5) * 2 * m; r.r += (rnd1(j + 900) - .5) * (n === "shake" ? 3 : 4); } }
   return r; }
+// Camera moves for a picture that fills the frame: it.mv = { n: name, v: 0..1 how much, a, b: which part of the move (after a split), o: seconds already gone }.
+// Gives where the picture goes: x, y in frame sizes, s = size times, r = degrees; always big enough to cover the frame. Python twin: elements.py mv_at
+const MOVES = { push: "Push in", pull: "Pull out", left: "Pan left", right: "Pan right", up: "Tilt up", down: "Tilt down", drift: "Drift", punch: "Punch in", snap: "Snap back", turn: "Slow turn" };
+function mvAt(it, t, len, hw = 16 / 9) {
+  const m = it && it.mv; if (!m) return null; const v = m.v ?? .4, a = m.a ?? 0, f = a + ((m.b ?? 1) - a) * Math.max(0, Math.min(1, t / len)), u = t + (m.o || 0), q = { x: 0, y: 0, s: 1, r: 0 }, n = m.n;
+  if (n === "push") q.s = 1 + .4 * v * f; else if (n === "pull") q.s = 1 + .4 * v * (1 - f); else if (n === "left" || n === "right") { q.s = 1 + .35 * v; q.x = (q.s - 1) / 2 * (n === "left" ? 2 * f - 1 : 1 - 2 * f); } else if (n === "up" || n === "down") { q.s = 1 + .35 * v; q.y = (q.s - 1) / 2 * (n === "up" ? 2 * f - 1 : 1 - 2 * f); }
+  else if (n === "drift") { q.s = 1 + .2 * v; q.x = (q.s - 1) * .42 * Math.sin(u * 1.1); q.y = (q.s - 1) * .42 * Math.sin(u * .8 + 1); } else if (n === "punch") { const k = Math.min(1, u / .28); q.s = 1 + .5 * v * (1 - (1 - k) ** 3); } else if (n === "snap") q.s = 1 + .5 * v * Math.exp(-u * 7);
+  else if (n === "turn") { const g = 7 * v, c = g * Math.PI / 180; q.r = g * (2 * f - 1); q.s = Math.cos(c) + hw * Math.sin(c); } return q; }
 function setKey(it, prop, t, v, ease) {   // adds or replaces the key at t
   it.k = it.k || {}; const K = it.k[prop] = it.k[prop] || [], i = K.findIndex(k => Math.abs(k[0] - t) < .02); v = +(+v).toFixed(4);
   if (i >= 0) { K[i][1] = v; if (ease) K[i][2] = ease; } else { K.push([+t.toFixed(3), v, ease || "smooth"]); K.sort((a, b) => a[0] - b[0]); }
 }
+function splitMoves(a, b, at, len) {   // the first half keeps the way in, the second the way out; a camera move carries on across the cut
+  if (a.ani) { a.ani = { ...a.ani }; b.ani = { ...b.ani }; delete a.ani.out; delete b.ani.in; for (const x of [a, b]) if (!Object.keys(x.ani).length) delete x.ani; }
+  if (a.mv) { const m = a.mv, p = m.a ?? 0, q = m.b ?? 1, c = +(p + (q - p) * at / len).toFixed(4); a.mv = { ...m, a: p, b: c }; b.mv = { ...m, a: c, b: q, o: +((m.o || 0) + at).toFixed(3) }; } }
 function splitItem(it, at, len) {   // two items that together move exactly as one did. at = seconds into it
   const a = JSON.parse(JSON.stringify(it)), b = JSON.parse(JSON.stringify(it));
   for (const p in it.k || {}) { const v = +keyAt(it.k[p], at).toFixed(4);
     a.k[p] = [...it.k[p].filter(k => k[0] < at - .02), [+at.toFixed(3), v, "linear"]]; b.k[p] = [[0, v, "linear"], ...it.k[p].filter(k => k[0] > at + .02).map(k => [+(k[0] - at).toFixed(3), k[1], k[2]])]; }
   b.in = +((it.in || 0) + rampT(it, at, len)).toFixed(3);
   if (it.ramp) { const f = at / len, sp = +rampSpeed(it, at, len).toFixed(3); a.ramp = [...it.ramp.filter(r => r[0] < f - .01).map(r => [+(r[0] / f).toFixed(4), r[1]]), [1, sp]]; b.ramp = [[0, sp], ...it.ramp.filter(r => r[0] > f + .01).map(r => [+((r[0] - f) / (1 - f)).toFixed(4), r[1]])]; }
-  delete a.tout; delete b.tin; return [a, b];
+  splitMoves(a, b, at, len); delete a.tout; delete b.tin; return [a, b];
 }
-if (typeof module !== "undefined") module.exports = { aniAt, bez, keyAt, val, rampT, rampSpeed, splitItem, setKey, EASES, RAMPS };
+if (typeof module !== "undefined") module.exports = { mvAt, splitMoves, aniAt, bez, keyAt, val, rampT, rampSpeed, splitItem, setKey, EASES, RAMPS };

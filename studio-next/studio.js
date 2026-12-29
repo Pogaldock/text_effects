@@ -228,7 +228,9 @@ void main(){ float s[25]; for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++
   o = vec4(texture(uT, v).rgb * a, a); }`;
 let GPU_ = null; const GPUNAME = () => { if (GPU_ == null) try { const g = document.createElement("canvas").getContext("webgl2"), x = g.getExtension("WEBGL_debug_renderer_info"); GPU_ = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) { GPU_ = "none"; } return GPU_; };   // without a real graphics chip the canvas filters are quicker
 let MAT = null; function matte() { if (MAT == null && !EXP && !Q.get("gl") && /swiftshader|llvmpipe|software|none/i.test(GPUNAME())) MAT = 0; if (MAT === 0) return null; try { if (!MAT) { MAT = glPass(PXW(), PXH(), MATTE_FS); MAT.c.addEventListener("webglcontextlost", () => { MAT = 0; REDRAW = 1; setTimeout(() => MAT = null, 3000); }); } MAT.run(YOU(0), YOU(1)); return MAT.c; } catch (e) { console.warn("cut-out", e); MAT = 0; return null; } }
-function drawHim(scale, xc, lift = 0) {
+function drawHim(scale, xc, lift = 0) {   // your own ready-made animation (ani) sits on top of the size and place
+  const hb = find(ED.him, T), an = hb?.ani && !CLEAN ? aniAt(hb, CLK(hb.s, T), Math.max(.01, CLK(hb.s, hb.e))) : null; if (an) { scale *= an.s; xc += an.x; lift -= an.y; if (an.o <= 0 || scale < .01) { HIM_BOX = null; return; } }
+  const put = (a, px, py, nw, nh) => { if (!an) { ctx.drawImage(...a, px, py, nw, nh); return; } ctx.save(); ctx.globalAlpha = Math.min(1, an.o); ctx.translate(px + nw / 2, py + nh / 2); ctx.rotate(an.r * Math.PI / 180); ctx.drawImage(...a, -nw / 2, -nh / 2, nw, nh); ctx.restore(); };
   HIM_BOX = null; if (CLEAN & 2) return;
   const vT = YOU(0), vA = YOU(1), N = smC.width, U = W / N; if (!vT || !vA) return;
   let x0 = 999, x1 = -1, y0 = 999, y1 = -1; if (EXP?.box) [x0, y0, x1, y1] = EXP.box; else {
@@ -238,11 +240,11 @@ function drawHim(scale, xc, lift = 0) {
   if (x1 < 0) return;
   const bx = x0 * U, by = y0 * U, bw = (x1 + 1) * U - bx, bh = Math.min(H, (y1 + 1) * U) - by, from = c => { const k = c.width / W; return [c, bx * k, by * k, bw * k, bh * k]; };
   const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh - lift * H, M = matte();
-  if (M) { ctx.drawImage(...from(himFx(M)), px, py, nw, nh); HIM_BOX = { px, py, nw, nh }; return; }
+  if (M) { put(from(himFx(M)), px, py, nw, nh); HIM_BOX = { px, py, nw, nh }; return; }
   mctx.clearRect(0, 0, W, H); mctx.filter = "url(#l2a)"; mctx.drawImage(vA, 0, 0, W, H); mctx.filter = "none";
   yctx.globalCompositeOperation = "copy"; yctx.drawImage(vT, 0, 0, W, H);
   yctx.globalCompositeOperation = "destination-in"; yctx.drawImage(maskC, 0, 0); yctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(...from(himFx(youC)), px, py, nw, nh);
+  put(from(himFx(youC)), px, py, nw, nh);
   HIM_BOX = { px, py, nw, nh };
 }
 // ---- the filter on you: a finish preset from the effects site, run by a hidden copy of it (same shaders as the site).
@@ -737,7 +739,7 @@ function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
-const CONTENT = ["src", "crop", "credit", "url", "in", "bright", "fx", "k", "ramp", "rate"];   // what moves with a background when blocks swap (the time slot stays, and so does the transition into it)
+const CONTENT = ["src", "crop", "credit", "url", "in", "bright", "fx", "k", "ramp", "rate", "mv"];   // what moves with a background when blocks swap (the time slot stays, and so does the transition into it)
 function dragSwap(e, i, el) {   // drag a background onto another: they trade places
   const x0 = e.clientX; let ghost = null, target = null;
   const mv = ev => {
@@ -851,6 +853,7 @@ function renderInsp() {
       <div class="row"><label>look</label><div class="seg"><button id="mFull" class="${it.mode === "full" ? "on" : ""}">full frame</button><button id="mCut" class="${it.mode !== "full" ? "on" : ""}">cut out</button></div></div>` +
       (it.mode !== "full" ? youUI(it) : "");
     $("mFull").onclick = () => change(() => { it.mode = "full"; }, "Full frame"); $("mCut").onclick = () => change(() => { it.mode = "cutout"; it.scale ??= .55; it.x ??= .5; }, "Cut out"); wireYou();
+    if (it.mode !== "full") { const d = document.createElement("div"); d.innerHTML = `<h3 style="margin-top:14px">Animate you</h3><div class="note">For this block of you. The way in plays at its start, the way out at its end.</div>` + aniUI(it); box.append(d); wireAni(it, d); }
   } else {
     const clips = [...new Set(ED.takeovers.map(x => x.clip).filter(Boolean))], live = !!it.fx;
     const full = live ? TKRUN.D : (VDUR["tk:" + it.clip] || 0) - (it.offset ?? .15), span = tkSpan(it, TKRUN.D);
