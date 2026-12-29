@@ -176,7 +176,7 @@ function toggleSoundMode(on) {
 // music + effects with their volume, fades and ducking; then levelled to about -14 LUFS with peaks under -1 dB.
 async function takeAudio() {
   let blob = null;
-  try { blob = await hiresBlob("take.mp4"); } catch (e) { const u = await media("take.mp4"); blob = await (await fetch(u)).blob(); }
+  try { const cd = (p) => window.TAKEP?.(p); blob = await hiresBlob("take.mp4", cd); } catch (e) { if (typeof EXP !== "undefined" && XBUSY && hiresHas("take.mp4")) throw e; const u = await media("take.mp4"); blob = await (await fetch(u)).blob(); }
   ACX = ACX || new AudioContext(); return await ACX.decodeAudioData(await blob.arrayBuffer());
 }
 async function mixSound(say) {   // -> { ch: [left, right], SR, gain, LEN, missing }. Used by Export sound and by Render: the same mix, always

@@ -1343,15 +1343,20 @@ async function renderCaptionLayer() {
 // alpha) in reel order and puts it on branch him-layer. pipeline/compositor/reel.py --himvid uses it for you.
 const himDeps = () => ({ keep: ED.keep, himfx: HIMFX(), him: ED.him.map(h => [h.s, h.e, h.mode || "cutout"]),
   cam: ED.bg.filter(b => b.src === "camera").map(b => [b.s, b.e]), tk: ED.takeovers.map(t => [t.s, t.dur]) });
-async function hiresBlob(name, onp) {   // full-size file stored in pieces on studio-media <project>/hires/, cached in the browser
-  const pre = ED.media.dir + "/hires/" + name + ".part", parts = Object.keys(TREE).filter(k => k.startsWith(pre)).sort(), out = [];
-  const one = ED.media.dir + "/render/" + name; if (!parts.length && TREE[one]) { const c = await caches.open("reel-studio"), key = "https://studio.cache/" + TREE[one]; let q = await c.match(key); if (!q) { const g = await gh(`contents/${encPath(one)}?ref=${ED.media.branch}`, { headers: { Accept: "application/vnd.github.raw" } }); if (g.ok) { await c.put(key, new Response(await g.blob())); q = await c.match(key); } } if (q) { onp && onp(1); return new Blob([await q.blob()], { type: "video/mp4" }); } }   // most projects: the copy the cloud renders from
+async function bigBlob(path, onp, type) {   // a big file from the project's media: in pieces, a few at a time, each one tried again by itself (GitHub cuts long downloads off after ~40 s). Kept in this browser by its hash
+  const sha = TREE[path], c = await caches.open("reel-studio"), key = "https://studio.cache/" + sha; let r = await c.match(key); if (r) { onp?.(1); return r.blob(); }
+  const Z = 8 << 20, link = async () => { const q = await gh(`contents/${encPath(path)}?ref=${ED.media.branch}`, { headers: { Accept: "application/vnd.github.object" }, cache: "no-store" }); if (!q.ok) throw new Error("GitHub said " + q.status); return q.json(); }; let info = await link(); const size = info.size, n = Math.ceil(size / Z), out = [], got = new Array(n).fill(0); let next = 0;
+  const one = async k => { const a = k * Z, b = Math.min(size, a + Z) - 1, pk = key + "/" + k, had = await c.match(pk); if (had) { out[k] = await had.blob(); got[k] = b - a + 1; return; }
+    for (let go = 0; ; go++) try { const ab = new AbortController(); let idle = setTimeout(() => ab.abort(), 20000); const q = await fetch(info.download_url, { headers: { Range: `bytes=${a}-${b}` }, signal: ab.signal, cache: "no-store" }); if (q.status !== 206) throw new Error("status " + q.status); const rd = q.body.getReader(), P = []; got[k] = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; clearTimeout(idle); idle = setTimeout(() => ab.abort(), 20000); P.push(value); got[k] += value.length; onp?.(got.reduce((x, y) => x + y, 0) / size); } clearTimeout(idle); if (got[k] !== b - a + 1) throw new Error("cut short"); out[k] = new Blob(P); await c.put(pk, new Response(out[k])).catch(() => {}); return; }
+      catch (e) { if (go >= 5) throw new Error("the download keeps stopping (" + e.message + ")"); await new Promise(r => setTimeout(r, 800 * (go + 1))); if (go) info = await link().catch(() => info); } };
+  await Promise.all([0, 1, 2].map(async () => { while (next < n) await one(next++); })); const all = new Blob(out, { type: type || "" }); await c.put(key, new Response(all)).catch(() => {}); for (let k = 0; k < n; k++) c.delete(key + "/" + k); return all; }
+const hiresHas = name => Object.keys(TREE).some(k => k.startsWith(ED.media.dir + "/hires/" + name + ".part")) || !!TREE[ED.media.dir + "/render/" + name];
+async function hiresBlob(name, onp) {   // full-size file: stored in pieces on studio-media <project>/hires/, or as one file in <project>/render/ (what the cloud uses)
+  const pre = ED.media.dir + "/hires/" + name + ".part", one = ED.media.dir + "/render/" + name, parts = Object.keys(TREE).filter(k => k.startsWith(pre)).sort(), out = [];
+  if (!parts.length && TREE[one]) return new Blob([await bigBlob(one, onp)], { type: "video/mp4" });
   if (!parts.length) throw new Error("the full-size " + name + " isn't uploaded for this project yet (ask Claude)");
-  const cache = await caches.open("reel-studio");
-  for (let i = 0; i < parts.length; i++) { const key = "https://studio.cache/" + TREE[parts[i]]; let res = await cache.match(key);
-    if (!res) { const r = await gh(`contents/${encPath(parts[i])}?ref=${ED.media.branch}`, { headers: { Accept: "application/vnd.github.raw" } }); if (!r.ok) throw new Error("download failed: " + parts[i]);
-      await cache.put(key, new Response(await r.blob())); res = await cache.match(key); }
-    out.push(await res.blob()); onp && onp((i + 1) / parts.length); }
+  for (let i = 0; i < parts.length; i++) out.push(await bigBlob(parts[i], f => onp && onp((i + f) / parts.length)));
   return new Blob(out, { type: "video/mp4" });
 }
 async function loadScript(src) { if ([...document.scripts].some(x => x.src.endsWith(src))) return; await new Promise((r, j) => { const sc = document.createElement("script"); sc.src = src; sc.onload = r; sc.onerror = j; document.head.appendChild(sc); }); }
