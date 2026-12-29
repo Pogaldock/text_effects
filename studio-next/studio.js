@@ -108,6 +108,8 @@ async function tkVid(clip) {
 // so they move when you play AND when you scrub, timed like the render (from the start of their block).
 const ANIM = {};
 const URLS = {};   // images that live on the web (from your library or a search): name -> address; the render downloads them
+let EXP = null;   // export.js: making the finished video right here
+const YOU = i => EXP ? EXP.you[i] : (i ? vAlpha : vTake).readyState >= 2 ? (i ? vAlpha : vTake) : null;   // the frame of you, and of your cut-out
 let CLEAN = 0;   // tools.js: 1 = the picture without elements, captions, credit and filter; 2 = without you either
 let URLHOOK = null;   // bring.js: files made in this session
 const imgURL = async name => { const l = URLHOOK && URLHOOK(name); if (l) return l; const u = await media("imgs/" + name); if (u) return u; const x = URLS[name] || ([...ED.bg, ...(ED.over || [])].find(b => b.src === name && b.url) || (ED.bin || []).find(b => b.name === name))?.url; return x || null; };
@@ -225,21 +227,21 @@ void main(){ float s[25]; for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++
   for (int y = 1; y < 4; y++) for (int x = 1; x < 4; x++) { float m = 1.; for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) m = min(m, s[(y + j) * 5 + x + i]); a += m * ((x == 2 && y == 2) ? .6187 : (x == 2 || y == 2) ? .0838 : .0114); }
   o = vec4(texture(uT, v).rgb * a, a); }`;
 let GPU_ = null; const GPUNAME = () => { if (GPU_ == null) try { const g = document.createElement("canvas").getContext("webgl2"), x = g.getExtension("WEBGL_debug_renderer_info"); GPU_ = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) { GPU_ = "none"; } return GPU_; };   // without a real graphics chip the canvas filters are quicker
-let MAT = null; function matte() { if (MAT == null && !Q.get("gl") && /swiftshader|llvmpipe|software|none/i.test(GPUNAME())) MAT = 0; if (MAT === 0) return null; try { if (!MAT) { MAT = glPass(W, H, MATTE_FS); MAT.c.addEventListener("webglcontextlost", () => { MAT = 0; REDRAW = 1; setTimeout(() => MAT = null, 3000); }); } MAT.run(vTake, vAlpha); return MAT.c; } catch (e) { console.warn("cut-out", e); MAT = 0; return null; } }
+let MAT = null; function matte() { if (MAT == null && !EXP && !Q.get("gl") && /swiftshader|llvmpipe|software|none/i.test(GPUNAME())) MAT = 0; if (MAT === 0) return null; try { if (!MAT) { MAT = glPass(PXW(), PXH(), MATTE_FS); MAT.c.addEventListener("webglcontextlost", () => { MAT = 0; REDRAW = 1; setTimeout(() => MAT = null, 3000); }); } MAT.run(YOU(0), YOU(1)); return MAT.c; } catch (e) { console.warn("cut-out", e); MAT = 0; return null; } }
 function drawHim(scale, xc, lift = 0) {
   HIM_BOX = null; if (CLEAN & 2) return;
-  if (vAlpha.readyState < 2 || vTake.readyState < 2) return;
-  sctx.drawImage(vAlpha, 0, 0, 54, 96); const d = sctx.getImageData(0, 0, 54, 96).data;
-  let x0 = 99, x1 = -1, y0 = 99, y1 = -1;
-  for (let y = 0; y < 96; y++) for (let x = 0; x < 54; x++) if (d[(y * 54 + x) * 4] > 25) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const vT = YOU(0), vA = YOU(1), N = smC.width, U = W / N; if (!vT || !vA) return;
+  sctx.drawImage(vA, 0, 0, N, smC.height); const d = sctx.getImageData(0, 0, N, smC.height).data;
+  let x0 = 999, x1 = -1, y0 = 999, y1 = -1;
+  for (let y = 0; y < smC.height; y++) for (let x = 0; x < N; x++) if (d[(y * N + x) * 4] > 25) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return;
-  const bx = x0 * 10, by = y0 * 10, bw = (x1 + 1) * 10 - bx, bh = Math.min(H, (y1 + 1) * 10) - by;
+  const bx = x0 * U, by = y0 * U, bw = (x1 + 1) * U - bx, bh = Math.min(H, (y1 + 1) * U) - by, from = c => { const k = c.width / W; return [c, bx * k, by * k, bw * k, bh * k]; };
   const nw = bw * scale, nh = bh * scale, px = xc * W - nw / 2, py = H - nh - lift * H, M = matte();
-  if (M) { ctx.drawImage(himFx(M), bx, by, bw, bh, px, py, nw, nh); HIM_BOX = { px, py, nw, nh }; return; }
-  mctx.clearRect(0, 0, W, H); mctx.filter = "url(#l2a)"; mctx.drawImage(vAlpha, 0, 0, W, H); mctx.filter = "none";
-  yctx.globalCompositeOperation = "copy"; yctx.drawImage(vTake, 0, 0, W, H);
+  if (M) { ctx.drawImage(...from(himFx(M)), px, py, nw, nh); HIM_BOX = { px, py, nw, nh }; return; }
+  mctx.clearRect(0, 0, W, H); mctx.filter = "url(#l2a)"; mctx.drawImage(vA, 0, 0, W, H); mctx.filter = "none";
+  yctx.globalCompositeOperation = "copy"; yctx.drawImage(vT, 0, 0, W, H);
   yctx.globalCompositeOperation = "destination-in"; yctx.drawImage(maskC, 0, 0); yctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(himFx(youC), bx, by, bw, bh, px, py, nw, nh);
+  ctx.drawImage(...from(himFx(youC)), px, py, nw, nh);
   HIM_BOX = { px, py, nw, nh };
 }
 // ---- the filter on you: a finish preset from the effects site, run by a hidden copy of it (same shaders as the site).
@@ -273,11 +275,11 @@ function himFx(src) {   // returns the filtered picture of you (or src untouched
   const f = HIMFX(); if (f.preset === "Off" || !(f.amount > 0)) return src;
   if (!HW) { himWin(); return src; }
   const key = f.preset + "|" + f.amount; if (key !== HKEY) { HKEY = key; HFIN = HW.headless.finFor(f.preset, f.amount); }
-  try { HW.headless.filterFrame(src, HFIN, T, W, H, false); return HE.cv; } catch (e) { console.warn("him filter", e); return src; }
+  try { HW.headless.filterFrame(src, HFIN, T, PXW(), PXH(), false); return HE.cv; } catch (e) { console.warn("him filter", e); return src; }
 }
 let FI = 0;
 function finish(k) { if (CLEAN) return;   // preview of the subtle finish: colour speckle + vignette (halation only shows in the render)
-  if (k <= 0) return;
+  if (k <= 0) return; if (EXP) return exFinish(k);
   ctx.save(); ctx.globalCompositeOperation = "overlay"; ctx.globalAlpha = .16 * k; ctx.imageSmoothingEnabled = false;
   ctx.drawImage(NOISE[(FI++ >> 1) % 4], 0, 0, W, H); ctx.restore();
   const g = ctx.createRadialGradient(W / 2, H / 2, H * .2, W / 2, H / 2, H * .62); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${.28 * k})`);
@@ -374,16 +376,16 @@ function drawCredit(c) { if (CLEAN) return;   // same placement maths as reel.py
   ctx.fillText(c, left ? 16 * S : W - 16 * S, top ? 16 * S : H - 16 * S); ctx.restore();
 }
 function draw() {
-  if (!ED) return; VIDNOW.clear();
+  if (!ED || (EXP && !EXP.on)) return; VIDNOW.clear();
   const tk = activeTk(T);
   if (tk) {
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
     if (tk.fx) { if (TKRUN.key === JSON.stringify(tk.fx) && TKRUN.w) { TKRUN.w.headless.frame(CLK(tk.s, T) / tk.dur * tkSpan(tk, TKRUN.D) + (tk.offset || 0)); ctx.drawImage(TKRUN.w.E.cv, 0, 0, W, H); } else loadTk(tk); }
-    else { const v = TKV[tk.clip]; if (v && v.readyState >= 2) ctx.drawImage(v, 0, 0, W, H); }
+    else { const v = EXP ? EXP.tkf : TKV[tk.clip]; if (v && (EXP || v.readyState >= 2)) ctx.drawImage(v, 0, 0, W, H); }
     { const g = himAt(T); drawHim(g.scale, g.x, g.y); } finish(ED.look.takeover_filter); drawElements(false); if (tk.caps) drawCaption(); return;
   }
   const b = find(ED.bg, T), hm = find(ED.him, T) || { mode: "cutout", scale: .6, x: .5 };
-  if ((b && b.src === "camera") || hm.mode === "full") { if (vTake.readyState >= 2) { yctx.globalCompositeOperation = "copy"; yctx.drawImage(vTake, 0, 0, W, H); yctx.globalCompositeOperation = "source-over"; ctx.drawImage(himFx(youC), 0, 0); } HIM_BOX = null; finish(ED.look.filter); }
+  if ((b && b.src === "camera") || hm.mode === "full") { if (YOU(0)) { yctx.globalCompositeOperation = "copy"; yctx.drawImage(YOU(0), 0, 0, W, H); yctx.globalCompositeOperation = "source-over"; ctx.drawImage(himFx(youC), 0, 0, W, H); } HIM_BOX = null; finish(ED.look.filter); }
   else {
     drawBackground(b); drawElements(true);
     const g = himAt(T); drawHim(g.scale, g.x, g.y); finish(ED.look.filter);
@@ -421,6 +423,7 @@ function speed(now) {
   if (SPD.bad >= 2 && QPLAY > .5) { QPLAY = QPLAY > .8 ? .72 : .5; SPD.bad = 0; setQ(QPLAY); }
 }
 function loop() {
+  if (EXP) { requestAnimationFrame(loop); return; }
   if (playing) { speed(performance.now());
     T = vTake.currentTime;
     const seg = ED.keep[PLAYSEG];   // at the end of a section, jump to the next section in the reel's order
@@ -1361,7 +1364,7 @@ async function demux(blob) {   // mp4 -> {config, samples} with mp4box.js
       if (samples.length >= tr.nb_samples) {
         const trak = f.getTrackById(tr.id); let desc = null;
         for (const e of trak.mdia.minf.stbl.stsd.entries) { const b = e.avcC || e.hvcC; if (b) { const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); b.write(ds); desc = new Uint8Array(ds.buffer, 8); break; } }
-        res({ config: { codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height, description: desc }, samples, ts: tr.timescale });
+        res({ config: { codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height, description: desc }, samples, ts: tr.timescale, turned: !!(tr.matrix && (tr.matrix[1] || tr.matrix[3] || tr.matrix[0] < 0)) });
       } };
     f.appendBuffer(buf); f.flush();
   });

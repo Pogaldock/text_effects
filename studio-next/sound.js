@@ -24,8 +24,8 @@ async function sndLoad(name) {
   if (isSynth(name)) return SND[name] = SND[name] || beepSound(name);
   if (SND[name]?.buf) return SND[name]; if (SND[name]?.p) return SND[name].p;
   const p = (async () => {
-    const sha = TREE[audioPath(name)]; if (!sha) throw new Error("not uploaded: " + name);
-    const cache = await caches.open("reel-studio"), key = "https://studio.cache/" + sha; let res = await cache.match(key);
+    const sha = BASE ? "test-" + BASE + name : TREE[audioPath(name)]; if (!sha) throw new Error("not uploaded: " + name);
+    const cache = await caches.open("reel-studio"), key = "https://studio.cache/" + sha; let res = BASE ? await fetch(BASE + "/media/audio/" + encPath(name)) : await cache.match(key);
     if (!res) { const r = await gh(`contents/${encPath(audioPath(name))}?ref=${ED.media.branch}`, { headers: { Accept: "application/vnd.github.raw" } }); if (!r.ok) throw new Error("download failed"); await cache.put(key, new Response(await r.blob())); res = await cache.match(key); }
     ACX = ACX || new AudioContext(); const buf = await ACX.decodeAudioData(await (await res.blob()).arrayBuffer());
     const d = buf.getChannelData(0), rate = 200, n = Math.ceil(buf.duration * rate), pk = new Float32Array(n), step = Math.floor(buf.sampleRate / rate);

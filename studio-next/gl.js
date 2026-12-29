@@ -11,7 +11,7 @@ function parseFx(src) {
     for (const m of s.matchAll(/^\/\/@v (.+)$/gm)) { const [vid, vn, set] = m[1].split("|").map(x => x.trim()), [k, v] = set.split("="); out.push({ id: vid, name: vn, kind, group, code, params: P.map(q => q.key === k ? { ...q, def: +v } : q), ...(tex ? { tex } : {}) }); } }   // the same effect under its own name, starting on another setting
   return out;
 }
-const fragOf = f => `#version 300 es\nprecision highp float; precision highp int; in vec2 vuv; out vec4 outc; uniform sampler2D ta, tb, tm; uniform vec2 res; uniform float t, L, p, asp, hasm;\n${f.params.map(q => `uniform float ${q.key};`).join(" ")}\nvec4 A(vec2 u) { return texture(ta, u); }\nvec4 B(vec2 u) { return texture(tb, u); }\nfloat Qm(vec2 u, vec2 o) { vec2 e = .75 / vec2(textureSize(tm, 0)); return texture(tm, clamp(u * .5, e, .5 - e) + o).g; }\nvec2 M(vec2 u) { if (hasm > 1.5) { u = clamp(u, vec2(.002), vec2(.998)); return vec2(texture(tm, vec2(u.x * .5, u.y)).g, texture(tm, vec2(.5 + u.x * .5, u.y)).g); } return vec2(Qm(u, vec2(0.)), Qm(u, vec2(.5, 0.))); }\nfloat Nb(vec2 u) { return Qm(u, vec2(.5)); }\nvec3 P(vec2 u) { vec2 e = .75 / vec2(textureSize(tm, 0)); return texture(tm, clamp(u * .5, e, .5 - e) + vec2(0., .5)).rgb; }\n${COMMON}\n${f.code}\nvoid main() { outc = clamp(run(vuv), 0., 1.); }`;
+const fragOf = f => `#version 300 es\nprecision highp float; precision highp int; in vec2 vuv; out vec4 outc; uniform sampler2D ta, tb, tm; uniform vec2 res; uniform float t, L, p, asp, hasm;\n${f.params.map(q => `uniform float ${q.key};`).join(" ")}\nvec4 A(vec2 u) { return texture(ta, u); }\nvec4 B(vec2 u) { return texture(tb, u); }\nfloat Qm(vec2 u, vec2 o) { vec2 e = .75 / vec2(textureSize(tm, 0)); return texture(tm, clamp(u * .5, e, .5 - e) + o).g; }\nvec2 M(vec2 u) { if (hasm > 1.5 && hasm < 2.5) { u = clamp(u, vec2(.002), vec2(.998)); return vec2(texture(tm, vec2(u.x * .5, u.y)).g, texture(tm, vec2(.5 + u.x * .5, u.y)).g); } return vec2(Qm(u, vec2(0.)), Qm(u, vec2(.5, 0.))); }\nfloat Nb(vec2 u) { return Qm(u, vec2(.5)); }\nvec3 P(vec2 u) { vec2 e = .75 / vec2(textureSize(tm, 0)); return texture(tm, clamp(u * .5, e, .5 - e) + vec2(0., .5)).rgb; }\n${COMMON}\n${f.code}\nvoid main() { outc = clamp(run(vuv), 0., 1.); }`;
 const VERT = "#version 300 es\nin vec2 q; out vec2 vuv; uniform float flip; void main() { vuv = vec2(q.x * .5 + .5, .5 - q.y * .5 * flip); gl_Position = vec4(q, 0, 1); }";
 async function loadFx(url) { FX.list = parseFx(await (await fetch(url, { cache: "no-cache" })).text()); for (const f of FX.list) { FX.by[f.id] = f; if (f.tex) { const im = new Image(); im.onload = () => { f.img = im; REDRAW = 1; }; if (f.tex[0] === "@") privTex(f.tex.slice(1)).then(u => { if (u) im.src = u; }); else im.src = f.tex; } } }
 // an effect's own picture that is not public: it sits next to the project media (studio-media/_shared) and comes in with your key
@@ -21,8 +21,9 @@ function glInit() {
   const b = GL.createBuffer(); GL.bindBuffer(GL.ARRAY_BUFFER, b); GL.bufferData(GL.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), GL.STATIC_DRAW);
   const tex = () => { const x = GL.createTexture(); GL.bindTexture(GL.TEXTURE_2D, x); for (const [k, v] of [[GL.TEXTURE_MIN_FILTER, GL.LINEAR], [GL.TEXTURE_MAG_FILTER, GL.LINEAR], [GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE], [GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE]]) GL.texParameteri(GL.TEXTURE_2D, k, v); return x; };
   TEXA = tex(); TEXB = tex(); TEXM = tex(); HELDM = null; TEXF = [tex(), tex()]; FBO = [GL.createFramebuffer(), GL.createFramebuffer()];
-  glCv.addEventListener("webglcontextlost", e => { e.preventDefault(); GL = null; PROG = {}; HELD = null; }); return true;
+  glCv.addEventListener("webglcontextlost", e => { e.preventDefault(); GL = null; PROG = {}; HELD = null; KEPT.clear(); }); return true;
 }
+const COPYFX = { id: "@copy", params: [], code: "vec4 run(vec2 uv) { return A(uv); }" };
 function prog(f) {
   if (PROG[f.id] !== undefined) return PROG[f.id];
   const mkS = (ty, s) => { const x = GL.createShader(ty); GL.shaderSource(x, s); GL.compileShader(x); if (!GL.getShaderParameter(x, GL.COMPILE_STATUS)) throw new Error(f.id + ": " + GL.getShaderInfoLog(x)); return x; };
@@ -32,18 +33,25 @@ function prog(f) {
 }
 function upload(tx, src) { GL.bindTexture(GL.TEXTURE_2D, tx); GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, GL.RGBA, GL.UNSIGNED_BYTE, src); }
 // steps = [{f, v: {slider values}, t, L, p}]. a (and b, for a transition) are canvases, w x h. Returns the hidden canvas with the result.
-function runFx(steps, a, b, w, h, m) {   // m = the picture's map (maps.js): nearness | subject
+// a wiggling photo has only 4 different views: each is drawn once and kept (sig = which picture it is; null = it moves, so nothing is kept)
+const KEPT = new Map(); const keptDrop = n => { while (KEPT.size > n) { const [k, x] = KEPT.entries().next().value; GL?.deleteTexture(x.t); GL?.deleteFramebuffer(x.f); KEPT.delete(k); } };
+function wigKey(s, sig, w, h, m) { const v = q => s.v?.[q] ?? s.f.params.find(p => p.key === q).def; if (v("snap") < .5) return null; const f = (s.t * v("speed") + 1e-3) % 1, k = v("snap") < 1.5 ? Math.abs(Math.floor(f * 6) - 3) : f < .5 ? 1 : 0; return [sig, w, h, m ? m.sig + m.ver : "-", k, ...s.f.params.map(p => v(p.key))].join("|"); }
+function runFx(steps, a, b, w, h, m, sig) {   // m = the picture's map (maps.js): nearness | subject
   if (!GL && !glInit()) return a; steps = steps.filter(s => s.f && prog(s.f)); if (!steps.length) return a;
   if (glCv.width !== w || glCv.height !== h) { glCv.width = w; glCv.height = h; for (let i = 0; i < 2; i++) { GL.bindTexture(GL.TEXTURE_2D, TEXF[i]); GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, w, h, 0, GL.RGBA, GL.UNSIGNED_BYTE, null); GL.bindFramebuffer(GL.FRAMEBUFFER, FBO[i]); GL.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, TEXF[i], 0); } }
-  upload(TEXA, a); if (b) { upload(TEXB, b); HELD = null; } else { const f = steps.find(s => s.f.img); if (f && HELD !== f.f.id) { upload(TEXB, f.f.img); HELD = f.f.id; } }   // an effect's own picture (the static) goes up once and stays
+  const wk = sig && !b && steps[0].f.id === "wiggle" ? wigKey(steps[0], sig, w, h, m) : null; let kept = wk && KEPT.get(wk);
+  if (!kept) upload(TEXA, a); if (b) { upload(TEXB, b); HELD = null; } else { const f = steps.find(s => s.f.img); if (f && HELD !== f.f.id) { upload(TEXB, f.f.img); HELD = f.f.id; } }   // an effect's own picture (the static) goes up once and stays
   if (m && HELDM !== m.sig + m.ver) { upload(TEXM, m); HELDM = m.sig + m.ver; }
   GL.viewport(0, 0, w, h); GL.disable(GL.BLEND); GL.enableVertexAttribArray(0); GL.vertexAttribPointer(0, 2, GL.FLOAT, false, 0, 0);
-  let src = TEXA;
-  steps.forEach((s, i) => { const { P, u } = prog(s.f), last = i === steps.length - 1; GL.useProgram(P); GL.bindFramebuffer(GL.FRAMEBUFFER, last ? null : FBO[i % 2]);
+  function one(s, src, fbo, flip) { const { P, u } = prog(s.f); GL.useProgram(P); GL.bindFramebuffer(GL.FRAMEBUFFER, fbo);
     if (!b && s.f.img && HELD !== s.f.id) { GL.activeTexture(GL.TEXTURE1); upload(TEXB, s.f.img); HELD = s.f.id; }   // two effects in a row with a picture each
-    GL.activeTexture(GL.TEXTURE0); GL.bindTexture(GL.TEXTURE_2D, src); GL.uniform1i(u.ta, 0); GL.activeTexture(GL.TEXTURE1); GL.bindTexture(GL.TEXTURE_2D, TEXB); GL.uniform1i(u.tb, 1); GL.activeTexture(GL.TEXTURE2); GL.bindTexture(GL.TEXTURE_2D, TEXM); GL.uniform1i(u.tm, 2); GL.uniform1f(u.hasm, m ? (m.quad ? 1 : 2) : 0); GL.activeTexture(GL.TEXTURE0);
-    GL.uniform2f(u.res, w, h); GL.uniform1f(u.asp, w / h); GL.uniform1f(u.t, s.t || 0); GL.uniform1f(u.L, s.L || 1); GL.uniform1f(u.p, s.p || 0); GL.uniform1f(u.flip, last ? 1 : -1);
-    for (const q of s.f.params) GL.uniform1f(u[q.key], s.v?.[q.key] ?? q.def); GL.drawArrays(GL.TRIANGLES, 0, 3); src = TEXF[i % 2]; });
+    GL.activeTexture(GL.TEXTURE0); GL.bindTexture(GL.TEXTURE_2D, src); GL.uniform1i(u.ta, 0); GL.activeTexture(GL.TEXTURE1); GL.bindTexture(GL.TEXTURE_2D, TEXB); GL.uniform1i(u.tb, 1); GL.activeTexture(GL.TEXTURE2); GL.bindTexture(GL.TEXTURE_2D, TEXM); GL.uniform1i(u.tm, 2); GL.uniform1f(u.hasm, m ? (m.quad ? (m.live ? 3 : 1) : 2) : 0); GL.activeTexture(GL.TEXTURE0);
+    GL.uniform2f(u.res, w, h); GL.uniform1f(u.asp, w / h); GL.uniform1f(u.t, s.t || 0); GL.uniform1f(u.L, s.L || 1); GL.uniform1f(u.p, s.p || 0); GL.uniform1f(u.flip, flip);
+    for (const q of s.f.params) GL.uniform1f(u[q.key], s.v?.[q.key] ?? q.def); GL.drawArrays(GL.TRIANGLES, 0, 3); }
+  let src = TEXA;
+  if (wk) { if (!kept) { keptDrop(11); const t = GL.createTexture(), f = GL.createFramebuffer(); GL.activeTexture(GL.TEXTURE0); GL.bindTexture(GL.TEXTURE_2D, t); for (const [k, v] of [[GL.TEXTURE_MIN_FILTER, GL.LINEAR], [GL.TEXTURE_MAG_FILTER, GL.LINEAR], [GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE], [GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE]]) GL.texParameteri(GL.TEXTURE_2D, k, v); GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, w, h, 0, GL.RGBA, GL.UNSIGNED_BYTE, null); GL.bindFramebuffer(GL.FRAMEBUFFER, f); GL.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, t, 0); KEPT.set(wk, kept = { t, f, fresh: 1 }); }
+    if (kept.fresh) { one(steps[0], src, kept.f, -1); kept.fresh = 0; } src = kept.t; steps = steps.slice(1); if (!steps.length) steps = [{ f: COPYFX, v: {}, t: 0 }]; }
+  steps.forEach((s, i) => { const last = i === steps.length - 1; one(s, src, last ? null : FBO[i % 2], last ? 1 : -1); src = TEXF[i % 2]; });
   return glCv;
 }
 
@@ -57,8 +65,8 @@ function lookHost() {   // started the first time a look is needed, so a project
 }
 const CH = [document.createElement("canvas"), document.createElement("canvas")], CHX = CH.map(c => c.getContext("2d"));
 const keepOn = (i, src, w, h) => { const c = CH[i]; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } CHX[i].globalCompositeOperation = "copy"; CHX[i].drawImage(src, 0, 0, w, h); CHX[i].globalCompositeOperation = "source-over"; return c; };
-function runChain(steps, a, b, w, h, m) {   // effects in order, whichever engine each one needs
-  if (!steps.some(s => s.f.look)) return runFx(steps, a, b, w, h, m);
+function runChain(steps, a, b, w, h, m, sig) {   // effects in order, whichever engine each one needs
+  if (!steps.some(s => s.f.look)) return runFx(steps, a, b, w, h, m, sig);
   let cur = a, run = []; const flush = () => { if (run.length) { cur = keepOn(0, runFx(run, cur, null, w, h, m), w, h); run = []; } };
   for (const s of steps) { if (!s.f.look) { run.push(s); continue; } flush(); if (!LOOK.w) { lookHost(); continue; }
     const alpha = keepOn(1, cur, w, h), o = LOOK.w.look.run(alpha, s.f.id, 1 + s.t, w, h, { amount: s.v?.amount ?? 1, ev: s.v?.night > .5 ? 3 : 12 }); cur = keepOn(0, o, w, h); CHX[0].globalCompositeOperation = "destination-in"; CHX[0].drawImage(alpha, 0, 0); CHX[0].globalCompositeOperation = "source-over"; }

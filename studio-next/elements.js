@@ -42,7 +42,7 @@ const BLEND = { screen: "screen", multiply: "multiply", overlay: "overlay", add:
 function drawEl(it) {
   const f = elFrame(it); if (!f) return; AR[it.id] = f.ar; const b = elBox(it); if (b.op <= 0 || b.w < 1) return;
   let src = f.d, sx = f.sx, sy = f.sy, sw = f.sw, sh = f.sh; const st = fxSteps(it, elT(it), elLen(it));
-  if (st.length) { const w = Math.max(2, Math.min(1080, Math.round(b.w))), h = Math.max(2, Math.min(1920, Math.round(w / f.ar))); if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; } ovx.clearRect(0, 0, w, h); ovx.drawImage(f.d, sx, sy, sw, sh, 0, 0, w, h);
+  if (st.length) { const w = Math.max(2, Math.min(EXP ? 2160 : 1080, Math.round(b.w * (EXP ? 2 : 1)))), h = Math.max(2, Math.min(EXP ? 3840 : 1920, Math.round(w / f.ar))); if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; } ovx.clearRect(0, 0, w, h); ovx.drawImage(f.d, sx, sy, sw, sh, 0, 0, w, h);
     try { src = runChain(st, ov, null, w, h, st.some(q => needsMap(q.f)) ? mapEl(it, w, h) : null); } catch (e) { src = ov; fxTaint(it); } sx = sy = 0; sw = w; sh = h; }
   ctx.save(); ctx.globalAlpha = Math.min(1, b.op); ctx.globalCompositeOperation = BLEND[it.blend] || "source-over"; ctx.translate(b.x, b.y); ctx.rotate(b.r); if (it.flip) ctx.scale(-1, 1);
   ctx.imageSmoothingQuality = "high"; ctx.drawImage(src, sx, sy, sw, sh, -b.w / 2, -b.h / 2, b.w, b.h); ctx.restore();
@@ -52,19 +52,22 @@ const elsNow = () => OVER().filter(it => it.s <= T && T < it.e).sort((a, b) => (
 function drawElements(under) { if (CLEAN) return;
   for (const it of elsNow()) if (!!it.under === under) {
     if (!isFxLayer(it)) { drawEl(it); continue; }
-    const st = fxSteps(it, elT(it), elLen(it)); if (st.length) try { const o = runChain(st, cv, null, W, H); if (o !== cv) { ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0); ctx.globalCompositeOperation = "source-over"; } } catch (e) { fxTaint(it); }
+    const st = fxSteps(it, elT(it), elLen(it)); if (st.length) try { const o = runChain(st, cv, null, PXW(), PXH()); if (o !== cv) { ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0, W, H); ctx.globalCompositeOperation = "source-over"; } } catch (e) { fxTaint(it); }
   }
 }
+// what a background that never changes looks like, as a name: lets gl.js keep its wiggle views instead of drawing them again. null = it moves (clip, GIF)
+const stillSig = b => isVid(b.src) || (EXP ? !EXP.pics.get(b.src)?.im : ANIM[b.src] || !img(b.src).naturalWidth) ? null : [b.src, JSON.stringify(b.crop), b.bright, ED.look.tone, cv.width, W0SIG(b)].join("|");
+const W0SIG = b => EXP ? "x" : img(b.src).naturalWidth;
 // backgrounds: their own effects and speed, and the transition into the next one
-function bgPicture(b) { if (!b || b.src === "black") { ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H); } else if (b.src === "camera") { if (vTake.readyState >= 2) ctx.drawImage(vTake, 0, 0, W, H); } else drawImageItem(b);
-  const st = b && b.fx ? fxSteps(b, CLK(b.s, T), elLen(b)) : []; if (st.length) try { const o = runChain(st, cv, null, W, H, st.some(q => needsMap(q.f)) ? mapBg(b) : null); ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0); ctx.globalCompositeOperation = "source-over"; } catch (e) { fxTaint(b); } }
+function bgPicture(b) { if (!b || b.src === "black") { ctx.fillStyle = "#080808"; ctx.fillRect(0, 0, W, H); } else if (b.src === "camera") { if (YOU(0)) ctx.drawImage(YOU(0), 0, 0, W, H); } else drawImageItem(b);
+  const st = b && b.fx ? fxSteps(b, CLK(b.s, T), elLen(b)) : []; if (st.length) try { const o = runChain(st, cv, null, PXW(), PXH(), st.some(q => needsMap(q.f)) ? mapBg(b) : null, stillSig(b)); ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0, W, H); ctx.globalCompositeOperation = "source-over"; } catch (e) { fxTaint(b); } }
 function transNow() {   // the transition the playhead is in: {from, to, p, f, v}
   const o = OUT(T); for (let i = 1; i < ED.bg.length; i++) { const b = ED.bg[i]; if (!b.tr || !FX.by[b.tr.id]) continue; const d = b.tr.d || .4, x = (o - OUT(b.s)) / d + .5; if (x >= 0 && x < 1) return { from: ED.bg[i - 1], to: b, p: x, f: FX.by[b.tr.id], v: b.tr.v, d }; } return null;
 }
 function drawBackground(b) {
   const tr = transNow(); if (!tr) return bgPicture(b);
   SLOT = tr.from.src === tr.to.src ? "out" : ""; bgPicture(tr.from); TA[1].drawImage(cv, 0, 0, W, H); const mp = needsMap(tr.f) && (tr.v?.room ?? .5) > .01 ? mapBg(tr.from) : null; SLOT = ""; bgPicture(tr.to); TB[1].drawImage(cv, 0, 0, W, H);
-  try { const o = runFx([{ f: tr.f, v: tr.v, t: tr.p * tr.d, L: tr.d, p: tr.p }], TA[0], TB[0], W, H, mp); ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0); ctx.globalCompositeOperation = "source-over"; } catch (e) { fxTaint(tr.to); }
+  try { const o = runFx([{ f: tr.f, v: tr.v, t: tr.p * tr.d, L: tr.d, p: tr.p }], TA[0], TB[0], PXW(), PXH(), mp); ctx.globalCompositeOperation = "copy"; ctx.drawImage(o, 0, 0, W, H); ctx.globalCompositeOperation = "source-over"; } catch (e) { fxTaint(tr.to); }
 }
 
 // ---------------------------------------------------------------- snapping (whole timeline). Everything pulls within 8 px, the same row first; Alt or the magnet turns it off

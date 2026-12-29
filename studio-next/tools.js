@@ -154,9 +154,13 @@ async function cutWindow(it, wasBg) {   // it = an element or a background
   show(); auto();
 }
 const pxA = (c, w, h) => { const d = (c.width === w && c.height === h ? c : (() => { const q = document.createElement("canvas"); q.width = w; q.height = h; const g = q.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, w, h); return q; })()).getContext("2d").getImageData(0, 0, w, h).data, o = new Uint8Array(w * h); for (let i = 0; i < o.length; i++) o[i] = d[i * 4 + 3]; return o; };
-async function personClip(blob, [, vw, vh], a, b, say, chk) {   // people, with memory from frame to frame (Robust Video Matting). The clip is shared out in pieces; each piece warms up on the frames before it
+async function personMasks(blob, vw, vh, a, b, say, chk) {   // people, with memory from frame to frame (Robust Video Matting). The clip is shared out in pieces; each piece warms up on the frames before it
   const FPS = 30, k = Math.min(1, 1080 / vw, 1920 / vh), w = evenN(vw * k), h = evenN(vh * k), n = Math.max(1, Math.round((b - a) * FPS)), z = 640 / Math.max(vw, vh), mw = Math.max(16, Math.round(vw * z / 16) * 16), mh = Math.max(16, Math.round(vh * z / 16) * 16), M = [], BL = 240, WARM = 6; let did = 0;
   for (let b0 = 0; b0 < n; b0 += BL) { const N = Math.min(BL, n - b0), per = Math.ceil(N / POOL), jobs = []; await eachFrame(blob, a + Math.max(0, b0 - WARM) / FPS, a + (b0 + N) / FPS, FPS, async (f, q) => { chk(); const i = q + Math.max(0, b0 - WARM), px = pxOf(f, mw, mh); for (let s = 0; s < POOL; s++) { const lo = b0 + s * per, hi = Math.min(b0 + N, lo + per), from = Math.max(0, lo - WARM); if (i < from || i >= hi || lo >= hi) continue; jobs.push(ml("rvm", { px, w: mw, h: mh, ds: .75, first: i === from }, s).then(m => { if (i < lo) return; for (let j = 0; j < m.length; j++) m[j] = m[j] < 64 ? 0 : m[j] > 230 ? 255 : (m[j] - 64) * 255 / 166; M[i] = m; say(++did / n * .85, `frame ${did} of ${n}`); })); } }); const all = Promise.all(jobs); let fin = false; all.then(() => fin = true, () => fin = true); while (!fin) { chk(); await new Promise(r => setTimeout(r, 100)); } await all; }
+  return { M, mw, mh, n, w, h, FPS };
+}
+async function personClip(blob, [, vw, vh], a, b, say, chk) {
+  const { M, mw, mh, n, w, h, FPS } = await personMasks(blob, vw, vh, a, b, say, chk);
   const q = []; let done = false, err = null, last = null; const run = eachFrame(blob, a, b, FPS, async (f, i) => { chk(); q.push(withMask(f, maskCv(M[i] || M.at(-1), mw, mh), w, h)); M[i] = null; while (q.length > 4 && !err) await tick(); }).catch(e => err = e).finally(() => done = true);
   const r = await makeCut(n, FPS, w, h, async () => { while (!q.length && !done) await tick(); if (err) throw err; return last = q.shift() || last; }, p => say(.85 + p * .15, "writing the clip")); await run; return r;
 }

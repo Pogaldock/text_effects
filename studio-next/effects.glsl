@@ -400,44 +400,60 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
     vec3 p0 = pen(floor(mod(c.x + c.y * 2. + floor(h1(vec2(id, 6.)) * 2.), 6.))); vec3 ho = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .04; col = ink < .5 ? p0 : ink < 1.5 ? vec3(.985, .98, .96) : ink < 2.5 ? vec3(.03) : ho; al = o; }
   return vec4(mix(a.rgb, col, al), max(a.a, al)); }
 
-//@ y2k_stars | Y2K stars | fx | Collage | y2k.png
+//@ stars | Hand-drawn stars | fx | Collage | stars.png
+//@q 12 rate
 //@p many | How many | 0 | 1 | .75
-//@p size | Size | .4 | 1.5 | 1
+//@p size | Size | .4 | 1.6 | 1
+//@p line | Line thickness | .5 | 2.5 | 1
 //@p front | How many sit in front (always whole) | 0 | 1 | .3
 //@p clear | Space kept around the subject | 0 | .1 | .03
-//@p glow | Glow | 0 | 1 | .55
-//@p ink | Colour: 0 white, 1 black, 2 the colour below | 0 | 2 | 0
-//@p hue | The colour | 0 | 360 | 85
-//@p rate | Redrawn, times per second | 0 | 24 | 10
-//@p swing | Swings along with the 3D wiggle | 0 | 1 | .4
-//@p speed | Swings per second (same as the wiggle) | .1 | 4 | 1.8
-//@p snap | Movement: 0 smooth, 1 four views like a real 3D camera, 2 straight flip (same as the wiggle) | 0 | 2 | 1
+//@p edge | Colour of the scratched edge | 0 | 360 | 39
+//@p rate | Redrawn, times per second | 0 | 12 | 8
+//@p draw | Seconds to draw one | .1 | 2 | .6
+//@p hold | Seconds before it turns into another | .2 | 6 | 1.25
 //@p place | Shuffle where they sit | 0 | 20 | 0
+float eq(float k) { return (h1(vec2(k, 7.3)) - .5); }
+vec4 scr(vec2 v, float n, float w0, vec2 a, float K, float px, float an) {   // one star at one moment, like a line scratched into film. v: -.5 to .5 is the star, w0: which of the 6 people's versions, a: from and to which part of the line, K: line thickness, px: one screen dot
+  vec2 f = vec2(eq(K * 91. + an), eq(an + 13.)) * .011, u1 = clamp((v + f) / 1.24 + .5, .006, .994), u2 = clamp((v + f * .3) / 1.24 + .5, .006, .994), z = vec2(16., 6.);
+  vec3 d1 = texture(tb, (vec2(n, w0) + u1) / z).rgb, d2 = texture(tb, (vec2(n, mod(w0 + 1., 6.)) + u2) / z).rgb; float q1 = (1. - d1.r) * .08 / K, q2 = (1. - d2.r) * .08 / K, m1 = step(d1.g, a.y) * step(a.x, d1.b + .002), m2 = step(d2.g, a.y) * step(a.x, d2.b + .002);
+  vec2 g = v * 150. / K; float n1 = ns(g * 1.5 + an * 3.1) - .5, n2 = ns(g * .55 + an * 7.7) - .5, e = px / K + .0012, l1 = 1. - smoothstep(-e, e, q1 - .0092 + n1 * .0075), l2 = 1. - smoothstep(-e, e, q2 - .0058 + n1 * .0075), y = 1. - smoothstep(-e * 1.5, e * 1.5, q1 - .0185 + n2 * .026 + n1 * .008);
+  return vec4(max(l1 * m1, l2 * m2 * .9), y * m1 * .85, 0., 0.); }
+vec4 inkd(vec2 c, float hue) { vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .83 + .10; float al = c.x + (1. - c.x) * c.y; return vec4(mix(hc, vec3(1., 1., .92), c.x / max(al, 1e-4)), al); }
 float touch(vec2 q, float r) { float v = M(q).y, e = r + clear; for (int k = 0; k < 12; k++) { float a = float(k) * .5236, z = k % 2 == 0 ? e : e * .62; v += step(.12, M(q + vec2(cos(a) / asp, sin(a)) * z).y); } return v / 13.; }   // how much of the subject is inside this circle
-vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(max(2., floor(asp * 5.4 + .5)), 5.), g = floor(uv * G); float s = floor(t * rate + 1e-3), sd = floor(place) * 131., al = 0., gl = 0., pick = floor(1. + .5), cell = min(asp / G.x, 1. / G.y) * .5;
-  float ff = fract(t * speed + 1e-3), mv = snap < .5 ? sin(6.28319 * floor(t * 12. + 1e-3) / 12. * speed) : snap < 1.5 ? 1. - abs(floor(ff * 6.) - 3.) * 2. / 3. : (ff < .5 ? -1. : 1.); vec2 w = vec2(mv * swing * .055, 0.);
-  vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc;
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = g + vec2(i, j); if (c.x < 0. || c.y < 0. || c.x >= G.x || c.y >= G.y) continue; float id = c.x + 1. + c.y * 11. + sd; if (h1(vec2(id, 5.)) > many) continue; vec2 far2 = max(abs((uv - (c + .5) / G) * S) - .5 / G * S, 0.); if (max(far2.x, far2.y) > cell * .95 + .02) continue; bool fr = h1(vec2(id, 33.)) < front;
-    vec2 q; float R = 0.; int tries = hasm > .5 && hasm < 1.5 ? 5 : 1;   // a few places and sizes in each square: the first where it is whole wins, or the square stays empty
-    for (int n = 0; n < tries; n++) { float f = float(n), r = cell * mix(.62, 1.02, h1(vec2(id, 3.))) * size * (1. - f * .12); vec2 o = (vec2(h1(vec2(id, 11. + f)), h1(vec2(id, 71. + f))) - .5) * 2. * max(vec2(.5) / G * S - r * .8, 0.) / S; q = (c + .5) / G + o; if (hasm < .5) { R = r; break; } float v = touch(q, r * .92); if (hasm > 1.5) { R = fr ? r : r * (1. - smoothstep(0., .3, v)); break; } if (v < .01 || (fr && q.y > .56 && M(q).y > .5)) { R = r; break; } }
-    if (R < .006) continue; q += w * (fr ? .35 : -.75); float k = id * 31. + s, an = (h1(vec2(id, 14.)) - .5) * .5 + (h1(vec2(k, 2.)) - .5) * .05; vec2 v = rot((uv - q) * S / R, an) * (1. + (vec2(h1(vec2(k, 7.)), h1(vec2(k, 8.))) - .5) * .10); float L2 = length(v); if (L2 > 1.75) continue;
-    float col = pick > 8.5 ? floor(h1(vec2(id, 15.)) * 7.99) : pick - 1., row = mod(c.x + c.y * 2. + floor(h1(vec2(sd, 4.)) * 4.), 4.); vec2 u = clamp(v * .5 + .5, .004, .996); vec2 d2 = texture(tb, (vec2(col, row) + u) / vec2(8., 4.)).rg; float out2 = length(max(abs(v) - .99, 0.)), px = 1. / (R * res.y), d = (d2.r - .5) * .16 - out2, far = 1. - d2.g + out2, o = smoothstep(-px, px, d + px * .35);
-    float gg = (.62 * exp(-far * 9.) + .22 * exp(-L2 * 1.9)) * smoothstep(1.75, 1., L2); if (!fr && hasm > .5) { float on = smoothstep(.06, .4, M(uv).y); o *= 1. - on; gg *= 1. - on; } gl = max(gl, gg); al = max(al, o); }
-  vec3 bg = ink > .5 && ink < 1.5 ? a.rgb * (1. - gl * glow * .7) : 1. - (1. - a.rgb) * (1. - base * gl * glow); return vec4(mix(bg, base, al), max(a.a, max(al, gl * glow * .5))); }
+vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(max(2., floor(asp * 5.4 + .5)), 5.), g = floor(uv * G); float T = floor(t * 12. + 1e-3) / 12., s = floor(t * rate + 1e-3), sd = floor(place) * 131., cell = min(asp / G.x, 1. / G.y) * .5; vec2 al = vec2(0.);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = g + vec2(i, j); if (c.x < 0. || c.y < 0. || c.x >= G.x || c.y >= G.y) continue; vec2 far2 = max(abs((uv - (c + .5) / G) * S) - .5 / G * S, 0.); if (max(far2.x, far2.y) > cell * .45) continue;
+    float b0 = c.x + 1. + c.y * 11. + sd, D = draw * mix(.75, 1.25, h1(vec2(b0, 2.))), H = hold * mix(.8, 1.3, h1(vec2(b0, 4.))), C = D + H + .4, u = T - h1(vec2(b0, 6.)) * min(1.3, L * .3); if (u < 0.) continue; float cy = floor(u / C); u -= cy * C; float id = b0 + cy * 57.; if (h1(vec2(id, 5.)) > many || u > D + H + .34) continue;
+    bool fr = h1(vec2(b0, 33.)) < front; vec2 q; float R = 0.; int tries = hasm > .5 && hasm < 1.5 ? 5 : 1; bool near = false;
+    for (int n = 0; n < tries; n++) { float f = float(n), r = cell * mix(.6, 1.08, h1(vec2(id, 3.))) * size * (1. - f * .12); vec2 o = (vec2(h1(vec2(id, 11. + f)), h1(vec2(id, 71. + f))) - .5) * 2. * max(vec2(.5) / G * S - r * .9, 0.) / S; if (length((uv - (c + .5) / G - o) * S) < r * 1.75) near = true; } if (!near) continue;   // quick way out: this dot can't be in any of its possible places
+      // a few places and sizes in each square: the first where it is whole wins, or the square stays empty
+    for (int n = 0; n < tries; n++) { float f = float(n), r = cell * mix(.6, 1.08, h1(vec2(id, 3.))) * size * (1. - f * .12); vec2 o = (vec2(h1(vec2(id, 11. + f)), h1(vec2(id, 71. + f))) - .5) * 2. * max(vec2(.5) / G * S - r * .9, 0.) / S; q = (c + .5) / G + o; if (hasm < .5) { R = r; break; } float v = touch(q, r * .95); if (hasm > 1.5) { R = fr && q.y > .56 ? r : r * (1. - smoothstep(0., .22, v)); break; } if (v < .01 || (fr && q.y > .56 && M(q).y > .5)) { R = r; break; } }
+    if (R < .012) continue; vec2 v = rot((uv - q) * S / (2. * R), (h1(vec2(id, 14.)) - .5) * .7); if (max(abs(v.x), abs(v.y)) > .6) continue; float px = 960. * 2. * R, K = line * pow(150. / px, .6);
+    vec2 w = u < D ? vec2(0., u / D) : u < D + H ? vec2(0., 1.) : vec2((u - D - H) / .34, 1.); vec2 o = scr(v, floor(h1(vec2(id, 15.)) * 15.99), u < D ? 0. : mod(s + b0, 6.), w, K, .7 / (2. * R * res.y), s + id).xy; if (hasm > .5 && !(fr && q.y > .56)) o *= 1. - smoothstep(.06, .4, M(uv).y); al = max(al, o); }
+  vec4 k = inkd(al, edge); return vec4(mix(a.rgb, k.rgb, k.a), max(a.a, k.a)); }
 
-//@ shape | Colour, glow, movement | sh | Collage | y2k.png
-//@p n | Which star | 0 | 3 | 0
-//@p glow | Glow | 0 | 1 | .55
-//@p ink | Colour: 0 white, 1 black, 2 the colour below | 0 | 2 | 0
-//@p hue | The colour | 0 | 360 | 85
-//@p rate | Redrawn, times per second (0 = still) | 0 | 24 | 10
-//@p swing | Swings along with the 3D wiggle | 0 | 1 | .4
-//@p speed | Swings per second (same as the wiggle) | .1 | 4 | 1.8
-vec4 run(vec2 uv) { float s = floor(t * rate + 1e-3), ff = fract(t * speed + 1e-3), mv = 1. - abs(floor(ff * 6.) - 3.) * 2. / 3., id = floor(n + .5), k = id * 31. + s;   // one shape in its own square, with room round it for the glow
-  vec2 v = (uv - .5) * 2.7; v.x -= mv * swing * .11; v = rot(v, (h1(vec2(k, 2.)) - .5) * .05) * (1. + (vec2(h1(vec2(k, 7.)), h1(vec2(k, 8.))) - .5) * .10); vec2 u = clamp(v * .5 + .5, .004, .996), d2 = texture(tb, (vec2(floor(id / 4.), mod(id, 4.)) + u) / vec2(8., 4.)).rg; float o2 = length(max(abs(v) - .99, 0.)), px = 2.7 / res.y, d = (d2.r - .5) * .16 - o2, far = 1. - d2.g + o2, L2 = length(v), o = smoothstep(-px, px, d + px * .35);
-  float gg = (.62 * exp(-far * 9.) + .22 * exp(-L2 * 1.9)) * smoothstep(1.32, .8, max(abs(uv.x - .5), abs(uv.y - .5)) * 2.7) * glow; vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .06, base = ink < .5 ? vec3(1., .985, .955) : ink < 1.5 ? vec3(.02) : hc; return vec4(base, max(o, gg)); }
+//@ shape | Line, colour, timing | sh | Collage | stars.png
+//@q 12 rate
+//@p n | Which star | 0 | 15 | 0
+//@p line | Line thickness | .5 | 2.5 | 1
+//@p edge | Colour of the scratched edge | 0 | 360 | 39
+//@p rate | Redrawn, times per second (0 = still) | 0 | 12 | 8
+//@p draw | Seconds to draw it (0 = already there) | 0 | 2 | .6
+//@p turn | Turns into another star: 0 no, 1 yes | 0 | 1 | 1
+//@p hold | Seconds before it turns into another | .2 | 6 | 1.25
+//@p wipe | Wiped off at the end: 0 no, 1 yes | 0 | 1 | 1
+float eq(float k) { return (h1(vec2(k, 7.3)) - .5); }
+vec4 scr(vec2 v, float n, float w0, vec2 a, float K, float px, float an) {   // one star at one moment, like a line scratched into film. v: -.5 to .5 is the star, w0: which of the 6 people's versions, a: from and to which part of the line, K: line thickness, px: one screen dot
+  vec2 f = vec2(eq(K * 91. + an), eq(an + 13.)) * .011, u1 = clamp((v + f) / 1.24 + .5, .006, .994), u2 = clamp((v + f * .3) / 1.24 + .5, .006, .994), z = vec2(16., 6.);
+  vec3 d1 = texture(tb, (vec2(n, w0) + u1) / z).rgb, d2 = texture(tb, (vec2(n, mod(w0 + 1., 6.)) + u2) / z).rgb; float q1 = (1. - d1.r) * .08 / K, q2 = (1. - d2.r) * .08 / K, m1 = step(d1.g, a.y) * step(a.x, d1.b + .002), m2 = step(d2.g, a.y) * step(a.x, d2.b + .002);
+  vec2 g = v * 150. / K; float n1 = ns(g * 1.5 + an * 3.1) - .5, n2 = ns(g * .55 + an * 7.7) - .5, e = px / K + .0012, l1 = 1. - smoothstep(-e, e, q1 - .0092 + n1 * .0075), l2 = 1. - smoothstep(-e, e, q2 - .0058 + n1 * .0075), y = 1. - smoothstep(-e * 1.5, e * 1.5, q1 - .0185 + n2 * .026 + n1 * .008);
+  return vec4(max(l1 * m1, l2 * m2 * .9), y * m1 * .85, 0., 0.); }
+vec4 inkd(vec2 c, float hue) { vec3 hc = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .83 + .10; float al = c.x + (1. - c.x) * c.y; return vec4(mix(hc, vec3(1., 1., .92), c.x / max(al, 1e-4)), al); }
+vec4 run(vec2 uv) { float T = floor(t * 12. + 1e-3) / 12., s = floor(t * rate + 1e-3), D = max(draw, .001), C = D + hold + .4, u = T, cy = 0.; if (turn > .5) { cy = floor(T / C); if (L - cy * C < D + .5 && cy > 0.) cy -= 1.; u = T - cy * C; }   // one star in its own square; no new one if there's no time left to draw it
+  float left = L - T, end = turn > .5 && L - (cy + 1.) * C >= D + .5 ? (u - D - hold) / .34 : wipe > .5 ? (.34 - left) / .34 : 0.; vec2 w = vec2(clamp(end, 0., 1.), draw < .02 ? 1. : min(1., u / D)); if (end >= 1. || (draw > .02 && u <= 0.)) return vec4(1., 1., 1., 0.);
+  float id = mod(floor(n + .5) + cy * 7., 16.); vec2 o = scr(rot((uv - .5) * 1.27, (h1(vec2(id, cy)) - .5) * .5 * min(cy, 1.)), id, u < D ? 0. : mod(s, 6.), w, line, .9 / res.y, s + id * 31.).xy; return inkd(o, edge); }
 
 //@ wiggle | 3D wiggle | fx | Collage
+//@q wiggle
 //@p amount | How far it swings | 0 | 1 | .6
 //@p speed | Swings per second | .1 | 4 | 1.8
 //@p snap | Movement: 0 smooth, 1 four views like a real 3D camera, 2 straight flip left and right | 0 | 2 | 1
@@ -457,8 +473,10 @@ vec4 run(vec2 uv) { if (hasm < .5) return A(uv); float s = snap < .5 && rate > .
   vec2 w = vec2(lr(s * speed, floor(snap + .5)) * amount * .05, 0.), c0 = vec2(x, y); vec3 fill = vec3(.018, .016, .02); float bh = floor(behind + .5);
   if (bh > .5 && bh < 1.5) { vec3 m = vec3(0); float W = 0.; for (int i = 0; i < 24; i++) { vec2 z = vec2(h1(vec2(i, 3.)), h1(vec2(i, 8.))); vec3 q = hasm > 1.5 ? A(z).rgb : P(z); float k = max(q.r, max(q.g, q.b)) - min(q.r, min(q.g, q.b)) + .02; m += q * k; W += k; } m /= W; float l = lum(m); fill = clamp(l + (m - l) * 1.7, 0., 1.) * .42; }
   if (bh > 1.5 && bh < 2.5) fill = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .04;
-  if (hasm > 1.5) { vec2 fu = uv - w * (1. - pivot), q = mir(uv + w * pivot); float on = smoothstep(.45, .95, M(fu).y) * step(abs(fu.x - .5), .5), e = min(.007, abs(w.x) * .4), c = max(M(q).y, max(M(q + vec2(e, 0.)).y, M(q - vec2(e, 0.)).y)); vec4 bg = A(q); if (on > .995) return A(fu);   // a clip: the person one way, the room the other
-    if (c > .1) { if (bh < 2.5) bg = mix(bg, vec4(fill, 1.), smoothstep(.15, .5, c)); else { vec4 su = vec4(0); float W = 1e-6; for (int k = 0; k < 2; k++) { float d = k == 0 ? 1. : -1., lo = 0., hi = 0.; for (int n = 1; n < 26; n++) { float r = float(n) * .006; if (M(q + vec2(d * r, 0.)).y < .06) { lo = r - .006; hi = r; break; } } if (hi <= 0.) continue; for (int m = 0; m < 5; m++) { float md = (lo + hi) * .5; if (M(q + vec2(d * md, 0.)).y < .06) hi = md; else lo = md; } vec2 z = q + vec2(d * (2. * hi + .012), 0.); float v = (1. - smoothstep(.06, .3, M(mir(z)).y) + .02) / pow(hi + .003, 4.); su += A(mir(z)) * v; W += v; } if (W > 1e-5) bg = mix(bg, su / W, smoothstep(.1, .3, c)); } }   // behind them: the real room, mirrored from the side of the gap, kept sharp
+  if (hasm > 1.5) { float d0 = mix(.25, .75, pivot); vec2 fu = uv - w * (1. - pivot), q = uv + w * pivot; vec4 bg;   // a clip: the person at .75, the furthest thing at .25 (maps.js), everything moves by how near it is
+    if (hasm > 2.5) { for (int i = 0; i < 3; i++) { vec2 m = M(fu); fu = uv - w * 2. * (.75 + (m.x - .75) * depth * smoothstep(.2, .8, m.y) - d0); } q = march(uv, w * 2., d0, .75, false); } q = mir(q);
+    float on = smoothstep(.45, .95, M(fu).y) * step(abs(fu.x - .5), .5), e = min(.007, abs(w.x) * .4), c = max(M(q).y, max(M(q + vec2(e, 0.)).y, M(q - vec2(e, 0.)).y)); bg = A(q); if (on > .995) return A(fu);
+    if (c > .1) { if (bh < 2.5) bg = mix(bg, vec4(fill, 1.), smoothstep(.15, .5, c)); else { vec4 su = vec4(0); float W = 1e-6; for (int k = 0; k < 2; k++) { float d = k == 0 ? 1. : -1., lo = 0., hi = 0.; for (int n = 1; n < 26; n++) { float r = float(n) * .006; if (M(q + vec2(d * r, 0.)).y < .06 && M(q + vec2(d * (r + .015), 0.)).y < .06 && M(q + vec2(d * (r + .032), 0.)).y < .06) { lo = r - .006; hi = r; break; } } if (hi <= 0.) continue; for (int m = 0; m < 5; m++) { float md = (lo + hi) * .5; if (M(q + vec2(d * md, 0.)).y < .06) hi = md; else lo = md; } vec2 z = q + vec2(d * (2. * hi + .012), 0.); float v = (1. - smoothstep(.06, .3, M(mir(z)).y) + .02) / pow(hi + .003, 4.); su += A(mir(z)) * v; W += v; } if (W > 1e-5) bg = mix(bg, su / W, smoothstep(.1, .3, c)); } }   // behind them: the real room, mirrored from the side of the gap, kept sharp
     return mix(bg, A(fu), on); }
   float ms = 0., lo = 1., ws = 1e-4; for (int j = 0; j < 10; j++) for (int i = 0; i < 7; i++) { vec2 z = (vec2(i, j) + .5) / vec2(7., 10.); float on = M(z).y; ms += M(z).x * on; ws += on; lo = min(lo, Nb(z)); } ms /= ws; if (ws < .5) ms = Nb(vec2(x, y));   // one nearness for the whole subject, and the furthest thing there is
   float gap = max(ms - lo, .25), d0 = mix(lo, ms, pivot), kk = 1. / gap;   // the same rule for every dot, as in a real camera: shift = how much nearer or further than the still point. The furthest thing swings the full way, the ground is locked at the feet, what's in front goes the other way
