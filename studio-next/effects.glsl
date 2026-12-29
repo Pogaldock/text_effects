@@ -440,21 +440,27 @@ vec4 run(vec2 uv) { vec4 a = A(uv); vec2 S = vec2(asp, 1.), G = vec2(4., 6.), g 
 //@p amount | How far it swings | 0 | 1 | .45
 //@p speed | Swings per second | .1 | 4 | 1.2
 //@p snap | Movement: 0 smooth, 1 steps (left, middle, right), 2 straight flip left and right | 0 | 2 | 0
-//@p behind | Behind the subject: 0 dark, 1 colour from the picture, 2 the colour below, 3 filled in | 0 | 3 | 1
+//@p depth | How deep the subject itself is | 0 | 2 | 1
+//@p pivot | Still point: 0 the background, 1 the subject | 0 | 1 | .55
+//@p behind | Behind the subject: 0 dark, 1 colour from the picture, 2 the colour below, 3 filled in | 0 | 3 | 3
 //@p hue | The colour | 0 | 360 | 85
 //@p rate | Pictures per second when smooth, 0 = every frame | 0 | 30 | 12
 //@p x | What stays still: across | 0 | 1 | .5
 //@p y | What stays still: down | 0 | 1 | .5
 //@p zoom | Zoom in to hide the edges | 1 | 1.2 | 1.05
 float lr(float s, float n) { float f = fract(s + 1e-3); return n < .5 ? sin(6.28319 * s) : n < 1.5 ? (f < .25 ? -1. : f < .5 ? 0. : f < .75 ? 1. : 0.) : (f < .5 ? -1. : 1.); }   // only ever left and right
+float soft(vec2 u) { float v = 0., n = 0.; for (int i = 0; i < 16; i++) { float r = sqrt((float(i) + .5) / 16.) * .022, a = float(i) * 2.39996; vec2 z = M(u + vec2(cos(a), sin(a) * asp) * r); float k = .02 + z.y; v += z.x * k; n += k; } return v / n; }   // the subject's relief without its little cliffs
 vec4 run(vec2 uv) { if (hasm < .5) return A(uv); float s = snap < .5 && rate > .5 ? floor(t * rate + 1e-3) / rate : t; uv = (uv - .5) / zoom + .5;
   vec2 w = vec2(lr(s * speed, floor(snap + .5)) * amount * .085, 0.), c0 = vec2(x, y); vec3 fill = vec3(.018, .016, .02); float bh = floor(behind + .5);
   if (bh > .5 && bh < 1.5) { vec3 m = vec3(0); float W = 0.; for (int i = 0; i < 24; i++) { vec2 z = vec2(h1(vec2(i, 3.)), h1(vec2(i, 8.))); vec3 q = hasm > 1.5 ? A(z).rgb : P(z); float k = max(q.r, max(q.g, q.b)) - min(q.r, min(q.g, q.b)) + .02; m += q * k; W += k; } m /= W; float l = lum(m); fill = clamp(l + (m - l) * 1.7, 0., 1.) * .42; }
   if (bh > 1.5 && bh < 2.5) fill = clamp(abs(mod(hue / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.) * .92 + .04;
-  if (hasm > 1.5) { float on = smoothstep(.45, .95, M(uv).y); vec2 q = mir(uv + w); float e = min(.006, abs(w.x) * .3), c = max(M(q).y, max(M(q + vec2(e, 0.)).y, M(q - vec2(e, 0.)).y)) * step(1e-4, abs(w.x)); return mix(mix(A(q), vec4(fill, 1.), smoothstep(.15, .5, c)), A(uv), on); }   // a clip: two flat layers, the person and the rest
-  float d0 = mix(Nb(c0), M(c0).x, step(.5, M(c0).y)); vec2 b = uv, f = uv; for (int i = 0; i < 6; i++) { b = uv - w * mix(Nb(b) - d0, -.75, .65); f = uv - w * (M(f).x - d0) * .7; }   // back layer and front layer, each a soft relief of its own
-  float cov = M(b).y; if (bh > 2.5) for (int i = 0; i < 12; i++) { float g = float(i) * .5236; cov = max(cov, M(b + vec2(cos(g), sin(g) * asp) * (i % 2 == 0 ? .008 : .004)).y); }
-  else { float e = min(.006, abs(w.x) * .3); cov = max(cov, max(M(b + vec2(e, 0.)).y, M(b - vec2(e, 0.)).y)) * step(1e-4, abs(w.x)); }   // dark only on the side the background has left, never an outline
+  if (hasm > 1.5) { vec2 fu = uv - w * (1. - pivot), q = mir(uv + w * pivot); float on = smoothstep(.45, .95, M(fu).y) * step(abs(fu.x - .5), .5), e = min(.007, abs(w.x) * .4), c = max(M(q).y, max(M(q + vec2(e, 0.)).y, M(q - vec2(e, 0.)).y)); vec4 bg = A(q); if (on > .995) return A(fu);   // a clip: the person one way, the room the other
+    if (c > .1) { if (bh < 2.5) bg = mix(bg, vec4(fill, 1.), smoothstep(.15, .5, c)); else { vec4 su = vec4(0); float W = 1e-6; for (int k = 0; k < 2; k++) { float d = k == 0 ? 1. : -1., lo = 0., hi = 0.; for (int n = 1; n < 26; n++) { float r = float(n) * .006; if (M(q + vec2(d * r, 0.)).y < .06) { lo = r - .006; hi = r; break; } } if (hi <= 0.) continue; for (int m = 0; m < 5; m++) { float md = (lo + hi) * .5; if (M(q + vec2(d * md, 0.)).y < .06) hi = md; else lo = md; } vec2 z = q + vec2(d * (2. * hi + .012), 0.); float v = (1. - smoothstep(.06, .3, M(mir(z)).y) + .02) / pow(hi + .003, 4.); su += A(mir(z)) * v; W += v; } if (W > 1e-5) bg = mix(bg, su / W, smoothstep(.1, .3, c)); } }   // behind them: the real room, mirrored from the side of the gap, kept sharp
+    return mix(bg, A(fu), on); }
+  float ms = 0., mb = 0., ws = 1e-4, wb = 1e-4; for (int j = 0; j < 9; j++) for (int i = 0; i < 6; i++) { vec2 z = (vec2(i, j) + .5) / vec2(6., 9.); float on = M(z).y; ms += M(z).x * on; ws += on; mb += Nb(z) * (1. - on); wb += 1. - on; } ms /= ws; mb /= wb; if (ws < .5) ms = mb + .2;   // how near the subject and the rest are on average
+  float gap = max(ms - mb, .3), d0 = mix(mb, ms, pivot), kk = 1. / gap;   // the still point sits between them: what's nearer goes one way, what's further goes the other, like a head moving sideways
+  vec2 b = uv, f = uv; for (int i = 0; i < 10; i++) { b = mix(b, uv - w * kk * (min(Nb(b), ms) - d0), .7); f = mix(f, uv - w * kk * (ms + (soft(f) - ms) * (1. + depth) - d0), .7); }
+  float cov = M(b).y; if (bh > 2.5) for (int i = 0; i < 12; i++) { float g = float(i) * .5236; cov = max(cov, M(b + vec2(cos(g), sin(g) * asp) * (i % 2 == 0 ? .016 : .008)).y); } else { float e = min(.006, abs(w.x) * .3); cov = max(cov, max(M(b + vec2(e, 0.)).y, M(b - vec2(e, 0.)).y)) * step(1e-4, abs(w.x)); }
   vec2 bm = mir(b), fm = mir(f); vec4 bk = bh > 2.5 ? mix(A(bm), vec4(P(bm), 1.), smoothstep(0., .25, cov)) : mix(A(bm), vec4(fill, 1.), smoothstep(.2, .5, cov)); vec4 fr = A(fm); float al = M(f).y * step(abs(f.x - .5), .5) * step(abs(f.y - .5), .5); al = max(al, M(fm).y * step(.5, max(abs(f.x - .5), abs(f.y - .5))));
   return vec4(mix(bk.rgb, fr.rgb, al), mix(bk.a, fr.a, al)); }
 

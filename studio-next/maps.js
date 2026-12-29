@@ -53,7 +53,7 @@ function twoLayers(near, sub, w, h) {   // which dots belong to the subject, and
   { const wide = blurF(nb, w, h, w / 8), far = minmax(big, w, h, q * 8, true), more = new Uint8Array(N), on = new Uint8Array(N); for (let i = 0; i < N; i++) { more[i] = Math.abs(near[i] - nf[i]) < .18 && near[i] - wide[i] > .3 && far[i] > 0 ? 1 : 0; on[i] = more[i] || ad[i] > 0 ? 1 : 0; } const { lab, n } = pieces8(on, w, h), hit = new Uint8Array(n); for (let i = 0; i < N; i++) if (ad[i] > 0) hit[lab[i]] = 1; for (let i = 0; i < N; i++) if (more[i] && hit[lab[i]]) ad[i] = 1; }   // bits the cut-out missed
   if (ad.reduce((a, b) => a + b, 0) / N < .004) ad = sub.map(v => v > .5 ? 1 : 0);
   const bl = blurF(ad, w, h, 1.6), nr = minmax(ad, w, h, q, true), al = new Float32Array(N); for (let i = 0; i < N; i++) al[i] = Math.max(stp(.42, .98, bl[i]), stp(.55, .95, sub[i]) * nr[i]);
-  const hole = minmax(Float32Array.from(al, (v, i) => Math.max(v, ad[i]) > .02 ? 1 : 0), w, h, q, true), soft = blurF(hole, w, h, 1.5).map((v, i) => Math.max(v, hole[i]));
+  const hole = minmax(Float32Array.from(al, (v, i) => Math.max(v, ad[i]) > .02 ? 1 : 0), w, h, Math.round(q * 2.4), true), soft = blurF(hole, w, h, 1.5).map((v, i) => Math.max(v, hole[i]));
   return { al, hole, soft, nf: blurF(spreadF(near, minmax(ad, w, h, 2, false), w, h), w, h, 1.5), nb: blurF(spreadF(near, minmax(hole, w, h, 3, true).map(v => 1 - v), w, h), w, h, w / 110) };
 }
 function regrain(plate, photo, hole, w, h) {   // what was invented is too smooth: the photo's own grain, borrowed from beside it
