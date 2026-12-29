@@ -486,7 +486,7 @@ function splitAt() {
     const k = Math.ceil(ws.length / 2); change(() => { C.splice(i + 1, 0, { ...c, s: t, text: ws.slice(k).join(" ") }); c.text = ws.slice(0, k).join(" "); c.e = t; }, "Caption split"); return; }
   const lst = listOf(kind), i = lst.findIndex(x => x.s < t && t < x.e);
   if (i < 0 || t - lst[i].s < .05 || lst[i].e - t < .05) { msg("Put the playhead inside the block you want to split"); return; }
-  change(() => { const a = lst[i], b = { ...JSON.parse(JSON.stringify(a)), s: t }; a.e = t; lst.splice(i + 1, 0, b); SEL = { kind, i: i + 1 }; }, "Split at " + fmt(t));
+  change(() => { const [a, b] = cutBlock(lst[i], t); lst.splice(i, 1, a, b); SEL = { kind, i: i + 1 }; }, "Split at " + fmt(t));
 }
 function del() {
   if (!SEL) return; const lst = listOf(SEL.kind), i = SEL.i;
@@ -604,7 +604,7 @@ function nextGap(back) {   // select the next (or previous) silence; pressing ag
   RANGE = g; seek(g[0]); renderTL(); scrollTo(g[0]);
   msg(`Silence of ${(OUT(g[1]) - OUT(g[0])).toFixed(2)} s selected: Delete removes it, N next, Shift+N back`);
 }
-function splitAt2(t) { for (const lst of [ED.bg, ED.him]) { const i = lst.findIndex(x => x.s + .03 < t && t < x.e - .03); if (i >= 0) { const b = { ...JSON.parse(JSON.stringify(lst[i])), s: t }; lst[i].e = t; lst.splice(i + 1, 0, b); } } }
+function splitAt2(t) { for (const lst of [ED.bg, ED.him]) { const i = lst.findIndex(x => x.s + .03 < t && t < x.e - .03); if (i >= 0) lst.splice(i, 1, ...cutBlock(lst[i], t)); } }
 function moveSection(k, to) {   // reorder the take: section k goes before section "to" (in reel order). Everything tied to it follows.
   if (to === k || to === k + 1) return;
   change(() => { const [a, b] = ED.keep[k]; splitAt2(a); splitAt2(b); const seg = ED.keep.splice(k, 1)[0]; ED.keep.splice(to > k ? to - 1 : to, 0, seg); RANGE = null; }, "Moved a section");
@@ -613,7 +613,7 @@ function bladeAll() {   // cut every layer at the playhead
   const t = +T.toFixed(3);
   change(() => { splitAt2(t); const k = segOf(t); if (k >= 0 && t - ED.keep[k][0] > .03 && ED.keep[k][1] - t > .03) ED.keep.splice(k, 1, [ED.keep[k][0], t], [t, ED.keep[k][1]]); }, "Cut all layers (and the audio) at " + fmt(OUT(t)));
 }
-let waveC = null, PEAKS = null;
+let waveC = null, PEAKS = null; const WLC = document.createElement("canvas").getContext("2d");
 const liveRect = () => ({ get left() { return $("content").getBoundingClientRect().left; }, get width() { return $("content").offsetWidth; } });   // where the timeline is now, not where it was when the drag began
 const scrolled = () => { const x = $("scroll").scrollLeft; return () => $("scroll").scrollLeft - x; };
 function renderTL() {
@@ -638,7 +638,7 @@ function renderTL() {
   }
   // voice: waveform, pauses hatched, cut parts dark
   { const key = PXS + JSON.stringify(ED.keep) + !!PEAKS; if (!waveC || waveC._k !== key) { waveC = document.createElement("canvas"); waveC.id = "wave"; waveC.width = Math.min(32000, dur * PXS); waveC.height = 62; waveC._k = key; drawWave(); } lane.voice.appendChild(waveC); }   // the voice is only drawn again when the zoom or a cut changed
-  if (PXS >= (PHONE ? 130 : 30)) for (const w of WD()) { if (!keepAt(w.s + .01)) continue; const d = document.createElement("div"); d.className = "wl"; d.style.left = X(w.s) + 1 + "px"; d.textContent = w.w; lane.voice.appendChild(d); }
+  let wlEnd = -1; if (PXS >= (PHONE ? 130 : 30)) for (const w of WD()) { if (!keepAt(w.s + .01)) continue; const d = document.createElement("div"); const x = X(w.s) + 1; if (x < wlEnd) continue; WLC.font = "10px Inter"; wlEnd = x + WLC.measureText(w.w).width + 3; d.className = "wl"; d.style.left = x + "px"; d.textContent = w.w; lane.voice.appendChild(d); }   // a word that would land on the one before is left out until you zoom in
   // captions = script words
   ED.captions.forEach((c, i) => { const hid = underTk(c), d = blk("cap", i, c.s, c.e, "capb" + (c.check ? " chk" : "") + (hid ? " hid" : ""), c.text); d.title = hid ? "Hidden: a takeover is on screen here (the takeover's own text replaces captions)" : "Drag to move · drag the ends to resize · double-click to retype · M merges with the next"; d.ondblclick = () => editCap(i); handles(d, "cap", i, true, true); lane.cap.appendChild(d); });
   // takeovers
@@ -705,7 +705,7 @@ function drawWave() {
 function blk(k, i, s, e, cls, label) {
   const d = document.createElement("div"); d.className = "blk " + cls + (SEL && SEL.kind === k && SEL.i === i ? " sel" : "");
   d.dataset.k = k; d.dataset.i = i; d.style.left = X(s) + "px"; d.style.width = Math.max(3, X(e) - X(s) - 1) + "px"; if (X(e) - X(s) < .5) d.style.display = "none"; if (label) d.textContent = label;
-  d.onpointerdown = ev => { if (ev.target.classList.contains("h")) return; ev.stopPropagation(); SEL = { kind: k, i }; renderInsp(); document.querySelectorAll(".blk.sel").forEach(b => b.classList.remove("sel")); d.classList.add("sel"); if (!(T >= s && T < e)) seek(s + .01); if (k === "tk" || k === "cap") dragMove(ev, k, i); if (k === "bg") (ev.shiftKey ? slipClip(ev, i) : dragSwap(ev, i, d)); };
+  d.onpointerdown = ev => { if (ev.target.classList.contains("h")) return; ev.stopPropagation(); if (manyClick(ev, k, i, d)) return; SEL = { kind: k, i }; renderInsp(); document.querySelectorAll(".blk.sel, .blk.many").forEach(b => b.classList.remove("sel", "many")); d.classList.add("sel"); if (!(T >= s && T < e)) seek(s + .01); if (k === "tk" || k === "cap") dragMove(ev, k, i); if (k === "bg") (ev.shiftKey ? slipClip(ev, i) : dragSwap(ev, i, d)); };
   return d;
 }
 function handles(d, kind, i, left, right) {
@@ -728,16 +728,16 @@ function dragCapEdge(e, i, side) {   // resize one caption; a neighbour it runs 
 function editCap(i) { const c = ED.captions[i], v = prompt("Caption", c.text); if (v != null && v.trim()) change(() => { c.text = v.trim(); delete c.check; }, "Caption changed"); }
 function mergeCap() { if (!SEL || SEL.kind !== "cap") return; const C = ED.captions, i = SEL.i; if (!C[i + 1]) return; change(() => { C[i].text += " " + C[i + 1].text; C[i].e = C[i + 1].e; if (C[i + 1].check) C[i].check = true; C.splice(i + 1, 1); }, "Captions merged"); }
 function dragEdge(e, kind, i) {   // move the cut between item i-1 and item i
-  e.preventDefault(); e.stopPropagation(); const lst = listOf(kind), r = liveRect(); let started = false;
+  e.preventDefault(); e.stopPropagation(); const lst = listOf(kind), r = liveRect(), hook = kind === "bg" ? hooked(lst[i].s) : null; let started = false;
   const mv = ev => {
     const t = snapWord(TX(ev.clientX - r.left)); if (t <= lst[i - 1].s + .05 || t >= lst[i].e - .05 || t === lst[i].s) return;
     if (!started) { UNDO.push(JSON.stringify(ED)); REDO.length = 0; started = true; }
-    lst[i - 1].e = t; lst[i].s = t; dirty = true; seek(t + .02); renderTL(); msg(`Cut moved to ${fmt(t)}`);
+    lst[i - 1].e = t; lst[i].s = t; hook?.(t); dirty = true; seek(t + .02); renderTL(); msg(`Cut moved to ${fmt(t)}`);
   };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); renderInsp(); };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
-const CONTENT = ["src", "crop", "credit", "url", "in", "bright"];   // what moves with a background when blocks swap (the time slot stays)
+const CONTENT = ["src", "crop", "credit", "url", "in", "bright", "fx", "k", "ramp", "rate"];   // what moves with a background when blocks swap (the time slot stays, and so does the transition into it)
 function dragSwap(e, i, el) {   // drag a background onto another: they trade places
   const x0 = e.clientX; let ghost = null, target = null;
   const mv = ev => {
@@ -749,7 +749,7 @@ function dragSwap(e, i, el) {   // drag a background onto another: they trade pl
   };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); ghost?.remove(); if (!target) return; target.classList.remove("drop");
     const j = +target.dataset.i, A = ED.bg[i], B = ED.bg[j];
-    change(() => { const a = {}, b = {}; for (const k of CONTENT) { a[k] = A[k]; b[k] = B[k]; } for (const k of CONTENT) { if (b[k] === undefined) delete A[k]; else A[k] = b[k]; if (a[k] === undefined) delete B[k]; else B[k] = a[k]; } SEL = { kind: "bg", i: j }; }, "Swapped two backgrounds");
+    change(() => { const a = {}, b = {}; for (const k of CONTENT) { a[k] = A[k]; b[k] = B[k]; } for (const k of CONTENT) { if (b[k] === undefined) delete A[k]; else A[k] = b[k]; if (a[k] === undefined) delete B[k]; else B[k] = a[k]; } ridersSwap(A, B); SEL = { kind: "bg", i: j }; }, "Swapped, with everything on them");
   };
   addEventListener("pointermove", mv); addEventListener("pointerup", up);
 }
@@ -831,7 +831,7 @@ function renderInsp() {
     const m = it.crop ?? [.5, .5], focus = Array.isArray(m);
     box.innerHTML = `<h3>Background · ${fmt(it.s)} to ${fmt(it.e)}</h3>` +
       (["camera", "black"].includes(it.src) ? `<div class="note">${it.src === "camera" ? "Your camera, full frame." : "Black."}</div>` :
-        `<img class="pv" src="${THUMB[it.src] || (it.url ? (/cloudfront/.test(it.url) ? arenaStill(it.url) : it.url) : "")}"><div class="note" style="word-break:break-all">${it.src}</div>
+        `<img class="pv pvs" src="${THUMB[it.src] || (it.url ? (/cloudfront/.test(it.url) ? arenaStill(it.url) : it.url) : "")}"><div class="note" style="word-break:break-all">${it.src}</div>
         <div class="row"><label>crop</label><div class="seg">${["focus", "fit", "tile", "rot90"].map(k => `<button data-m="${k}" class="${(focus ? "focus" : m) === k ? "on" : ""}">${k === "fit" ? "whole + blur" : k === "rot90" ? "rotate" : k}</button>`).join("")}</div></div>` +
         (isVid(it.src) ? slider("start into clip (s)", it.in || 0, 0, Math.max(1, (VDUR[it.src] || 10) - .1), .05, v => it.in = +v.toFixed(2)) + `<div class="note">Or Shift+drag the block to slide the clip.</div>` : "") +
         slider("brightness", it.bright || 1, .4, 2.5, .05, v => it.bright = +v.toFixed(2)) +
@@ -1538,7 +1538,7 @@ async function boot() {
   msg("Loading your take (first time only: about 30 MB)…");
   const [tu, au] = await Promise.all([media("take.mp4"), media("alpha.mp4")]);
   vTake.src = tu; vAlpha.src = au;
-  media("peaks.json").then(u => u && fetch(u).then(r => r.json()).then(p => { PEAKS = p; drawWave(); }));
+  media("peaks.json").then(u => u && fetch(u).then(r => r.ok ? r.json() : null).then(p => { if (p) { PEAKS = p; drawWave(); } }));
   for (const x of [...ED.bg, ...OVER().filter(x => x.src[0] !== "@")]) { if (x.url) URLS[x.src] = x.url; if (!["camera", "black"].includes(x.src)) img(x.src); }
   await buildLib(); renderTL(); renderInsp(); renderCapPanel(true); loadRunner();
   vTake.addEventListener("loadeddata", () => { seek(T); msg(dirty ? "Restored your unsaved changes" : "Ready"); }, { once: true });

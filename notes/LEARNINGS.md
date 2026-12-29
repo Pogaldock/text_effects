@@ -412,3 +412,9 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Clip maps are `.map5.mp4`: the free quarter says where the person ever is (red) and always is (green), minus face and anything held out in front. So a star never needs hiding or moving.
 - Flying footage: a 4-a-second look first; nobody there = no person tracking, depth looked at every 2nd frame. Works on analog video with static. Thin beams (pylon) bend a little.
 - Exports are written in 8 MB pieces (XFile), so long reels don't fill a phone's memory.
+
+### Studio: timeline extras (29 Dec 2026)
+- `studio-next/timeline.js` holds selecting several, copy/paste, looks, cut hooks, block badges, the effects list and window, ready-made animations. It wraps `renderTL`, `del`, `undo`, `redo`, `renderInsp`: load it after shapes.js, before phone.js.
+- `it.ani = { in: [name, s], out: [name, s], loop: [name, per s] }` stretches with the block. Maths in `motion.js` aniAt AND clip-fetch `elements.py` ani_at: change both, then compare numerically.
+- Splitting a background: transition stays on the first half, speed ramps continue. Swapping carries effects, sliders, speed and the elements sitting on it; the transition belongs to the slot.
+- `.phone .fxt` lives in phone.css and overrides the window's grid: check the phone after any change to the effects window.

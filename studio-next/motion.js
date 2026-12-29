@@ -42,6 +42,21 @@ const rampSpeed = (it, u, len) => { const h = Math.max(len, .01) * 1e-3; return 
 const RAMPS = { "Hero slow": [[0, 2.5], [.35, 2.5], [.5, .35], [.68, .35], [.85, 2.5], [1, 2.5]], "Slow in the middle": [[0, 1.6], [.5, .4], [1, 1.6]], "Fast in the middle": [[0, .6], [.5, 3.5], [1, .6]],
   "Speed up": [[0, .5], [1, 3]], "Slow down": [[0, 3], [1, .5]], "Jump": [[0, 1], [.4, 1], [.5, 5], [.6, 1], [1, 1]], "Pulse": [[0, 3], [.2, .5], [.4, 3], [.6, .5], [.8, 3], [1, .5]] };
 
+// Ready-made animations that stretch with the element: it.ani = { in: [name, seconds], out: [name, seconds], loop: [name, times a second] }.
+// Gives what to add to its place: x, y in frame sizes, s = size times, r = degrees, o = opacity times. Python twin: elements.py ani_at
+const ANI_IN = { fade: "Fade", pop: "Pop", left: "From left", right: "From right", below: "From below", above: "From above", drop: "Drop", zoom: "From big", spin: "Spin", stamp: "Stamp", flicker: "Flicker" }, ANI_LOOP = { float: "Float", jitter: "Hand-made", shake: "Shake", sway: "Sway", pulse: "Pulse", spin: "Turn", blink: "Blink" };
+const rnd1 = n => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+function aniEnd(n, p) {   // p: 0 = not there yet, 1 = in place
+  const q = 1 - p, e = 1 - q * q * q, a = { x: 0, y: 0, s: 1, r: 0, o: 1 };
+  if (n === "fade") a.o = p; else if (n === "pop") { a.s = Math.max(0, 1 - 2.7 * q * q * q + 1.7 * q * q); a.o = Math.min(1, p * 4); } else if (n === "left") a.x = -1.2 * (1 - e); else if (n === "right") a.x = 1.2 * (1 - e); else if (n === "below") a.y = 1.1 * (1 - e); else if (n === "above") a.y = -1.1 * (1 - e);
+  else if (n === "drop") { let b; if (p < .55) b = (p / .55) ** 2; else if (p < .82) b = 1 - .16 * (1 - ((p - .685) / .135) ** 2); else b = 1 - .04 * (1 - ((p - .91) / .09) ** 2); a.y = -.9 * (1 - b); } else if (n === "zoom") { a.s = 1 + 1.8 * (1 - e); a.o = Math.min(1, p * 3); } else if (n === "spin") { a.r = -200 * (1 - e); a.s = Math.max(.02, e); }
+  else if (n === "stamp") { const k = Math.min(1, p / .35); a.s = 1 + 1.4 * (1 - k * k); a.o = Math.min(1, k * 2); if (p > .35) { const d = (1 - p) / .65; a.r = 4 * d * Math.sin(p * 40); a.y = .006 * d * Math.sin(p * 55); } } else if (n === "flicker" && p < 1) a.o = rnd1(Math.floor(p * 9)) > .5 - p * .35 ? 1 : 0; return a; }
+function aniAt(it, t, len) {
+  const A = it.ani, r = { x: 0, y: 0, s: 1, r: 0, o: 1 }; if (!A) return r; if (it.step) t = Math.floor(t * it.step + 1e-6) / it.step;
+  let di = A.in ? A.in[1] : 0, dq = A.out ? A.out[1] : 0; const k = di + dq > len ? len / (di + dq) : 1; di *= k; dq *= k;
+  const add = a => { r.x += a.x; r.y += a.y; r.s *= a.s; r.r += a.r; r.o *= a.o; }; if (A.in && t < di) add(aniEnd(A.in[0], Math.max(0, t / di))); if (A.out && len - t < dq) add(aniEnd(A.out[0], Math.max(0, (len - t) / dq)));
+  if (A.loop) { const [n, f] = A.loop, w = Math.sin(6.28319 * f * t); if (n === "float") r.y += .014 * w; else if (n === "sway") r.r += 9 * w; else if (n === "pulse") r.s *= 1 + .07 * w; else if (n === "spin") r.r += 360 * f * t; else if (n === "blink") r.o *= (f * t) % 1 < .5 ? 1 : 0; else if (n === "jitter" || n === "shake") { const j = Math.floor(t * f * 8 + 1e-6), m = n === "shake" ? .011 : .0035; r.x += (rnd1(j) - .5) * 2 * m; r.y += (rnd1(j + 500) - .5) * 2 * m; r.r += (rnd1(j + 900) - .5) * (n === "shake" ? 3 : 4); } }
+  return r; }
 function setKey(it, prop, t, v, ease) {   // adds or replaces the key at t
   it.k = it.k || {}; const K = it.k[prop] = it.k[prop] || [], i = K.findIndex(k => Math.abs(k[0] - t) < .02); v = +(+v).toFixed(4);
   if (i >= 0) { K[i][1] = v; if (ease) K[i][2] = ease; } else { K.push([+t.toFixed(3), v, ease || "smooth"]); K.sort((a, b) => a[0] - b[0]); }
@@ -54,4 +69,4 @@ function splitItem(it, at, len) {   // two items that together move exactly as o
   if (it.ramp) { const f = at / len, sp = +rampSpeed(it, at, len).toFixed(3); a.ramp = [...it.ramp.filter(r => r[0] < f - .01).map(r => [+(r[0] / f).toFixed(4), r[1]]), [1, sp]]; b.ramp = [[0, sp], ...it.ramp.filter(r => r[0] > f + .01).map(r => [+((r[0] - f) / (1 - f)).toFixed(4), r[1]])]; }
   delete a.tout; delete b.tin; return [a, b];
 }
-if (typeof module !== "undefined") module.exports = { bez, keyAt, val, rampT, rampSpeed, splitItem, setKey, EASES, RAMPS };
+if (typeof module !== "undefined") module.exports = { aniAt, bez, keyAt, val, rampT, rampSpeed, splitItem, setKey, EASES, RAMPS };
