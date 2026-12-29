@@ -364,3 +364,10 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - 3D wiggle. First claim "photo frozen" was wrong: it was read off the 2 still pictures between steps. Measured with optical flow outside the drawings: the subject stays, the background swings about 4 % of the width in a figure of eight (sideways one swing per 1.45 s, up-down twice as fast), 10 pictures a second. Rule: measure the background and the drawings separately before saying something stands still.
 - How it's built: nearness map (Depth Anything V2 small), every dot moved by its nearness minus the nearness of the thing that stays. Furry edges came from dots halfway up the cliff in the map: make cliffs sharp first, then fill what comes into view with the background beside it, mirrored.
 - Squares: they keep a gap round the person and follow him. Needs a subject map per frame (Robust Video Matting for clips, ORMBG for stills). Maps are made in the browser, saved with the project, and read by preview and render alike (maps.js, elements.py map_src).
+
+## 29 Dec: 3D wiggle rebuilt, and the four marks
+- **A wiggle needs two real layers.** Bending one picture by its depth smears the edge (streaks beside the dove). Now: the subject on its own soft-edged layer, over a background where the subject has been taken out and filled in. Both get the same colour treatment and grain, or a rim shows.
+- **One effect, several names.** `//@v id | Name | setting=value` in effects.glsl puts the same effect in the list again, starting on another setting. Used for the four marks he picked (photocopy, pen lines, Y2K stars, stars with eyes and skulls).
+- **Private artwork for a public effect:** a texture name starting with `@` is read from `studio-media/_shared/` with his key. Without it the marks fall back to plain stars.
+- Marks sit behind the subject by reading its map. White pen lines get lost on a busy photo, so they have a dark inside.
+- Search in the effects list hides empty headings; tiles show an effect's own artwork.
