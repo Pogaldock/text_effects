@@ -55,6 +55,7 @@ function drawEl(it) {
   if (st.length) { const w = Math.max(2, Math.min(EXP ? 2160 : 1080, Math.round(b.w * (EXP ? 2 : 1)))), h = Math.max(2, Math.min(EXP ? 3840 : 1920, Math.round(w / f.ar))); if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; } ovx.clearRect(0, 0, w, h); ovx.drawImage(f.d, sx, sy, sw, sh, 0, 0, w, h);
     try { src = runChain(st, ov, null, w, h, st.some(q => needsMap(q.f)) ? mapEl(it, w, h) : null); } catch (e) { src = ov; fxTaint(it); } sx = sy = 0; sw = w; sh = h; }
   if (it.ani) { const a = aniAt(it, elT(it), elLen(it)); b.x += a.x * W; b.y += a.y * H; b.w *= a.s; b.h *= a.s; b.r += a.r * Math.PI / 180; b.op *= a.o; if (b.op <= 0 || b.w < 1) return; }
+  if (it.p3 && it.fit?.v === 2) { inkEnd(it, b, { d: src, sx, sy, sw, sh }); return; }
   const live = it.fit || it.behind?.length, g = live ? liveBegin() : ctx, al = aliveAt(it, elT(it), b.h); g.save(); g.globalAlpha = Math.min(1, b.op); g.globalCompositeOperation = live ? "source-over" : BLEND[it.blend] || "source-over"; const sway = it.sway ?? (it.src === "@shape" ? 1 : 0); const gm = sway && glue(it), [rx, ry] = gm ? unglue(gm, b.x, b.y) : [b.x, b.y]; g.translate(b.x + (sway ? swayAt(rx / W, ry / H) * W * sway * (gm ? gm.s : 1) : 0), b.y); g.rotate(b.r); if (al) { g.translate(0, b.h / 2 - al.hop); g.rotate(al.r); g.translate(0, -b.h / 2); } if (it.flip) g.scale(-1, 1);
   g.imageSmoothingQuality = "high"; g.drawImage(src, sx, sy, sw, sh, -b.w / 2, -b.h / 2, b.w, b.h); g.restore(); if (live) liveEnd(it, b);
 }
@@ -159,6 +160,7 @@ const box = document.createElementNS("http://www.w3.org/2000/svg", "svg"); box.i
 const selEl = () => SEL && SEL.kind === "el" ? OVER()[SEL.i] : null;
 function setProp(it, p, v) {
   const h = hideI(it); if (h >= 0) { const key = `fx${h}.${p}`, V = it.fx[h].v = it.fx[h].v || {}, d = v - hideV(it, p), m = v / Math.max(1e-6, hideV(it, p)); if (it.k?.[key]) { if (it.trk) for (const k of it.k[key]) k[1] = +(p === "w" || p === "h" ? k[1] * m : k[1] + d).toFixed(4); else setKey(it, key, elT(it), v); } else V[p] = +(+v).toFixed(4); return; }
+  if (it.p3) delete it.p3;   // moved by hand: from now on he follows as a flat picture
   if (it.trk && it.k?.[p]) { const now = val(it, p, elT(it), PROPS[p]); for (const k of it.k[p]) k[1] = +(p === "w" ? k[1] * v / Math.max(1e-6, now) : k[1] + v - now).toFixed(4); return; }
   if (it.k && it.k[p]) setKey(it, p, elT(it), v); else it[p] = +(+v).toFixed(4); }   // animated: writes a key here. Not animated: just changes it
 let BOXKEY = "";

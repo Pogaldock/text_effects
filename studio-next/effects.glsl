@@ -668,6 +668,7 @@ vec4 run(vec2 uv) { vec3 s = vec3(0.); float n = 0.; for (int j = -3; j <= 3; j+
 //@p sh | - | 0 | 1 | 0.5
 //@p ox | - | 0 | 1 | 0
 //@p oy | - | 0 | 1 | 0
+//@p hl | - | 0 | 1 | 0
 //@p dot0 | - | 0 | 1 | 1.6875
 //@p sd | - | 0 | 1 | 0
 //@p fx | - | 0 | 1 | 0
@@ -685,5 +686,32 @@ vec3 noise3(vec2 u) { vec2 c = floor(u); float y = 0., ny = 0., nk = 0.; vec2 k 
 float lev(float v) { float x = clamp((v * 255. - 20.) / 40., 0., 5.); return x < 1. ? mix(n0, n1, x) : x < 2. ? mix(n1, n2, x - 1.) : x < 3. ? mix(n2, n3, x - 2.) : x < 4. ? mix(n3, n4, x - 3.) : mix(n4, n5, x - 4.); }
 vec4 run(vec2 uv) { float a = 0.; for (int i = -4; i <= 4; i++) { vec2 m = uv + vec2(mx, my) * float(i) / 8.; a += (B(m).a * 2. + B(m + vec2(1., 1.) / res).a + B(m + vec2(-1., 1.) / res).a + B(m + vec2(1., -1.) / res).a + B(m + vec2(-1., -1.) / res).a) / 54.; }
   vec2 P = uv * res - vec2(fx, fy), up = vec2(ux, uy), rt = vec2(-uy, ux); float lx = dot(P, rt), ly = dot(P, up), d = 0., nd = 0.; if (abs(ly) < hh * .13) for (int i = -4; i <= 4; i++) for (int j = 0; j < 3; j++) { float o = float(i) * .03, w = exp(-o * o / .005); d += w * B((vec2(fx, fy) + rt * (lx + o * hh) + up * hh * (.03 + .05 * float(j))) / res).a; nd += w; }
-  d = nd > 0. ? clamp(sh * 1.25 * d / nd * exp(-ly * ly / (hh * hh * .0026)), 0., .9) : 0.; float t0 = a + d * (1. - a); if (t0 < .003) return vec4(0.);
+  d = nd > 0. ? clamp(sh * 1.25 * d / nd * exp(-ly * ly / (hh * hh * .0026)), 0., .9) : 0.; if (hl > 0.) { float w = 0., q = 0.; for (int i = -7; i <= 7; i++) { float g = exp(-float(i * i) / 18.); w += g * B(uv + vec2(float(i), 0.) / res).a; q += g; } a = max(a, clamp(w / q * 2.4, 0., 1.) * hl); }   // his edge is the camera's: smeared sideways, colour bleeding out, never cut with scissors
+  float t0 = a + d * (1. - a); if (t0 < .003) return vec4(0.);
   vec3 c = A(uv).rgb, n = noise3((uv * res + vec2(ox, oy)) / dot0) * lev(dot(c, vec3(.299, .587, .114))) * g; n.yz *= nc; c += vec3(n.x + 1.403 * n.y, n.x - .714 * n.y - .344 * n.z, n.x + 1.773 * n.z); return vec4(clamp(c, 0., 1.) * a / t0, t0); }
+
+//@ inkcard | He really stands there | in | Live
+//@p px | - | 0 | 1 | 0
+//@p py | - | 0 | 1 | 0
+//@p pz | - | 0 | 1 | 0
+//@p rx | - | 0 | 1 | 0
+//@p ry | - | 0 | 1 | 0
+//@p rz | - | 0 | 1 | 0
+//@p qx | - | 0 | 1 | 0
+//@p qy | - | 0 | 1 | 0
+//@p qz | - | 0 | 1 | 0
+//@p fo | - | 0 | 1 | 279
+//@p x0 | - | 0 | 1 | 320
+//@p y0 | - | 0 | 1 | 240
+//@p kb | - | 0 | 1 | 0.17
+//@p ex | - | 0 | 1 | 0
+//@p ey | - | 0 | 1 | 0
+//@p na | - | 0 | 1 | 1
+//@p nx | - | 0 | 1 | 0
+//@p ny | - | 0 | 1 | 0
+//@p op | - | 0 | 1 | 1
+// A = the drawing. A flat card standing in the real world, seen through the real lens: for every dot, the line of sight is followed until it hits the card.
+// p = where his feet are, r = across him, q = up him (all as the camera sees them, stand3d.js card3). Nothing here breaks when you fly right past him. Same sums in clip-fetch elements.py card().
+vec4 run(vec2 uv) { vec2 n = (uv * res * na + vec2(nx, ny) - vec2(ex, ey) - vec2(x0, y0)) / fo; float d = length(n), th = d; for (int i = 0; i < 8; i++) th -= (th * (1. + kb * th * th) - d) / (1. + 3. * kb * th * th); vec3 e = d > 1e-6 ? vec3(n / d * sin(th), cos(th)) : vec3(0., 0., 1.);
+  vec3 X = vec3(px, py, pz), R = vec3(rx, ry, rz), Q = vec3(qx, qy, qz), N = cross(R, Q); float z = dot(e, N); if (abs(z) < 1e-9) return vec4(0.); float t = dot(X, N) / z; if (t <= 0.) return vec4(0.); vec3 P = e * t - X; vec2 c = vec2(dot(P, R) / dot(R, R) + .5, 1. - dot(P, Q) / dot(Q, Q));
+  if (c.x < 0. || c.y < 0. || c.x > 1. || c.y > 1.) return vec4(0.); vec4 o = A(c); return vec4(o.rgb, o.a * op); }

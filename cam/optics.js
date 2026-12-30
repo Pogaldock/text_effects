@@ -696,7 +696,8 @@ const OPT = (() => {
       const asp = E.w / E.h;   // the C03 makes a 4:3 picture (240 lines a field, 1204 samples a line); a phone frame shows a crop of it,
       // blown up to fill the screen the way a DVR clip is cropped for a reel: in portrait ~240 lines over the whole height (thick,
       // visible scan lines, dot crawl and streaks at their real size), in landscape fewer lines and the full line width
-      const LN = C.lines ?? (C.dvrFull && E.w / E.h < 1 ? 320 : 240), NL = Math.round(asp < 4 / 3 ? LN : LN * (4 / 3) / asp), NS = Math.round(asp < 4 / 3 ? 1204 * asp / (4 / 3) : 1204), BL = asp < 4 / 3 ? 0 : .012;            // lines per field over this frame; samples per line (28.6 MHz x 42 us)
+      let LN = C.lines ?? (C.dvrFull && E.w / E.h < 1 ? 320 : 240), NL = Math.round(asp < 4 / 3 ? LN : LN * (4 / 3) / asp), NS = Math.round(asp < 4 / 3 ? 1204 * asp / (4 / 3) : 1204), BL = asp < 4 / 3 ? 0 : .012; if (C.partH) { NL = Math.max(8, Math.round(240 * C.partH)); NS = Math.max(24, Math.round(1204 * C.partW)); BL = 0; }   // part: this is only a piece of the camera's picture (one thing in a shot), so it gets only that many of its lines and samples
+                 // lines per field over this frame; samples per line (28.6 MHz x 42 us)
       const lk = rf.kill, cnr = Math.pow(10, rf.cnr / 10);
       const c03 = C.lut ? load(E, C.lut) : null;   // the C03's own tone and colour (measured from clean DVR frames: bright flat WDR, warm, saturated)
       // the camera's auto exposure: the C03 meters the whole frame and raises its gain in the dark (AGC). More gain = lifted,
@@ -785,7 +786,7 @@ const OPT = (() => {
       // frame (read from his VIDE00xx.AVI files: 2.0 in 2,600 of 2,900 sampled frames). Portrait: a crop of that frame.
       if (C.dvr !== 0) { const r16 = v => Math.max(16, Math.round(v / 16) * 16), asp2 = E.w / E.h;
         const full = C.dvrFull && asp2 < 1;   // portrait with the whole sensor frame turned upright (480x640) instead of a 360-wide crop of a landscape frame
-        const W1 = full ? r16(480 * Math.min(1, asp2 / .75)) : r16(asp2 < 4 / 3 ? 640 * asp2 / (4 / 3) : 640), H1 = full ? r16(480 / Math.max(asp2, .75 * (480 / 640)) ) : r16(asp2 < 4 / 3 ? 480 : 480 * (4 / 3) / asp2);
+        let W1 = full ? r16(480 * Math.min(1, asp2 / .75)) : r16(asp2 < 4 / 3 ? 640 * asp2 / (4 / 3) : 640), H1 = full ? r16(480 / Math.max(asp2, .75 * (480 / 640)) ) : r16(asp2 < 4 / 3 ? 480 : 480 * (4 / 3) / asp2); if (C.partH) { W1 = r16(640 * C.partW); H1 = r16(480 * C.partH); }
         // each field line written twice (line doubling, as the DVR does)
         // the goggle decoder's colour output filter (as in ntsc-rs: I to 1.3 MHz, Q to 0.6 MHz; decoder chips low-pass both
         // colour channels after demodulation): receiver noise that lands in the colour band is smoothed into faint smears
