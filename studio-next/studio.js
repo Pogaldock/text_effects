@@ -1466,7 +1466,7 @@ async function renderHimLayer(test) {   // test = {frames: N}: only N frames, no
   } catch (e) { ov.remove(); msg("Filter on you failed: " + (e.message || e) + ". Render stopped."); console.error(e); return false; }
 }
 async function uploadToBranch(branch, path, bytes, message) {   // git data API: file(s) onto a branch in one commit (keeps main small). path may be a list of [path, bytes]
-  const files = Array.isArray(path) ? path : [[path, bytes]]; if (!Array.isArray(path)) message = message;
+  const files = Array.isArray(path) ? path : [[path, bytes]]; if (Array.isArray(path)) message = message || bytes;   // a list comes as (branch, list, message): without this GitHub refuses the save
   const j = async (u, o) => { const x = await gh(u, o); const d = await x.json(); if (!x.ok) throw new Error(d.message || x.status); return d; };
   const items = [];
   for (const [p2, by] of files) { let r = ""; for (let i = 0; i < by.length; i += 0x8000) r += String.fromCharCode(...by.subarray(i, i + 0x8000));
