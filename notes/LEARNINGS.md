@@ -438,3 +438,11 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - **Passing him:** beside something a solved path is weak (over the trees it lost its forward speed and he hung in the sky in front of the drone: "you should just leave the screen"). Within 1.45 of his heights the drone goes straight on, at its height, faster; he goes out the side he's on and never comes back.
 - **The goggles' text and crosshair are ALWAYS on top** (`_paths/<clip>.osd.json`, clip-fetch `osd.py`).
 - **Analog enough = the camera's real line size.** A box gets only its share of the 240 lines and 1204 samples (`partW`, `partH` in optics.js). At full lines he was too sharp. With real lines don't pre-sharpen: his ink spots turn into pale rings.
+
+### Drawing cutter rebuilt (31 Dec 2026)
+- His three-headed dragon (big, all marker, bluish window light) came out as a cut-out of the TABLE. Causes: paper colour guessed from close-by averages, bluish light read as "painted card", and one fixed ink limit.
+- **Paper = what you can walk to** from the ring round the drawing in small steps (`ground()` in cutdrawing.js). Shadows change slowly, ink and page edges jump. Then one smooth surface through it, so it carries on underneath a drawing of any size. Same idea as document scanners: find blank paper, fit its light, divide it out.
+- Edge = half of how strong the ink is right there, so pale marker and black pen both end where they really end. On ruled/squared paper pale only counts as a patch, never as a line.
+- Older faults found on the way: skull eyes far from the outline were dropped, dark green/purple turned black, pale colours inside an outline turned white. All fixed.
+- Test: 8 of his drawings on 5 papers (plain bluish, lined, squared, brown, hard shadow), old vs new. Shape 0.94 -> 0.97 on average, worst 0.37 -> 0.94; colour error 14 -> 5 (Colour slider at 1). His original photos aren't stored anywhere: these were rebuilt from the library, only the dragon photo is real.
+- Known: a gap closed all round by the drawing is filled with paper white. One tap clears it.
