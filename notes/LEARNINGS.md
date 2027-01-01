@@ -459,3 +459,9 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Loose bits (rays, drops) hang on by an invisible thread, otherwise they vanish when it moves.
 - The AI can finish while he's already on the next screen: never assume the parts are final there (that hung the save).
 - Test on ALL his drawings, and look at the moving frames big, not only at the coloured parts: patches and crumbs only show when something moves.
+
+### New walk (1 Jan 2027, he said yes)
+- One continuous skin. Only a part that truly lies across another one is cut out. Separate layers for everything is what split his neck open.
+- Feet are pinned and flat, the leg between hip and foot gives. Hips and chest drop one after the other, everything that hangs follows late.
+- The ankle is the middle of the leg, never in the toes. Loose pieces dangle, they never walk.
+- Judge movement on many frames at full size before showing it.
