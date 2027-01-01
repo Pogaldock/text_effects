@@ -447,3 +447,15 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Test: 8 of his drawings on 5 papers (plain bluish, lined, squared, brown, hard shadow), old vs new. Shape 0.94 -> 0.97 on average, worst 0.37 -> 0.94; colour error 14 -> 5 (Colour slider at 1). His original photos aren't stored anywhere: these were rebuilt from the library, only the dragon photo is real.
 - Known: a gap closed all round by the drawing is filled with paper white. One tap clears it.
 - Test through the real window too: the phone browser decodes a photo slightly differently, and the first version then kept table and paper. Fixed (paper in another light counts, brighter than paper isn't ink, things mostly outside the drawing's box are dropped) and tested on 13 shaken-up versions of the photo: light, size, turn, noise, JPEG. Always do that, never one photo.
+
+
+## Make it move (1 Jan 2027): a drawing becomes a moving character
+- Files: `studio-next/move.js` (the window), `parts.js` (line -> border), `puppet.js` (guess, layers, movement). Loaded only when opened from Drawings.
+- Rowan's idea, and it was the right one: the LINE says what a part is, the BORDER is found round it. Dots were too fiddly, tap/circle alone didn't know what he meant.
+- Border = cheapest cut, from three clues: SlimSAM (already in the editor, points along the line = yes, on other lines = no), his own black lines and colours, width round the line. The AI alone often picks the wrong size; the line fixes that.
+- Two parts want the same bit: the nearest line gets it, walking in the ink without crossing black lines. What he rubs in beats everything and leaves the other parts.
+- Guessing parts: a part is a lot of ink behind a narrow place. Tips behind the same place (ears, nose) are one part, unless each is a proper limb by itself. Blocky legs are found going up from the ground.
+- No tearing: a border he drew slides, a border through flat colour stretches like rubber. What a part covers is filled underneath, only as wide as the part.
+- Loose bits (rays, drops) hang on by an invisible thread, otherwise they vanish when it moves.
+- The AI can finish while he's already on the next screen: never assume the parts are final there (that hung the save).
+- Test on ALL his drawings, and look at the moving frames big, not only at the coloured parts: patches and crumbs only show when something moves.
