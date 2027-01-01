@@ -1534,6 +1534,7 @@ async function boot() {
   $("proj").textContent = PROJ;
   if (!BASE && !LS.get("tok", "")) { $("login").classList.add("on"); msg("Add your GitHub key"); return; }
   try { await loadEdit(); } catch (e) { if (e.message === "key") { $("login").classList.add("on"); msg("That key can't open the project"); } else msg("Couldn't load: " + e.message); return; }
+  setTimeout(() => { if (typeof holdResume === "function") holdResume(); }, 2500);
   const draft = LS.get("studio-draft-" + PROJ, "");
   if (draft && draft !== JSON.stringify(ED) && confirm("You have unsaved changes from last time on this computer. Bring them back?")) { UNDO.push(JSON.stringify(ED)); const base = LS.get("studio-base-" + PROJ, ""); ED = base && base !== SHARED && !BASE ? merge3(JSON.parse(base), JSON.parse(draft), JSON.parse(SHARED), "", []) : JSON.parse(draft); dirty = true; }   // what Claude changed since then stays too
   LS.set("studio-base-" + PROJ, SHARED || "");

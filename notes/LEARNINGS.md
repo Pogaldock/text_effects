@@ -476,3 +476,14 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - **Many small ones:** each needs its own size, beat and spots. One shared dance looks like copies.
 - **Night clips:** following small picture marks locks on to the video's own noise. Lining up the big dark shapes worked.
 - Still to put in the editor: many little ones at once, fire in front of him, fire light on him, following a phone clip with zooms by itself. Method: `clip-fetch/pipeline/characters/fire/`.
+
+## Phone clips that zoom (1 Jan 2027)
+
+- **"He stands there" now works on phone clips, zooms included.** `clip-fetch/pipeline/characters/hold.py`, run by `hold-spot.yml` when the editor writes to branch `hold-requests`. Answer: `_paths/<clip>.hold-<spot>.json`.
+- **Never trust the 3D solver on a zoom.** It assumes one lens for the whole clip and still says "ok" (it did on the beast-in-the-field clip). So for upright clips the spot tracker goes first, and 3D is only the fallback. A sideways phone clip with a zoom can still go wrong this way.
+- **Don't smooth a camera track.** The hand shake is real. Smoothing it is what made the flame guys slide during the zoom.
+- **Lock to a still of the scene, not picture to picture.** Middle value over time = flames, people and noise gone. Small errors can't add up.
+- **Check what's stuck to the screen first.** Black bars match perfectly in every picture, and the tracker happily locks on to them.
+- **A good match isn't proof.** 0.77 was the bars, 0.51 was right. Compare with a track checked by eye.
+- **Fast zooms go 40% per picture.** Then compare the whole picture at every size.
+- The goggles look is for flights only. On a phone clip he's clean and sharp.
