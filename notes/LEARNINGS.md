@@ -465,3 +465,14 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - Feet are pinned and flat, the leg between hip and foot gives. Hips and chest drop one after the other, everything that hangs follows late.
 - The ankle is the middle of the leg, never in the toes. Loose pieces dangle, they never walk.
 - Judge movement on many frames at full size before showing it.
+
+## Direct him + the flame guys in the fire (1 Jan 2027)
+
+- **A tool that's only in a panel doesn't exist on a phone.** Direct has its own button in the phone's bottom bar. Found on the way: the button for Move him / Goes behind had been missing on phones, because two buttons in `phone.js` shared the key `z` and Delete overwrote it. Every key in that list must be different.
+- **Test at a moment when he's in the picture.** Acting out on an empty spot looks like a broken tool.
+- **Firelight is deep red-orange, not "warm white".** Measure the colour of something lit in the shot (here the wood) and light the drawing with that. A neutral light makes black drawings look like grey fog.
+- **Black drawings at night need light on their edges,** coming from where the flames really are, or they vanish against dark wood. Inside a flame it's the other way round: a dark shape with the glow eating its edges.
+- **Something in front of him sells it more than anything on him.** Flames passing over his feet did the most.
+- **Many small ones:** each needs its own size, beat and spots. One shared dance looks like copies.
+- **Night clips:** following small picture marks locks on to the video's own noise. Lining up the big dark shapes worked.
+- Still to put in the editor: many little ones at once, fire in front of him, fire light on him, following a phone clip with zooms by itself. Method: `clip-fetch/pipeline/characters/fire/`.
