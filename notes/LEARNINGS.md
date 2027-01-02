@@ -487,3 +487,19 @@ Read this before every GIF. Add a line every time a check shows my first reading
 - **A good match isn't proof.** 0.77 was the bars, 0.51 was right. Compare with a track checked by eye.
 - **Fast zooms go 40% per picture.** Then compare the whole picture at every size.
 - The goggles look is for flights only. On a phone clip he's clean and sharp.
+
+## Swim, and things in front of him (2 Jan 2027, from the sea serpent in the tea)
+
+- Files: `studio-next/rim.js` (maths: loop -> real rim, where the liquid is), `swim.js` (window + drawing), `front.js` (in front of him), clip-fetch `pipeline/characters/ring.py` (the follower, run by `hold-spot.yml`, req `kind: "ring"`), `elements.py` `front()`.
+- **One loop is enough, IF it's snapped onto the rim.** An unsnapped finger loop carries its error through the whole clip, and far from the mark the follower gets lost. Snapped: 71 of 72 shaky loops landed on the same line.
+- **Two circles followed apart wobble, one stiff thing doesn't.** The liquid hangs at a fixed depth under the rim. Its own tilt comes from its edge, because liquid stays flat while the cup tips (up to 14 degrees here; holding it flat to the rim was off by 8% of the mug).
+- **Mark it while it stands still.** Marked when already tilted, the liquid's level comes out too low.
+- **A hand in front:** look round the clock at which parts of the rim still look like it, use only those, start from how the room moved.
+- **Waves in a cup are quick and die fast.** Slow ones look like syrup. Milky tea hardly shades: tilt a faint reflection, catch the lamp only where it's steep.
+- **Frosted side: soft, a bit milky, bent by the facets, still about 80% there.** "Should be visible when he's behind the frosted glass" (Rowan).
+- **He's cut into what sticks out of the water by itself** (head, humps, tail) and each piece follows the path on its own. One stiff card looks dead. A drawing in one piece bobs as one.
+- **Everything is baked into one ordinary see-through clip lying still on the frame.** No keyframes on it: rounding between them would make him slide against the mug.
+- **In front of him** is a see-through clip too, used as a rubber (`it.behind: [{ src, … }]`). It survives moving him, because the hand really is there.
+- **A fast hand can't be guessed between every 5th picture.** Where the guess and the next good look disagree (under 90% overlap), every picture is looked at (`fine` in `thingClip`). Skin and tea have the same colour: only keep what hangs together with where the hand should be, and count a sudden jump in size against a guess.
+- Traps: `pxOf` paints black under the picture (no good for reading what's see-through). Pictures drawn into a graphics-chip buffer are stored bottom up.
+- Times: follower about 45 s on GitHub for 3 s of clip, 1 to 2 min for 10 s.
